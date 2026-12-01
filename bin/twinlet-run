@@ -1,0 +1,29 @@
+#!/bin/bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Runs the installed Twinlet runtime with the given arguments, e.g.
+# `twinlet-run daemon` (what the plugin's service starts) or `twinlet-run --version`.
+# The runtime lives outside the plugin folder, in $XDG_DATA_HOME/twinlet/runtime/<version>/,
+# and runtime/current names the active version (bin/twinlet-bootstrap writes both).
+
+set -u
+
+data_dir="${TWINLET_HOME:+$TWINLET_HOME/data}"
+data_dir="${data_dir:-${XDG_DATA_HOME:-$HOME/.local/share}/twinlet}"
+
+version="$(head -n1 "$data_dir/runtime/current" 2>/dev/null)"
+case "$version" in
+  "" | */* | .*)
+    echo "twinlet-run: Twinlet is not set up yet. Open the Twinlet panel in the Omarchy bar and press Set up." >&2
+    exit 127
+    ;;
+esac
+
+binary="$data_dir/runtime/$version/twinlet"
+if [[ ! -x $binary || -L $binary ]]; then
+  echo "twinlet-run: the runtime $version is missing. Press Set up in the Twinlet panel to install it again." >&2
+  exit 127
+fi
+
+exec "$binary" "$@"

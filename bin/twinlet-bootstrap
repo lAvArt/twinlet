@@ -1,0 +1,344 @@
+#!/bin/bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Installs the Twinlet runtime (one static binary) for this machine, the way
+# runtime.lock.json in this plugin pins it:
+#
+#   1. download the release asset to a temporary file,
+#   2. check its SHA-256 (and size) against runtime.lock.json with sha256sum -c,
+#   3. only then unpack it into $XDG_DATA_HOME/twinlet/runtime/<version>/twinlet,
+#   4. write runtime/current, and
+#   5. write the launcher ~/.local/bin/twinlet (unless a different file is already there).
+#
+# A download that does not match is deleted and nothing is unpacked. Nothing is
+# ever written inside the plugin folder, and no step needs root, a system
+# service or a package manager. It runs only when the person presses Set up, Update or Build
+# it here in the panel (or runs it by hand).
+#
+# Usage:
+#   twinlet-bootstrap              download, verify and install the pinned runtime
+#   twinlet-bootstrap --status     print one JSON object: what is installed and what the lock names
+#   twinlet-bootstrap --from-source  build this checkout with cargo into $XDG_CACHE_HOME/twinlet/build, then install it
+#
+# Progress goes to stdout as one JSON object per line, for the panel's progress bar:
+#   {"step":"start",...} {"step":"download","percent":42,...} {"step":"verify"} {"step":"unpack"}
+#   {"step":"install"} {"step":"launcher",...} {"step":"done","ok":true,...}
+#   {"step":"error","ok":false,"error":"CHECKSUM_MISMATCH","message":"..."}
+
+set -u -o pipefail
+umask 022
+
+plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+lock_file="$plugin_root/runtime.lock.json"
+
+data_dir="${TWINLET_HOME:+$TWINLET_HOME/data}"
+data_dir="${data_dir:-${XDG_DATA_HOME:-$HOME/.local/share}/twinlet}"
+cache_dir="${TWINLET_HOME:+$TWINLET_HOME/cache}"
+cache_dir="${cache_dir:-${XDG_CACHE_HOME:-$HOME/.cache}/twinlet}"
+runtime_dir="$data_dir/runtime"
+bin_dir="$HOME/.local/bin"
+launcher="$bin_dir/twinlet"
+launcher_marker="# twinlet-launcher: io.github.lavart.twinlet"
+version_re='^[0-9A-Za-z.+-]{1,32}$'
+placeholder_sha="0000000000000000000000000000000000000000000000000000000000000000"
+
+work=""
+staging=""
+cleanup() {
+  [[ -n $work && -d $work ]] && rm -rf -- "$work"
+  [[ -n $staging && -d $staging ]] && rm -rf -- "$staging"
+}
+trap cleanup EXIT
+
+# One JSON object per line. jq builds it, so no value is ever spliced into JSON by hand.
+emit() { jq -cn "$@"; }
+
+fail() {
+  # fail CODE MESSAGE
+  emit --arg e "$1" --arg m "$2" '{step:"error",ok:false,error:$e,message:$m}'
+  echo "twinlet-bootstrap: $2" >&2
+  exit 1
+}
+
+need() {
+  local t
+  for t in "$@"; do
+    command -v "$t" >/dev/null 2>&1 || fail TOOL_MISSING "The command '$t' is needed and was not found."
+  done
+}
+
+machine_arch() {
+  case "$(uname -m)" in
+    x86_64 | amd64) echo x86_64 ;;
+    aarch64 | arm64) echo aarch64 ;;
+    *) uname -m ;;
+  esac
+}
+
+# Never install into the plugin folder, whatever HOME or XDG say: the shell
+# watches that folder and a write there reloads the plugin.
+guard_paths() {
+  local p
+  for p in "$data_dir" "$cache_dir" "$bin_dir"; do
+    case "$p/" in
+      "$plugin_root/"*) fail INSTALL_FAILED "Refusing to write inside the plugin folder ($p)." ;;
+    esac
+  done
+}
+
+lock_get() { jq -r "$1 // empty" "$lock_file" 2>/dev/null; }
+
+lock_version=""
+art_url=""
+art_sha=""
+art_bytes=""
+read_lock() {
+  # read_lock ARCH -> sets lock_version and, if a usable artifact exists, art_url/art_sha/art_bytes.
+  local arch="$1"
+  lock_version=""
+  art_url=""
+  art_sha=""
+  art_bytes=""
+  [[ -f $lock_file ]] || return 1
+  jq -e 'type == "object" and (.artifacts | type) == "object"' "$lock_file" >/dev/null 2>&1 || return 1
+  lock_version="$(lock_get '.version')"
+  [[ $lock_version =~ $version_re ]] || { lock_version=""; return 1; }
+  art_url="$(lock_get ".artifacts[\"$arch\"].url")"
+  art_sha="$(lock_get ".artifacts[\"$arch\"].sha256")"
+  art_bytes="$(lock_get ".artifacts[\"$arch\"].bytes")"
+  return 0
+}
+
+artifact_usable() {
+  [[ $art_url =~ ^(https|file):// ]] || return 1
+  [[ $art_sha =~ ^[0-9a-f]{64}$ ]] || return 1
+  [[ $art_sha != "$placeholder_sha" ]] || return 1
+  [[ $art_bytes =~ ^[0-9]+$ ]] || return 1
+  ((art_bytes > 0 && art_bytes <= 268435456)) || return 1
+  return 0
+}
+
+installed_version() {
+  local v=""
+  [[ -f $runtime_dir/current ]] && v="$(head -n1 "$runtime_dir/current" 2>/dev/null)"
+  if [[ $v =~ $version_re && $v != .* && -x $runtime_dir/$v/twinlet && ! -L $runtime_dir/$v/twinlet ]]; then
+    echo "$v"
+  fi
+}
+
+source_build_possible() {
+  command -v cargo >/dev/null 2>&1 && [[ -f $plugin_root/Cargo.toml && -f $plugin_root/Cargo.lock ]]
+}
+
+do_status() {
+  need jq
+  local arch installed state usable=false src=false bytes="null" binary="null"
+  arch="$(machine_arch)"
+  read_lock "$arch" || true
+  artifact_usable && usable=true
+  installed="$(installed_version)"
+  source_build_possible && src=true
+  if [[ -n $installed ]]; then
+    if [[ $installed == "$lock_version" || $usable != true ]]; then state=ready; else state=update-ready; fi
+    binary="$runtime_dir/$installed/twinlet"
+  else
+    if [[ $usable == true ]]; then state=absent; else state=unsupported; fi
+  fi
+  [[ $usable == true ]] && bytes="$art_bytes"
+  emit --arg state "$state" --arg arch "$arch" --arg installed "$installed" --arg locked "$lock_version" \
+    --argjson bytes "$bytes" --arg binary "$([[ $binary == null ]] && echo "" || echo "$binary")" \
+    --argjson src "$src" --arg launcher "$launcher" --arg data "$data_dir" \
+    '{state:$state, arch:$arch, installed:(if $installed == "" then null else $installed end),
+      locked:(if $locked == "" then null else $locked end), bytes:$bytes,
+      binary:(if $binary == "" then null else $binary end), source_build:$src,
+      launcher:$launcher, data_dir:$data}'
+}
+
+take_lock() {
+  mkdir -p -- "$runtime_dir" || fail INSTALL_FAILED "Could not create $runtime_dir."
+  exec 9>"$runtime_dir/.bootstrap.lock" || fail INSTALL_FAILED "Could not open the install lock."
+  if command -v flock >/dev/null 2>&1; then
+    flock -n 9 || fail BUSY "Another setup of Twinlet is already running."
+  fi
+}
+
+file_size() { stat -c %s -- "$1" 2>/dev/null || echo 0; }
+
+download() {
+  # download URL DEST EXPECTED_BYTES
+  local url="$1" dest="$2" total="$3" pid size last=-1 pct rc
+  local max=$((total * 2 + 1048576))
+  curl -fsSL --proto '=https,file' --proto-redir '=https' --retry 2 --connect-timeout 20 \
+    --max-time 1800 --max-filesize "$max" -o "$dest" -- "$url" 2>"$work/curl.err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    size="$(file_size "$dest")"
+    pct=$((total > 0 ? size * 100 / total : 0))
+    ((pct > 99)) && pct=99
+    if ((pct != last)); then
+      emit --argjson d "$size" --argjson t "$total" --argjson p "$pct" '{step:"download",done:$d,total:$t,percent:$p}'
+      last=$pct
+    fi
+    sleep 0.25
+  done
+  wait "$pid"
+  rc=$?
+  if ((rc != 0)); then
+    rm -f -- "$dest"
+    fail DOWNLOAD_FAILED "The download did not complete (curl exit $rc: $(head -c 200 "$work/curl.err" | tr -d '\n'))."
+  fi
+  size="$(file_size "$dest")"
+  emit --argjson d "$size" --argjson t "$total" '{step:"download",done:$d,total:$t,percent:100}'
+}
+
+verify() {
+  # verify FILE SHA256 BYTES — sha256sum -c is the gate between the download and anything else.
+  local file="$1" sha="$2" bytes="$3" size
+  emit '{step:"verify"}'
+  if ! (cd "$(dirname "$file")" && printf '%s  %s\n' "$sha" "$(basename "$file")" | sha256sum -c --status --strict); then
+    rm -f -- "$file"
+    fail CHECKSUM_MISMATCH "The download did not match the SHA-256 in runtime.lock.json, so it was deleted."
+  fi
+  size="$(file_size "$file")"
+  if [[ $size != "$bytes" ]]; then
+    rm -f -- "$file"
+    fail CHECKSUM_MISMATCH "The download has $size bytes; runtime.lock.json expects $bytes. It was deleted."
+  fi
+}
+
+is_elf() { [[ "$(head -c 4 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" == 7f454c46 ]]; }
+
+unpack() {
+  # unpack FILE NAME_HINT -> leaves the binary at $staging/twinlet
+  local file="$1" hint="$2" listing found count
+  emit '{step:"unpack"}'
+  staging="$runtime_dir/.staging.$$"
+  rm -rf -- "$staging"
+  mkdir -p -- "$staging/x" || fail UNPACK_FAILED "Could not create a staging folder."
+  case "$hint" in
+    *.tar.gz | *.tgz)
+      # Only plain files and folders with relative names are accepted: no links,
+      # no absolute paths, no "..".
+      listing="$(tar -tvzf "$file" 2>/dev/null)" || fail UNPACK_FAILED "The archive could not be read."
+      if grep -qvE '^[-d]' <<<"$listing"; then fail UNPACK_FAILED "The archive contains links or special files."; fi
+      if tar -tzf "$file" | grep -qE '(^/|(^|/)\.\.(/|$))'; then fail UNPACK_FAILED "The archive contains unsafe paths."; fi
+      tar -xzf "$file" -C "$staging/x" --no-same-owner --no-same-permissions || fail UNPACK_FAILED "The archive could not be unpacked."
+      count="$(find "$staging/x" -type f -name twinlet | wc -l)"
+      [[ $count == 1 ]] || fail UNPACK_FAILED "The archive does not hold exactly one 'twinlet' binary."
+      found="$(find "$staging/x" -type f -name twinlet)"
+      mv -- "$found" "$staging/twinlet" || fail UNPACK_FAILED "Could not move the binary into place."
+      ;;
+    *)
+      cp -- "$file" "$staging/twinlet" || fail UNPACK_FAILED "Could not copy the binary."
+      ;;
+  esac
+  rm -rf -- "$staging/x"
+  chmod 0755 "$staging/twinlet"
+  is_elf "$staging/twinlet" || fail UNPACK_FAILED "The unpacked file is not a Linux executable."
+}
+
+install_binary() {
+  # install_binary VERSION — moves $staging/twinlet to runtime/VERSION and points current at it.
+  local version="$1" target="$runtime_dir/$1" previous="" d name
+  emit '{step:"install"}'
+  [[ -f $runtime_dir/current ]] && previous="$(head -n1 "$runtime_dir/current" 2>/dev/null)"
+  rm -rf -- "$target.new"
+  mkdir -p -- "$target.new" && mv -- "$staging/twinlet" "$target.new/twinlet" || fail INSTALL_FAILED "Could not install the binary."
+  rm -rf -- "$target.old"
+  [[ -d $target ]] && mv -- "$target" "$target.old"
+  mv -- "$target.new" "$target" || fail INSTALL_FAILED "Could not install the binary."
+  rm -rf -- "$target.old"
+  printf '%s\n' "$version" >"$runtime_dir/.current.$$" && mv -f -- "$runtime_dir/.current.$$" "$runtime_dir/current" ||
+    fail INSTALL_FAILED "Could not record the installed version."
+  # The previous runtime is kept for one version; older ones are removed.
+  for d in "$runtime_dir"/*/; do
+    [[ -d $d ]] || continue
+    name="$(basename "$d")"
+    [[ $name =~ $version_re && $name != .* ]] || continue
+    [[ $name == "$version" || $name == "$previous" ]] && continue
+    rm -rf -- "$d"
+  done
+}
+
+write_launcher() {
+  if [[ -e $launcher || -L $launcher ]] && ! grep -qxF "$launcher_marker" "$launcher" 2>/dev/null; then
+    # Someone else's file: it is never overwritten.
+    emit --arg p "$launcher" '{step:"launcher",path:$p,skipped:true,reason:"another file is already there"}'
+    return 0
+  fi
+  mkdir -p -- "$bin_dir" || fail INSTALL_FAILED "Could not create $bin_dir."
+  local tmp="$bin_dir/.twinlet.$$"
+  {
+    echo '#!/bin/bash'
+    echo "$launcher_marker"
+    echo '# Runs the Twinlet runtime that the Twinlet Omarchy plugin installed. Safe to delete:'
+    echo '# the panel writes it again on Set up. Removing Twinlet: see the README.'
+    printf 'd=%q\n' "$data_dir"
+    echo 'v=$(head -n1 "$d/runtime/current" 2>/dev/null)'
+    echo 'case "$v" in "" | */* | .*) echo "twinlet: not set up yet. Open the Twinlet panel in the Omarchy bar and press Set up." >&2; exit 127 ;; esac'
+    echo 'exec "$d/runtime/$v/twinlet" "$@"'
+  } >"$tmp" && chmod 0755 "$tmp" && mv -f -- "$tmp" "$launcher" || fail INSTALL_FAILED "Could not write $launcher."
+  emit --arg p "$launcher" '{step:"launcher",path:$p,skipped:false}'
+}
+
+do_install() {
+  need jq curl sha256sum tar od
+  guard_paths
+  local arch
+  arch="$(machine_arch)"
+  read_lock "$arch" || fail LOCK_INVALID "runtime.lock.json in the plugin could not be read."
+  artifact_usable || fail UNSUPPORTED_MACHINE "There is no ready-made Twinlet build for $arch in this plugin version."
+  take_lock
+  emit --arg v "$lock_version" --arg a "$arch" --argjson b "$art_bytes" --arg u "$art_url" \
+    '{step:"start",mode:"download",version:$v,arch:$a,bytes:$b,url:$u}'
+  work="$(mktemp -d "${TMPDIR:-/tmp}/twinlet-bootstrap.XXXXXX")" || fail INSTALL_FAILED "Could not create a temporary folder."
+  local name="${art_url##*/}"
+  name="${name%%\?*}"
+  download "$art_url" "$work/download" "$art_bytes"
+  verify "$work/download" "$art_sha" "$art_bytes"
+  unpack "$work/download" "$name"
+  install_binary "$lock_version"
+  write_launcher
+  emit --arg v "$lock_version" --arg b "$runtime_dir/$lock_version/twinlet" '{step:"done",ok:true,version:$v,binary:$b}'
+}
+
+do_from_source() {
+  need jq
+  guard_paths
+  source_build_possible || fail TOOL_MISSING "Building Twinlet here needs Rust (cargo). Install it with 'mise use -g rust', then try again."
+  local arch version target_dir rc
+  arch="$(machine_arch)"
+  read_lock "$arch" || true
+  version="${lock_version:-source}"
+  take_lock
+  emit --arg v "$version" --arg a "$arch" '{step:"start",mode:"source",version:$v,arch:$a}'
+  target_dir="$cache_dir/build"
+  mkdir -p -- "$target_dir" || fail BUILD_FAILED "Could not create $target_dir."
+  # The checkout is only read: --locked never rewrites Cargo.lock, and all
+  # build output goes to the cache folder.
+  CARGO_TARGET_DIR="$target_dir" cargo build --release --locked -p twinlet \
+    --manifest-path "$plugin_root/Cargo.toml" 2>&1 |
+    while IFS= read -r line; do emit --arg l "${line:0:300}" '{step:"build",line:$l}'; done
+  rc=${PIPESTATUS[0]}
+  ((rc == 0)) || fail BUILD_FAILED "cargo build failed (exit $rc). The last lines above say why."
+  [[ -x $target_dir/release/twinlet ]] || fail BUILD_FAILED "cargo finished but no twinlet binary was found."
+  staging="$runtime_dir/.staging.$$"
+  rm -rf -- "$staging"
+  mkdir -p -- "$staging" && cp -- "$target_dir/release/twinlet" "$staging/twinlet" && chmod 0755 "$staging/twinlet" ||
+    fail INSTALL_FAILED "Could not stage the built binary."
+  install_binary "$version"
+  write_launcher
+  emit --arg v "$version" --arg b "$runtime_dir/$version/twinlet" '{step:"done",ok:true,version:$v,binary:$b}'
+}
+
+case "${1:-}" in
+  --status) do_status ;;
+  --from-source) do_from_source ;;
+  "") do_install ;;
+  -h | --help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  *)
+    echo "twinlet-bootstrap: unknown option '$1' (try --help)" >&2
+    exit 2
+    ;;
+esac

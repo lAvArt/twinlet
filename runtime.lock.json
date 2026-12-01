@@ -1,0 +1,32 @@
+{
+  "$comment": "Pins the runtime that bin/twinlet-bootstrap installs. Written by the release workflow (WP9) after the tagged build: url, sha256 and bytes per architecture. A sha256 of 64 zeros is a placeholder meaning 'no ready-made build yet'; the bootstrap then offers to build from source. URLs point only at this repository's GitHub release assets and arduino-cli's official release assets.",
+  "schema": 1,
+  "version": "0.1.0",
+  "artifacts": {
+    "x86_64": {
+      "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-x86_64-linux-musl.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 9437184
+    },
+    "aarch64": {
+      "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-aarch64-linux-musl.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 9437184
+    }
+  },
+  "arduino_cli": {
+    "version": "1.6.0",
+    "artifacts": {
+      "x86_64": {
+        "url": "https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "bytes": 26214400
+      },
+      "aarch64": {
+        "url": "https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_ARM64.tar.gz",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "bytes": 26214400
+      }
+    }
+  }
+}
