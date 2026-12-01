@@ -34,7 +34,8 @@ The runtime is one static binary with no dependencies. Download it, check it, ru
 ```
 v=0.1.0; a=$(uname -m)
 curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/twinlet-$v-$a-linux-musl.tar.gz
-sha256sum twinlet-$v-$a-linux-musl.tar.gz     # compare with the SHA-256 for your machine on the release page
+curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS       # must print "OK"; the same hashes are pinned in runtime.lock.json
 tar -xzf twinlet-$v-$a-linux-musl.tar.gz
 install -Dm755 twinlet ~/.local/bin/twinlet
 twinlet studio                                 # opens the studio in your default browser
@@ -154,6 +155,7 @@ Removing the plugin stops the Twinlet service. `twinlet doctor` also prints the 
 | Nominatim (public OpenStreetMap place search) | Only when you or your agent search for a place | The search text | Yes: `map.geocoder = "off"` |
 | This project's GitHub release page | When you press *Set up* or *Update* in the panel | A plain download request for the runtime (checked against a SHA-256 in the plugin before use) | It is the install; nothing is fetched without the click |
 | The Arduino project's release page and the Arduino and board vendors' package servers, through `arduino-cli` | Only when you first build for a board family, after you approve | What a download of `arduino-cli` and a board package sends | Yes: do not install; an existing `arduino-cli` and installed cores are used as they are |
+| This project's repository on GitHub (the board catalogue, `boards.json`) | Only when you or your agent ask for a newer board catalogue | A plain download request for the file and its SHA-256 | Yes: internet features off in Settings; the built-in catalogue keeps working |
 | Devices on your own network or cable | When you connect them | The protocol in [`docs/design/02-protocols.md`](docs/design/02-protocols.md) | Yes: LAN listening is off by default |
 
 Nothing else. No account, no keys, no analytics, no automatic update check, no crash reports. The studio page is
