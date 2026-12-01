@@ -78,7 +78,7 @@ code { font-family: var(--mono); }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { border-left: 2px solid transparent; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .row.selected { background: var(--raised); border-left-color: var(--accent); }
-.row-head { display: grid; grid-template-columns: 16px minmax(5.5em, 1fr) auto fit-content(42%) auto 12px 10px; grid-template-areas: "shape name badge vals when mark chev"; align-items: baseline; column-gap: 5px;
+.row-head { display: grid; grid-template-columns: 16px minmax(7em, 1fr) auto fit-content(36%) auto 12px 10px; grid-template-areas: "shape name badge vals when mark chev"; align-items: baseline; column-gap: 5px;
   width: 100%; text-align: start; background: transparent; border: 0; border-radius: 0; padding: 5px var(--pad) 5px calc(var(--pad) - 2px); min-height: 30px; }
 .row-head:hover { background: var(--raised); }
 .row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -11,6 +11,17 @@
 import { ago, contextRow, contextState, deviceAttention, deviceRow, filterDevices, formatValue, sortDevices, statusOf, STATUS_SHAPES, transportBadge, valueSummary } from '../lib/models.js';
 
 const EXPANDED_KEY = 'twinlet.sidebar.expanded';
+
+/** "2 s", "5 min", "3 h", "2 d": the folded row has no room for "ago". */
+function shortAgo(ts, now, t) {
+  if (!Number.isFinite(ts)) return '';
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 60) return t('time.short.s', s);
+  const m = Math.round(s / 60);
+  if (m < 60) return t('time.short.m', m);
+  const h = Math.round(m / 60);
+  return h < 48 ? t('time.short.h', h) : t('time.short.d', Math.round(h / 24));
+}
 const fkSel = (key) => `[data-fk="${String(key).replace(/["\\]/g, '\\$&')}"]`;
 
 export function mountSidebar(ctx) {
@@ -204,7 +215,7 @@ export function mountSidebar(ctx) {
         badge ? h('span', { class: 'badge', 'aria-hidden': 'true', text: t(`side.badge.${badge}`) }) : null,
         // Folded, the row has room for the first value; all of them are one click away.
         h('span', { class: 'vals', 'aria-hidden': 'true', text: row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (valueSummary(d, s.latest.get(d.id), 1) || row.statusWord) }),
-        h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'offline' ? ago(d.last_seen, now, t) : row.freshness }),
+        h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
         h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? attention.mark : '' }),
         h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
       ]),
