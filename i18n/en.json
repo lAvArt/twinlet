@@ -118,6 +118,7 @@
   "serial.state.externalUnknown": "in use by another program",
   "serial.which": "Which board is this? %1",
   "serial.identifiedAs": "%1, from %2",
+  "serial.boardChosen": "Board: %1 (chosen)",
   "serial.identify": "Identify",
   "serial.open": "Open",
   "serial.close": "Close port",

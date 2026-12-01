@@ -211,6 +211,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .dialog .actions, .sheet .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; align-items: center; flex-wrap: wrap; }
 .dialog fieldset { border: 1px solid var(--line); margin: 10px 0; padding: 8px 10px; }
 .dialog legend { color: var(--muted); padding: 0 4px; }
+.dialog .warning { border-inline-start: 3px solid var(--bad); padding-inline-start: 8px; }
+.dialog .warning[hidden] { display: none; }
 .field { display: grid; gap: 3px; margin: 6px 0; }
 .field-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sheet { padding: 0; width: min(520px, 92vw); border-color: var(--accent); }
@@ -273,3 +275,7 @@ table.disclosure th, table.disclosure td { border: 1px solid var(--line); paddin
 .code-box .code { position: relative; width: 100%; color: transparent; caret-color: var(--fg); background: transparent; display: block; }
 .code-box .code::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
 .hl-kw { color: var(--s1); } .hl-st { color: var(--s4); } .hl-nu { color: var(--s5); } .hl-cm { color: var(--muted); font-style: italic; } .hl-pp { color: var(--s3); }
+
+/* map.snapshot (headless, `/?snapshot=…`): the map alone fills the window; nothing else is drawn over it. */
+html.snapshot #map { position: fixed; inset: 0; z-index: 2147483000; width: 100vw; height: 100vh; }
+html.snapshot #map-hint, html.snapshot .toasts { display: none !important; }

@@ -101,7 +101,7 @@ export function contextRow(context, summary, t) {
 export const EVENT_SHAPES = {
   rule_triggered: '▲', rule_cleared: '△', device_online: '●', device_offline: '○', device_pending: '!',
   firmware_changed: '↻', command_sent: '→', command_acked: '✓', command_failed: '×', flash_done: '↻',
-  approval_requested: '?', approval_decided: '✓',
+  approval_requested: '?', approval_decided: '✓', auth_failed: '×',
 };
 
 export function eventRow(event, now, t) {
@@ -281,4 +281,37 @@ export function slug(text) {
   const out = String(text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s_-]/g, '').trim()
     .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   return out || 'item';
+}
+
+// studio.open's `view` values (contracts/control-api/methods.json) that the page acts on when it loads.
+export const START_VIEWS = ['map', 'sketch', 'serial', 'events', 'about'];
+
+/**
+ * What `twinlet studio` / studio.open asked the page to show first: `?view=…&device=…&context=…` from the address
+ * the daemon opened. Unknown views and ids that are not plain slugs are ignored.
+ */
+// map.snapshot: the daemon opens `/?snapshot=<json>` in a headless browser. The spec is {camera?, device_id?,
+// context_id?, width, height, labels}; anything malformed means "not a snapshot" (the normal studio loads).
+export function snapshotSpec(search) {
+  let q;
+  try { q = new URLSearchParams(String(search || '')); } catch { return null; }
+  const raw = q.get('snapshot');
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const id = (x) => (typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(x) ? x : null);
+    const cam = v.camera && typeof v.camera === 'object' && Number.isFinite(v.camera.lat) && Number.isFinite(v.camera.lon) ? v.camera : null;
+    return { camera: cam, device_id: id(v.device_id), context_id: id(v.context_id), labels: v.labels !== false };
+  } catch {
+    return null;
+  }
+}
+
+export function startView(search) {
+  let q;
+  try { q = new URLSearchParams(String(search || '')); } catch { return { view: null, device_id: null, context_id: null }; }
+  const id = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(v) ? v : null);
+  const view = q.get('view');
+  return { view: START_VIEWS.includes(view) ? view : null, device_id: id(q.get('device')), context_id: id(q.get('context')) };
 }

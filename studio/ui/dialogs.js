@@ -8,6 +8,8 @@ import { BRAND, COPYRIGHT, DEMO, DISCLOSURE_HEAD, DISCLOSURE_ROWS, DISCLOSURE_TA
 import { OSM_COPYRIGHT, STUDIO_VERSION, TWINISE_CTA } from '../lib/version.js';
 import { externalLink } from './common.js';
 
+const APPROVAL_MODES = ['desktop', 'agent', 'off'];
+
 function closeButton(ctx, dlg) {
   return ctx.h('button', { type: 'button', text: ctx.t('common.close'), onclick: () => dlg.close() });
 }
@@ -21,12 +23,13 @@ export function mountDialogs(ctx) {
     clear(about);
     const st = ctx.store.state;
     const daemon = st.status?.version;
+    const title = h('h2', { id: 'about-title', tabindex: '-1', text: t('about.title') });
     const body = h('div', { class: 'about-body' },
-      h('h2', { id: 'about-title', text: t('about.title') }),
+      title,
       h('p', { text: t('about.what') }),
       h('dl', { class: 'kv' },
         h('dt', { text: t('about.studio_version') }), h('dd', { text: STUDIO_VERSION }),
-        h('dt', { text: t('about.runtime_version') }), h('dd', { text: daemon || t('about.unknown') })),
+        h('dt', { text: t('about.runtime_version') }), h('dd', { id: 'about-runtime', text: daemon || t('about.unknown') })),
       h('h3', { text: t('about.licence') }),
       h('p', { text: `${LICENCE} ${COPYRIGHT}.` }),
       h('p', { class: 'muted', text: TRADEMARK }),
@@ -55,9 +58,8 @@ export function mountDialogs(ctx) {
         externalLink(ctx, TWINISE_CTA, BRAND.cta, { id: 'twinise-cta' })),
       h('div', { class: 'actions' }, closeButton(ctx, about)));
     about.appendChild(body);
-    about.showModal();
-    about.querySelector('h2').setAttribute('tabindex', '-1');
-    about.querySelector('h2').focus();
+    if (!about.open) about.showModal();
+    title.focus();
   }
 
   // ---------- Shortcuts ----------
@@ -80,11 +82,15 @@ export function mountDialogs(ctx) {
     settings.appendChild(wrap);
     settings.showModal();
 
-    const [wifi, status, mapInfo] = await Promise.all([
+    const [wifi, status, mapInfo, shown] = await Promise.all([
       ctx.rpc.call('wifi.list', {}).catch(() => ({ networks: [] })),
       ctx.rpc.call('system.status', {}).catch(() => ctx.store.state.status),
       ctx.rpc.call('map.show', {}).catch(() => ctx.store.state.map),
+      ctx.rpc.call('settings.show', {}).catch(() => null),
     ]);
+    // A studio session counts as a person, so it may change these (settings.set, class `human`). Without an answer
+    // from settings.show the values are shown read-only from system.status and map.show.
+    let current = shown?.settings || null;
 
     // Wi-Fi: passwords are only ever typed here or in `twinlet wifi add`, and never read back.
     const ssid = h('input', { id: 'wifi-ssid', type: 'text', maxlength: 32, required: true, autocomplete: 'off', spellcheck: 'false' });
@@ -145,14 +151,19 @@ export function mountDialogs(ctx) {
       lanNote,
       h('p', { class: 'hint', text: t('settings.lan_warning') })));
 
-    // Approval mode: shown, not editable here (the control API has no setter; see HANDOFF contract issues).
-    const mode = status?.approval_mode || 'desktop';
-    wrap.appendChild(h('fieldset', {}, h('legend', { text: t('settings.approval') }),
-      h('p', { text: t(`settings.approval_${mode}`) }),
-      h('p', { class: 'hint' }, t('settings.approval_how'), ' ', h('code', { text: '[safety] approval = "desktop" | "agent" | "off"' }))));
+    wrap.appendChild(approvalFieldset(current, status?.approval_mode || 'desktop'));
 
-    // Map home and network features
-    const network = mapInfo?.network;
+    // Map home and internet features
+    const network = current ? current.network : mapInfo?.network;
+    const netBox = h('input', { type: 'checkbox', id: 'set-network', checked: !!network, disabled: !current });
+    const netNote = h('p', { class: 'hint', text: network ? t('settings.network_on') : t('settings.network_off') });
+    netBox.addEventListener('change', async () => {
+      const want = netBox.checked;
+      const next = await change({ network: want });
+      netBox.checked = next ? !!next.network : !want;
+      netNote.textContent = netBox.checked ? t('settings.network_on') : t('settings.network_off');
+      if (next) ctx.store.state.map.network = !!next.network;
+    });
     wrap.appendChild(h('fieldset', {}, h('legend', { text: t('settings.map') }),
       h('p', { text: mapInfo?.home ? t('settings.home_is', mapInfo.home.label || `${mapInfo.home.lat.toFixed(4)}, ${mapInfo.home.lon.toFixed(4)}`) : t('settings.home_none') }),
       h('button', { type: 'button', text: t('settings.home_set'), onclick: async () => {
@@ -162,8 +173,20 @@ export function mountDialogs(ctx) {
           ctx.toaster.toast({ title: t('settings.home_saved') });
         } catch (err) { ctx.toaster.error(err); }
       } }),
-      h('p', { class: 'hint', text: network ? t('settings.network_on') : t('settings.network_off') }),
-      h('p', { class: 'hint' }, t('settings.network_how'), ' ', h('code', { text: 'map.network = false · map.geocoder = "off"' }))));
+      h('label', { class: 'field-row', for: 'set-network' }, netBox, h('span', { text: t('settings.network_label') })),
+      netNote));
+
+    // The studio window's rendering path: read by `twinlet studio` when it starts the window.
+    const soft = h('input', { type: 'checkbox', id: 'set-rendering', checked: current?.rendering === 'software', disabled: !current });
+    soft.addEventListener('change', async () => {
+      const want = soft.checked;
+      const next = await change({ rendering: want ? 'software' : 'auto' });
+      soft.checked = next ? next.rendering === 'software' : !want;
+      if (next) ctx.toaster.toast({ title: t('settings.rendering_saved') });
+    });
+    wrap.appendChild(h('fieldset', {}, h('legend', { text: t('settings.rendering') }),
+      h('label', { class: 'field-row', for: 'set-rendering' }, soft, h('span', { text: t('settings.rendering_label') })),
+      h('p', { class: 'hint', text: t('settings.rendering_hint') })));
 
     // Checks
     const checks = h('ul', { class: 'rows' });
@@ -182,8 +205,61 @@ export function mountDialogs(ctx) {
         } catch (err) { ctx.toaster.error(err); }
       } }), checks));
 
+    wrap.appendChild(h('p', { class: 'hint', text: current ? t('settings.stored') : t('settings.read_only') }));
     wrap.appendChild(h('div', { class: 'actions' }, closeButton(ctx, settings)));
+
+    /** settings.set with one change; resolves to the new Settings, or null after showing the error. */
+    async function change(params) {
+      try {
+        const r = await ctx.rpc.call('settings.set', params);
+        if (r?.settings) current = r.settings;
+        return r?.settings || null;
+      } catch (err) {
+        ctx.toaster.error(err);
+        return null;
+      }
+    }
+
+    function approvalFieldset(now, fallbackMode) {
+      const name = 'set-approval';
+      let mode = now?.approval_mode || fallbackMode;
+      const desc = h('p', { text: t(`settings.approval_${mode}`) });
+      const warning = h('p', { class: 'warning', role: 'note', text: t('settings.approval_off_warning') });
+      warning.hidden = mode !== 'off';
+      const radios = APPROVAL_MODES.map((m) => h('input', { type: 'radio', name, id: `${name}-${m}`, value: m, checked: m === mode, disabled: !now }));
+      const show = (m) => {
+        for (const r of radios) r.checked = r.value === m;
+        desc.textContent = t(`settings.approval_${m}`);
+        warning.hidden = m !== 'off';
+      };
+      for (const r of radios) {
+        r.addEventListener('change', async () => {
+          if (!r.checked || r.value === mode) return;
+          const want = r.value;
+          // Off means nothing asks before a real device changes: say so and ask once more.
+          if (want === 'off') {
+            const ok = await ctx.prompt({ title: t('settings.approval_off_title'), intro: t('settings.approval_off_warning'), fields: [], submit: t('settings.approval_off_confirm') });
+            if (!ok) return show(mode);
+          }
+          const next = await change({ approval_mode: want });
+          if (next) mode = next.approval_mode;
+          show(mode);
+          if (next) ctx.toaster.toast({ title: t('settings.approval_saved') });
+        });
+      }
+      return h('fieldset', {}, h('legend', { text: t('settings.approval') }),
+        h('div', { role: 'radiogroup', 'aria-label': t('settings.approval') },
+          APPROVAL_MODES.map((m, i) => h('label', { class: 'field-row', for: `${name}-${m}` }, radios[i], h('span', { text: t(`settings.approval_choice_${m}`) })))),
+        desc, warning);
+    }
   }
+
+  // About can open before the first snapshot (studio.open with view "about"): fill in the runtime when it arrives.
+  ctx.store.subscribe((changes, st) => {
+    if (!changes.includes('status') || !about.open) return;
+    const dd = about.querySelector('[id="about-runtime"]');
+    if (dd) dd.textContent = st.status?.version || t('about.unknown');
+  });
 
   ctx.el('btn-about').addEventListener('click', openAbout);
   ctx.el('btn-shortcuts').addEventListener('click', openShortcuts);

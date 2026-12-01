@@ -76,3 +76,10 @@ test('applyTheme writes CSS custom properties through the CSSOM (allowed by the 
   assert.equal(root.style.colorScheme, 'dark');
   assert.equal(root.dataset.mode, 'dark');
 });
+
+test('the optional language passes validation when it has the contract shape and is dropped otherwise', () => {
+  assert.equal(normalizeTheme({ ...full, language: 'pt-BR' }).language, 'pt-BR');
+  assert.equal(normalizeTheme({ ...full, language: 'en' }).language, 'en');
+  assert.equal('language' in normalizeTheme(full), false, 'no language: the page uses the browser\'s');
+  for (const bad of ['../en', 'english', 'EN', 'pt_BR', 42]) assert.equal('language' in normalizeTheme({ ...full, language: bad }), false, String(bad));
+});

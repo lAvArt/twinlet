@@ -341,7 +341,7 @@ Panel {
 
           PanelSeparator { width: parent.width; foreground: root.fg }
 
-          // ---- Footer: the attribution line (muted; opens the studio) ----
+          // ---- Footer: the attribution line (muted; opens the studio's About) ----
           Item {
             width: parent.width
             height: poweredText.implicitHeight
@@ -360,7 +360,7 @@ Panel {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: root.showTabs ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: if (root.showTabs) root.service.openStudio("")
+                onClicked: if (root.showTabs) root.service.openStudio("about")
               }
 
               PanelToolTip {

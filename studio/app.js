@@ -6,10 +6,10 @@
 // everything here is local: no other host can be reached, and nothing is loaded from the web.
 
 import { bind } from './lib/dom.js';
-import { loadI18n } from './lib/i18n.js';
+import { loadI18n, pickLanguage, switchableI18n } from './lib/i18n.js';
 import { actionFor, isTypingTarget } from './lib/keys.js';
 import { loadMapView } from './lib/mapview.js';
-import { formatValue, isDemoWorkspace, slug } from './lib/models.js';
+import { formatValue, isDemoWorkspace, slug, snapshotSpec, startView } from './lib/models.js';
 import { DEMO } from './lib/notices.js';
 import { RpcClient } from './lib/rpc.js';
 import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './lib/store.js';
@@ -63,14 +63,19 @@ function viewContexts(state) {
 }
 
 async function main() {
-  const lang = win.navigator.language || 'en';
-  const t = await loadI18n((u) => win.fetch(u), lang);
+  // Until the daemon sends the Omarchy language (Theme.language), the browser's language is the best guess.
+  const t = switchableI18n(await loadI18n((u) => win.fetch(u), pickLanguage(null, win.navigator.language)));
   doc.documentElement.lang = t.lang;
   doc.documentElement.dir = t.dir;
   translateStatic(t);
   applyTheme(doc.documentElement, null);
+  // What studio.open asked for (view, device, context) is read once, before the address is cleaned.
+  const start = startView(win.location.search);
+  // map.snapshot: only the map, full window, no chrome; set before the map is created so it starts at full size.
+  const snap = snapshotSpec(win.location.search);
+  if (snap) doc.documentElement.classList.add('snapshot');
   // The session token arrives once in the query string; the server then uses a cookie. Drop it from the address.
-  if (win.location.search.includes('s=')) win.history.replaceState(null, '', win.location.pathname);
+  if (win.location.search.includes('s=') || start.view) win.history.replaceState(null, '', win.location.pathname);
 
   const store = new Store();
   const ctx = { doc, win, t, store, ...bind(doc), el: (id) => doc.getElementById(id) };
@@ -300,6 +305,28 @@ async function main() {
   });
   ctx.el('btn-new-context').addEventListener('click', () => ctx.mapActions.context());
 
+  // ----- language: follows Omarchy's choice live (theme.show, then theme.changed) -----
+  let langWanted = t.lang;
+  async function switchLanguage(lang) {
+    langWanted = lang;
+    const next = await loadI18n((u) => win.fetch(u), lang);
+    if (langWanted !== lang) return; // a newer change arrived while this one was loading
+    t.use(next);
+    doc.documentElement.lang = t.lang;
+    doc.documentElement.dir = t.dir;
+    translateStatic(t);
+    // Views captured `t` itself, which now answers in the new language: ask them to repaint. An approval sheet that
+    // is already showing is left alone (repainting it would move focus and re-arm Approve); open dialogs keep their
+    // words until they are opened again.
+    store.update(['lang', 'devices', 'telemetry', 'contexts', 'rules', 'summaries', 'events', 'jobs', 'ports', 'sims', 'status']);
+    if (store.state.conn !== 'open') ctx.rpc.onState(store.state.conn);
+  }
+  store.subscribe((changes, s) => {
+    if (!changes.includes('theme')) return;
+    const lang = pickLanguage(s.theme?.language, win.navigator.language);
+    if (lang !== langWanted) switchLanguage(lang).catch((err) => console.warn('language', err.message));
+  });
+
   // ----- store → map, theme, chips, announcements -----
   const jobsEl = ctx.el('jobs');
   const chip = ctx.el('demo-chip');
@@ -369,9 +396,31 @@ async function main() {
     for (const c of store.state.contexts.values()) {
       call('context.summary', { context_id: c.id, window_s: 300 }).then((sm) => sm && store.update(['summaries'], (s) => s.summaries.set(c.id, sm)));
     }
+    if (snap && !snapDone) {
+      snapDone = true;
+      // Let the store listeners hand areas, devices, contexts and models to the view, frame what was asked for,
+      // then wait until the view has loaded every file and painted. The daemon screenshots on this flag.
+      await new Promise((r) => win.setTimeout(r, 50));
+      await map.call('setOptions', { labels: snap.labels }).catch(() => {});
+      if (snap.camera) await map.call('setCamera', { camera: snap.camera, animate: false }).catch(() => {});
+      else if (snap.device_id) await map.call('fit', { device_id: snap.device_id }).catch(() => {});
+      else if (snap.context_id) await map.call('fit', { context_id: snap.context_id }).catch(() => {});
+      if (snap.device_id || snap.context_id) ctx.select(snap.device_id ? { kind: 'device', id: snap.device_id } : { kind: 'context', id: snap.context_id });
+      await map.call('whenIdle').catch(() => {});
+      win.__twinletSnapshot = 'ready';
+      doc.title = 'twinlet-snapshot-ready';
+    }
     // Subscribing after the snapshot: everything that arrives from here on is newer than what was just read.
     await call('events.subscribe', { topics: TOPICS });
+    if (!startDone) {
+      startDone = true;
+      const sel = start.device_id && store.state.devices.has(start.device_id) ? { kind: 'device', id: start.device_id }
+        : start.context_id && store.state.contexts.has(start.context_id) ? { kind: 'context', id: start.context_id } : null;
+      if (sel) { ctx.select(sel); ctx.fly(); }
+    }
   }
+  let startDone = false;
+  let snapDone = false;
 
   // ----- keyboard -----
   doc.addEventListener('keydown', (ev) => {
@@ -410,6 +459,11 @@ async function main() {
     ev.preventDefault();
     run();
   });
+
+  // studio.open {view}: About opens at once (it fills in the runtime version when the snapshot arrives); the
+  // drawers open on their tab. "map" is the default layout.
+  if (start.view === 'about') dialogs.openAbout();
+  else if (start.view === 'serial' || start.view === 'sketch' || start.view === 'events') ctx.drawer.open(start.view);
 
   // Exposed for the end-to-end test and for debugging in the studio's own window. Same-origin only.
   win.__twinlet = { store, rpc: ctx.rpc, ctx };

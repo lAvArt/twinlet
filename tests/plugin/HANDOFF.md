@@ -17,7 +17,7 @@
 ```
 git archive HEAD | tar -x -C $E && omarchy plugin validate $E   # exit 0
 tests/plugin/qmllint.sh        # exit 0, no errors (149 missing-property warnings on the shell's QtObject-typed APIs, tolerated and counted)
-node tests/plugin/model-test.js    # 50 passed
+node tests/plugin/model-test.js    # 52 passed
 tests/plugin/bootstrap-test.sh     # 46 passed (temp HOME, file:// release)
 tests/plugin/service-test.sh       # 32 passed (real Service.qml, headless qs, sandbox, mock-control)
 tests/plugin/panel-test.sh         # 27 passed (real Panel.qml + BarWidget.qml headless, incl. a negative control)
@@ -40,14 +40,17 @@ replaced by a plain Item in the temporary config (offscreen has no layer shell).
 - The bootstrap refuses archives with links or unsafe paths, checks the size as well as the hash, keeps the
   previous runtime for one version, and never overwrites a `~/.local/bin/twinlet` it did not write.
 - A placeholder (64-zero) hash means "no ready-made build": the panel offers Build it here.
-- Not implemented in the panel (left to the studio and agents): the board pick-list store, Flash blink-report,
+- The Serial tab shows `SerialPort.board` (stored with `serial.set_board` in the studio or by an agent) as
+  "Board: … (chosen)" and then hides Identify.
+- Not implemented in the panel (left to the studio and agents): choosing the board, Flash blink-report,
   commands with arguments, the live parse preview before adoption (adoption uses `bridge: {format: "auto"}` and
   shows the result).
 
 ## Contract issues
 
-See `docs/design/10-requests-WP7.md` items 4 (`studio.open` has no `about` view) and 5 (no method stores a board
-choice for a non-device port), plus the daemon stop request (item 1).
+`docs/design/10-requests-WP7.md` items 4 and 5 are now in the contract: the footer opens the studio's About
+(`studio.open {view: "about"}`), and the board choice is `serial.set_board` / `SerialPort.board`. Still open: the
+daemon stop request (item 1).
 
 ## Not verified
 

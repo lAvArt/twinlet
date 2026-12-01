@@ -98,7 +98,24 @@ export async function copyText(ctx, text) {
   }
 }
 
-/** Opens a link in the user's browser, only from a click. No referrer, no opener. */
+/**
+ * Opens a link in the user's browser, only from a click. While the daemon is connected the click asks it to open
+ * the address in the default browser (`system.open_url`, which accepts only project.json urls.open_allowed);
+ * otherwise, or if that fails, the anchor's own target=_blank behaviour is used. No referrer, no opener.
+ */
 export function externalLink(ctx, href, text, attrs = {}) {
-  return ctx.h('a', { href, target: '_blank', rel: 'noopener noreferrer', ...attrs, text });
+  return ctx.h('a', { href, target: '_blank', rel: 'noopener noreferrer', ...attrs, text, onclick: (ev) => openExternal(ctx, href, ev) });
+}
+
+/** The click handler behind externalLink, separate so tests can drive it. */
+export function openExternal(ctx, href, ev) {
+  if (!ctx.rpc || ctx.store?.state?.conn !== 'open') return null; // the browser follows the link as usual
+  ev?.preventDefault?.();
+  return Promise.resolve()
+    .then(() => ctx.rpc.call('system.open_url', { url: href }))
+    .then((r) => { if (!r?.opened) throw new Error('not opened'); return true; })
+    .catch(() => {
+      try { ctx.win?.open?.(href, '_blank', 'noopener,noreferrer'); } catch { /* blocked: the link stays visible */ }
+      return false;
+    });
 }

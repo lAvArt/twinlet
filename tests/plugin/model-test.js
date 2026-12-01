@@ -251,6 +251,18 @@ test("serial: the contract's ports become rows (chip, guess, access, candidates)
   assert.ok(acm.nativeUsb); assert.ok(acm.ambiguous, "303a:1001 has several candidates")
 })
 
+test("serial: the board chosen with serial.set_board (SerialPort.board) shows by its candidate name", () => {
+  const cands = [{ fqbn: "esp32:esp32:esp32s3", name: "ESP32-S3" }, { fqbn: "esp32:esp32:esp32c3", name: "ESP32-C3" }]
+  const chosen = M.portRows([{ port: "/dev/ttyACM0", candidates: cands, board: "esp32:esp32:esp32c3" }])[0]
+  assert.strictEqual(chosen.board, "esp32:esp32:esp32c3"); assert.strictEqual(chosen.boardName, "ESP32-C3"); assert.ok(chosen.ambiguous)
+  const other = M.portRows([{ port: "/dev/ttyACM0", candidates: cands, board: "arduino:avr:uno" }])[0]
+  assert.strictEqual(other.boardName, "arduino:avr:uno", "a board outside the candidates shows its FQBN")
+  for (const none of [null, undefined, 7]) assert.strictEqual(M.portRows([{ port: "/dev/ttyACM0", board: none }])[0].board, "")
+  for (const h of HOSTILE) assert.strictEqual(M.portRows([{ port: "/dev/ttyACM0", board: h }])[0].boardName, h.slice(0, 60))
+  const sp = json("contracts/data-model/defs.schema.json").$defs.SerialPort
+  assert.ok("board" in sp.properties, "SerialPort.board is in the contract")
+})
+
 test("serial: USB product strings and holders stay literal", () => {
   for (const h of HOSTILE) {
     const r = M.portRows([{ port: "/dev/ttyUSB9", product: h, holder: h, access: "ok", state: "external" }])[0]
@@ -487,6 +499,16 @@ test("contract: every method and notification the plugin uses exists; topics are
   assert.deepStrictEqual(Rpc.TOPICS.filter((t) => !topics.includes(t)), [])
   const sub = methods.methods.find((m) => m.method === "approval.decide")
   assert.strictEqual(sub.safety, "human")
+})
+
+test("contract: the footer opens the studio's About (studio.open view \"about\")", () => {
+  const views = json("contracts/control-api/methods.json").methods.find((m) => m.method === "studio.open").params.properties.view.enum
+  assert.ok(views.includes("about"))
+  const panel = read("Panel.qml")
+  const footer = panel.slice(panel.indexOf("Footer:"))
+  assert.ok(/openStudio\("about"\)/.test(footer.slice(0, footer.indexOf("PanelToolTip"))), "the attribution line opens About")
+  assert.ok(/call\("studio\.open", view \? \{ view: String\(view\) \}/.test(read("Service.qml")))
+  for (const m of read("Panel.qml").matchAll(/openStudio\("([a-z]*)"\)/g)) assert.ok(m[1] === "" || views.includes(m[1]), m[1])
 })
 
 test("contract: the plugin's serial.write and command params validate against methods.json", () => {

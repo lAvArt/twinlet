@@ -68,6 +68,7 @@ Column {
 
   function boardText(p) {
     if (!root.host || !p) return ""
+    if (p.board) return root.host.t("serial.boardChosen").arg(p.boardName)
     if (p.identified) return root.host.t("serial.identifiedAs").arg(p.candidates[0].name).arg(p.candidates[0].why || p.chip)
     if (p.ambiguous) return root.host.t("serial.which").arg(p.candidates.map(function(c) { return c.name }).join(" · "))
     return ""
@@ -429,7 +430,7 @@ Column {
         onClicked: root.service.closePort(root.selected.port)
       }
       Button {
-        visible: !!root.selected && root.selected.ambiguous
+        visible: !!root.selected && root.selected.ambiguous && !root.selected.board
         text: root.host ? root.host.t("serial.identify") : ""
         foreground: root.host ? root.host.fg : "white"
         fontFamily: root.host ? root.host.uiFont : Style.font.family

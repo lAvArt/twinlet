@@ -4,7 +4,10 @@
 // Applies the `Theme` the daemon derives from the Omarchy theme (contracts $defs/Theme, docs/design/05-ux.md).
 // The daemon does the derivation; the studio still checks every value, because a theme file is user content:
 // a token that is not #rrggbb is replaced by the documented fallback, and text tokens are nudged until they read
-// against the background (4.5:1 for text, 3:1 for accents, outlines and the "bad" colour).
+// against the background (4.5:1 for text, 3:1 for accents, outlines and the "bad" colour). The optional `language`
+// (Omarchy's display language) rides along in the same object; the page picks its catalogue from it.
+
+import { isLanguage } from './i18n.js';
 
 export const FALLBACK = Object.freeze({ background: '#121212', foreground: '#dddddd', accent: '#ffd60a', bad: '#e5484d' });
 
@@ -117,9 +120,11 @@ export function normalizeTheme(input) {
 
   const radius = Number.isFinite(t.radius) && t.radius >= 0 && t.radius <= 32 ? t.radius : 0;
   const cleanFont = (f) => (typeof f === 'string' ? f.replace(/["';{}<>\\]/g, '').slice(0, 64).trim() : '');
+  // `language` is kept only when it has the contract's shape; without it the page falls back to the browser's.
+  const language = isLanguage(t.language) ? t.language : null;
   return {
     mode, background, surface, raised, line, foreground, muted, accent, on_accent: onAccent, ok, warn, bad, series,
-    radius, font: cleanFont(t.font), mono: cleanFont(t.mono),
+    radius, font: cleanFont(t.font), mono: cleanFont(t.mono), ...(language ? { language } : {}),
   };
 }
 

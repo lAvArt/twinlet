@@ -11,15 +11,34 @@ import { BAUD_RATES, DEFAULT_BAUD } from '../lib/version.js';
 const PREFS_KEY = 'twinlet.serial.prefs';
 
 function loadPrefs(win) {
-  try { return JSON.parse(win.localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch { return {}; }
+  let prefs;
+  try { prefs = JSON.parse(win.localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch { return {}; }
+  // Earlier studios kept the board choice here too; the daemon keeps it now, so a stale copy is dropped.
+  for (const v of Object.values(prefs)) if (v && typeof v === 'object') delete v.board;
+  return prefs;
 }
 function savePrefs(win, prefs) {
   try { win.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private window: not remembered */ }
 }
-/** Baud and board choice are remembered per adapter (its USB identity), not per /dev name. */
+/**
+ * The baud rate is remembered per adapter (its USB identity), not per /dev name, in this browser. The board choice
+ * is kept by the daemon (`serial.set_board`, by USB serial number) and comes back as SerialPort.board.
+ */
 export function adapterKey(port) {
   const u = port?.usb;
   return u ? `${u.vid}:${u.pid}:${u.serial || u.by_id || ''}` : port?.port || '';
+}
+
+/** The board a person chose for this port (SerialPort.board), or null. */
+export function boardOf(port) {
+  return typeof port?.board === 'string' && port.board ? port.board : null;
+}
+
+/** The chosen board's name when it is one of the candidates, else its FQBN. */
+export function chosenName(port) {
+  const fqbn = boardOf(port);
+  if (!fqbn) return '';
+  return (port.candidates || []).find((c) => c?.fqbn === fqbn)?.name || fqbn;
 }
 
 export function mountSerial(ctx) {
@@ -76,7 +95,8 @@ export function mountSerial(ctx) {
       h('div', { class: 'p-name', text: p.port }),
       // USB product strings come from the device: plain text.
       h('div', { class: 'p-sub', text: sub }),
-      p.candidates?.length > 1 ? h('div', { class: 'p-sub', text: t('serial.which_short') }) : null));
+      boardOf(p) ? h('div', { class: 'p-sub', text: t('serial.board_chosen', chosenName(p)) })
+        : p.candidates?.length > 1 ? h('div', { class: 'p-sub', text: t('serial.which_short') }) : null));
     }
   }
 
@@ -153,12 +173,21 @@ export function mountSerial(ctx) {
   }
 
   async function pickBoard(p, fqbn) {
-    prefs[adapterKey(p)] = { ...prefs[adapterKey(p)], board: fqbn };
-    savePrefs(ctx.win, prefs);
+    try {
+      const r = await ctx.rpc.call('serial.set_board', { port: p.port, fqbn: fqbn || null });
+      ctx.store.update(['ports'], (st) => {
+        const cur = st.ports.get(p.port);
+        const got = r?.port && r.port.port === p.port ? r.port : null;
+        if (cur) st.ports.set(p.port, { ...cur, ...(got || {}), board: got && 'board' in got ? got.board : fqbn || null });
+      });
+    } catch (err) {
+      ctx.toaster.error(err);
+      return;
+    }
+    // A port that is already a device also gets the board on the device itself, as before.
     if (p.device_id && fqbn) {
       try { await ctx.rpc.call('device.update', { device_id: p.device_id, board: fqbn }); } catch (err) { ctx.toaster.error(err); }
     }
-    renderMonitor(true);
   }
 
   async function identify(p, probe) {
@@ -189,7 +218,7 @@ export function mountSerial(ctx) {
 
   async function adopt(p, name, format) {
     try {
-      const r = await ctx.rpc.call('serial.adopt', { port: p.port, id: slug(name), name, bridge: { format }, ...(prefs[adapterKey(p)]?.board ? { board: prefs[adapterKey(p)].board } : {}) });
+      const r = await ctx.rpc.call('serial.adopt', { port: p.port, id: slug(name), name, bridge: { format }, ...(boardOf(p) ? { board: boardOf(p) } : {}) });
       if (r.device) ctx.store.update(['devices', 'ports'], (st) => {
         st.devices.set(r.device.id, r.device);
         const cur = st.ports.get(p.port);
@@ -217,12 +246,19 @@ export function mountSerial(ctx) {
   }
 
   function whichBoard(p) {
-    const chosen = prefs[adapterKey(p)]?.board;
-    if (!p.candidates || p.candidates.length < 2) return null;
-    const known = p.candidates.find((c) => c.fqbn === chosen);
+    const chosen = boardOf(p);
+    const many = p.candidates?.length > 1;
+    if (!many && !chosen) return null;
+    const label = chosenName(p);
+    if (!many) {
+      // A choice stored earlier (here, by an agent, or on another port) for a board with one candidate or none.
+      return h('div', { class: 'notice' },
+        h('strong', { text: t('serial.board_chosen', label) }),
+        h('div', { class: 'which' }, h('button', { type: 'button', class: 'ghost', text: t('serial.board_forget'), onclick: () => pickBoard(p, null) })));
+    }
     return h('div', { class: 'notice' },
-      h('strong', { text: known ? t('serial.board_chosen', known.name) : t('serial.which_title') }),
-      known ? null : h('span', { text: t('serial.which_body') }),
+      h('strong', { text: chosen ? t('serial.board_chosen', label) : t('serial.which_title') }),
+      chosen ? null : h('span', { text: t('serial.which_body') }),
       h('div', { class: 'which', role: 'group', 'aria-label': t('serial.which_title') },
         p.candidates.map((c) => h('button', { type: 'button', class: c.fqbn === chosen ? 'primary' : '', 'aria-pressed': String(c.fqbn === chosen), title: c.why || '', text: c.name, onclick: () => pickBoard(p, c.fqbn) })),
         h('button', { type: 'button', text: t('serial.something_else'), onclick: () => pickBoard(p, null) }),
@@ -307,7 +343,7 @@ export function mountSerial(ctx) {
       device
         ? h('button', { type: 'button', text: t('serial.is_device', device.name), onclick: () => ctx.select({ kind: 'device', id: device.id }) })
         : h('button', { type: 'button', disabled: !isOpen, text: t('serial.make_device'), onclick: () => { adoptOpen = true; renderMonitor(true); } }),
-      h('button', { type: 'button', text: t('serial.flash'), disabled: p.access === 'denied', onclick: () => ctx.drawer.open('sketch', { port: p.port, deviceId: p.device_id || null, board: prefs[key]?.board || null }) }),
+      h('button', { type: 'button', text: t('serial.flash'), disabled: p.access === 'denied', onclick: () => ctx.drawer.open('sketch', { port: p.port, deviceId: p.device_id || null, board: boardOf(p) }) }),
       isOpen ? h('button', { type: 'button', text: t('serial.close'), onclick: () => close(p.port) }) : null));
     if (adoptOpen && !device) monitor.appendChild(adoptBox(p));
     if (filterRefocus) { filterRefocus = false; filter.focus(); filter.setSelectionRange(filter.value.length, filter.value.length); }
@@ -372,6 +408,6 @@ export function mountSerial(ctx) {
       if (['monitor', 'device', 'flashing'].includes(p.state)) close(p.port); else open(p.port);
     },
     selected: () => selected,
-    boardFor(port) { return prefs[adapterKey(ctx.store.state.ports.get(port))]?.board || null; },
+    boardFor(port) { return boardOf(ctx.store.state.ports.get(port)); },
   };
 }

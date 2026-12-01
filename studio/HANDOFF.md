@@ -19,7 +19,7 @@
 ## Commands that pass
 
 ```
-node --test studio/test/                      # 60 tests
+node --test studio/test/                      # 72 tests
 studio/test/e2e.sh                            # 14 checks, screenshots in studio/test/out/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
 ```
@@ -32,10 +32,26 @@ assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, libr
 
 ## Contract issues
 
-See `docs/design/10-requests-WP8.md` (approval-mode setter, language source, open-URL, per-port board choice).
+`docs/design/10-requests-WP8.md` rows 2-5 are now in the contract and used; their workarounds are gone:
+
+- Settings reads `settings.show` and changes approval mode (desktop/agent/off; off warns and asks first), internet
+  features and software rendering with `settings.set`. Without a `settings.show` answer it falls back to the old
+  read-only display. LAN stays on `link.set_lan`.
+- Language: `Theme.language` (from `theme.show` and `theme.changed`) wins over `navigator.language`; catalogues
+  load as `i18n/<lang>.json` (lowercase) with regional → base → English fallback, and switch live (`t` keeps its
+  identity, views repaint; an approval sheet already showing and open dialogs keep their words until reopened).
+- Links (`externalLink`) call `system.open_url` while connected and fall back to `target=_blank` when disconnected
+  or on error. Both studio links are in `urls.open_allowed` (unit-tested).
+- Board per port: `serial.set_board {port, fqbn}` (null forgets); `SerialPort.board` is shown as the choice.
+  `device.update` still follows when the port is a device. The baud rate stays in localStorage.
+- `?view=` (studio.open): `about` opens About on load, `serial`/`sketch`/`events` open that drawer; `device`/
+  `context` are selected after the first snapshot. The daemon only adds `view` when it starts a new window: a studio
+  that is already open does not hear about it.
 
 ## Not verified
 
 - The studio against the real daemon (only mock-control); the session-token cookie path; the Chromium app window.
+- `settings.set`, `system.open_url`, `serial.set_board` and live language switching against the real daemon (unit
+  tests with a scripted rpc only; e2e.sh not re-run).
 - Copy to clipboard in the app window (needs a user gesture; headless runs do not test it).
 - RTL layout and 200 % text beyond CSS review.

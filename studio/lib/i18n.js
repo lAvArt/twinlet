@@ -43,6 +43,25 @@ export function createI18n(catalogues, lang) {
   return t;
 }
 
+// The shape contracts $defs/Theme allows for `language` (Omarchy's ~/.config/omarchy/language).
+const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z]{2})?$/;
+
+export function isLanguage(value) {
+  return typeof value === 'string' && LANGUAGE.test(value);
+}
+
+/**
+ * The language to show: the one Omarchy picked (Theme.language) when the daemon sends one, else the browser's,
+ * else English. Anything that does not look like a language tag is ignored rather than fetched.
+ */
+export function pickLanguage(themeLanguage, browserLanguage) {
+  if (isLanguage(themeLanguage)) return themeLanguage.toLowerCase();
+  const b = String(browserLanguage || '').replace('_', '-');
+  if (isLanguage(b)) return b.toLowerCase();
+  if (isLanguage(baseLanguage(b))) return baseLanguage(b);
+  return 'en';
+}
+
 /** Loads en plus the user's language from the studio's own catalogue folder; missing files are not errors. */
 export async function loadI18n(fetchImpl, lang) {
   const catalogues = {};
@@ -57,4 +76,17 @@ export async function loadI18n(fetchImpl, lang) {
   }));
   if (!catalogues.en) catalogues.en = {};
   return createI18n(catalogues, lang);
+}
+
+/**
+ * A t() that keeps its identity while the language changes underneath it, so views that captured `t` when they
+ * were mounted pick up the new language on their next render. `t.use(next)` swaps in another createI18n result.
+ */
+export function switchableI18n(initial) {
+  let cur = initial;
+  const t = (key, ...args) => cur(key, ...args);
+  t.has = (key) => cur.has(key);
+  t.use = (next) => { cur = next; };
+  for (const k of ['lang', 'chain', 'dir']) Object.defineProperty(t, k, { get: () => cur[k], enumerable: true });
+  return t;
 }
