@@ -19,3 +19,13 @@
 7. **Fresh-install test:** no VM available. WP9 provides a script that simulates a clean install in an isolated `HOME`/XDG dirs plus transcript
    evidence, shown to the owner in chat.
 8. Project lives in `~/Projects/twinlet` (moved from `~/twinlet`).
+
+## Round 2 (2026-12-01, after marketing evaluation)
+9. Name stays **Twinlet** (plugin/project name). Legal/trademark check of "Twinlet" (unrelated twinlet.com) is still advised before the marketplace submission.
+10. Marketing change requests CR1–CR8 (docs/design/07-work-packages.md addendum) APPROVED, on the condition that they keep protecting Twinise:
+    no Twinise product features, tools, APIs or sign-in named or used anywhere.
+11. New sentences approved: "A Twinise open-source project" and "…that is the kind of problem Twinise works on."
+12. Keep wording "Powered by Twinise".
+13. Copyright line: "Twinise and LAS Leicester Ltd" (LAS Leicester Ltd is a UK registered company; Twinise is also a legal entity).
+14. Plugin id is `io.github.lavart.twinlet` everywhere; fix the stale `io.github.twinise.twinlet` in contracts/project.json and 01-architecture.md.
+15. DECIDED: the owner's attached board MAY be flashed for the demo. The owner records the device separately (a physical video of the board while it flashes, which may or may not be used); the in-app screen recording is handled apart from that. Each real flash is still run only when the owner says so at that moment (agents never flash on their own during implementation or QA), and the original firmware is not backed up unless the owner asks.

@@ -21,6 +21,11 @@ resembling anything of Twinise's.
 WP9 enforces 1–2 mechanically (`07-work-packages.md` § QA): a grep allow-list for the string `twinise` and a
 network test that runs the whole flow after setup with every outbound connection blocked.
 
+> **Read with:** `08-decisions.md` (owner decisions: publisher lAvArt Studio, copyright "Twinise and LAS Leicester
+> Ltd", approved wording and UTM tag, Newcastle demo) and `../marketing/` (evaluation of the marketing assessment,
+> positioning, demo script, 30-day plan). Where this file and those differ, the decisions file wins, then
+> `../marketing/`. The section "Outcome of the marketing evaluation" at the end lists what changed.
+
 ## Verified public facts (read 2026-12-01)
 
 | Fact | Source |
@@ -114,7 +119,7 @@ All recorded on an empty workspace with made-up data, default accent, no persona
 | # | Length | What happens | Caption |
 | --- | --- | --- | --- |
 | 0 | 15 s | Marketplace page → copy → paste in a terminal → bar mark appears → *Set up* → progress bar → panel shows a live simulated device | "Paste one line." |
-| 1 | 20 s | *Try a simulated device* → *Open the map* → marker on the demo block, value ticking → Space sends `led` → badge flips | "A device on the map in 20 seconds. No hardware." |
+| 1 | 20 s | *Try a simulated device* → *Open the map* → marker on the Newcastle demo map (recorded public data, labelled as replayed), value ticking → Space sends `led` → badge flips | "A device on the map in 20 seconds. No hardware." |
 | 1b | 20 s | Plug in a board → serial tab lists it → *Allow USB access* → lines scroll → *Make this a device* → it is on the map | "Plug it in. That's the setup." |
 | 2 | 30 s | Terminal: one sentence to the agent → tool calls scroll → approval sheet → *Approve* → real ESP32 LED turns on beside the screen (split frame) → marker pulses | "Ask. Approve. Done." |
 | 3 | 15 s | Draw a region around three devices → name it → the inspector shows the average → a simulated value is pushed over the threshold → the region's outline thickens with `!` | "A context: a space that knows its sensors." |
@@ -162,3 +167,57 @@ Nothing else. No account, no keys, no analytics, no automatic update check, no c
 sealed to this computer (its content policy allows no other host). Loading or enabling the plugin contacts nothing. The "Discover Twinise" link opens your browser only if you click it; it carries a
 campaign tag in the URL (`utm_source=twinlet`) so the website can count arrivals, and nothing about you or your
 devices.
+
+## Outcome of the marketing evaluation (2026-12-01)
+
+Full reasoning and evidence: `../marketing/00-assessment-evaluation.md`. What it changes in this file:
+
+**Role.** Twinlet is a credibility and top-of-funnel asset, not a lead generator. Success is measured by use and
+reach; contacts to Twinise are reported but are not the pass mark.
+
+**Positioning order.** Agent and bench first, map second, the phrase "digital twin" third and once, Twinise last.
+"Works with any MCP agent" is the widest true statement; "Omarchy plugin" is how it installs, not what it is.
+
+**The gap is Twinlet's own limits.** The reader meets the edge of the tool as a fact about the tool (one computer,
+one person, tens of devices, a trusted network, a month of history), then the link. No sentence describes what
+lies beyond. There is **no upsell or "scale-up" surface in the product**; the limits paragraph may appear once in
+About. Proposed README section and the one new Twinise sentence it contains (needs approval):
+`../marketing/01-positioning-and-launch.md`.
+
+**Ownership is stated, not implied away.** The copyright notice names Twinise, so public copy says so plainly
+("A Twinise open-source project", proposed) instead of presenting an arm's-length sponsor. Whoever posts about it
+discloses that they work on it.
+
+**"Powered by" always carries its clarifier.** Wherever the mark appears with room for a sentence, the approved
+line follows it: "It runs entirely on your computer and does not connect to Twinise or anyone else."
+
+**Newcastle demo rules** (decision 6 stands; these make it safe):
+
+- Credit on every image, the video end card, About and NOTICE: "Sensor data © Newcastle University, Urban
+  Observatory, CC BY 4.0" with the dataset citation (doi:10.17634/154300-19), and the recording date.
+- A persistent chip on the demo workspace: "Demo: recorded public data, replayed. Not live."
+- A no-affiliation line: Twinlet and Twinise are not affiliated with or endorsed by Newcastle University or the
+  Urban Observatory (CC BY forbids implying endorsement).
+- Environmental sensors only; nothing that could be read as monitoring people.
+- The licence of the **live API** was not confirmed (only the published dataset's CC BY 4.0 was). Until someone
+  reads the API's own terms, the optional live refresh stays off by default and is described as experimental.
+- The Twinise mark never appears on the map or on a snapshot of it (already a rule).
+
+**Measurement.** The approved UTM tag stays. Proposed: add `utm_content=<surface>` so README, About, CLI, site and
+video can be told apart (table in `../marketing/01-positioning-and-launch.md`). Signals that need no tag and no
+telemetry: GitHub release-asset downloads as an install count, repository traffic and referrers (recorded weekly),
+stars and outside issues. UTM counts are a lower bound. The README privacy table must carry the campaign-tag
+sentence that is already in this file's network disclosure.
+
+**Name.** `twinlet.com` belongs to an unrelated company using "twinlet™" (checked 2026-12-01). Whether to keep the
+name is an open owner decision that should be settled before any public step, because the marketplace id is
+permanent once listed.
+
+**Timing.** Nothing is announced before the release gate passes. Launch order, the 60-second demo and targets:
+`../marketing/02-demo-and-30-day-plan.md`. Hacker News is used only if Twinlet can be tried on plain Linux.
+
+**Corrections to earlier text in this file** (superseded, kept above for history): the demo area is Newcastle, not
+a generic city block; the manifest `author` and plugin id follow decision 1; "A matching page on Twinise's own
+site" is specified further as an outline for people moving from a prototype to a building or a city, with no
+product statements.
+

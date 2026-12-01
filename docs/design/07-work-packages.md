@@ -399,3 +399,25 @@ explicit approval, with the issue title and body shown first.
 Everything else, including the full agent journey on simulated devices, the serial monitor, bridge and flashing
 hand-off against pseudo-terminals, the map, contexts, rules, approvals and the privacy checks, is verifiable on
 this machine with no hardware.
+
+---
+
+## Addendum (2026-12-01): change requests from the marketing evaluation — **Proposed, needs owner approval**
+
+Source: `../marketing/00-assessment-evaluation.md`. None of these is in any package's scope until the owner
+approves it. They do not alter the owner's decisions in `08-decisions.md`.
+
+| # | Change request | Why | Affected | Cost |
+| --- | --- | --- | --- | --- |
+| CR1 | **Plain-Linux mode.** `twinlet studio` opens the studio in the default browser when `omarchy-launch-webapp` is absent; theme falls back to the built-in default when there is no Omarchy theme file; README gains "Any Linux: download, verify checksum, run" beside the plugin install; `tests/e2e/first-device.sh` also runs with no Omarchy commands on `PATH` | The channels that give reach (agent community, makers, Hacker News) cannot try an Omarchy-only plugin | WP2 (browser and theme fallbacks), WP5 (`twinlet studio`, `doctor` wording), WP8 (README), WP9 (test, release notes) | Small; the runtime is already UI-agnostic |
+| CR2 | **`utm_content` per surface** on the Twinise link (fixed strings; table in `../marketing/01-positioning-and-launch.md`); `contracts/project.json` gains `twinise_cta_surfaces` | One tag everywhere cannot tell README readers from users of the tool | WP0/WP9 (contract), WP5 (CLI line), WP8 (About, README, site) | Trivial |
+| CR3 | **Demo labelling.** Persistent "Demo: recorded public data, replayed. Not live." chip on the demo workspace; Observatory credit, citation and recording date in About, NOTICE and under README images; no-affiliation line; live refresh off by default until the API's own terms are read | CC BY attribution and no-endorsement terms; avoids implying a live deployment or a partnership | WP4 (demo data and metadata), WP8 (chip, About, README), WP9 (check) | Small |
+| CR4 | **"Limits" paragraph** in the studio's About and a "What Twinlet is not" README section; explicitly **no** scale-up panel or upsell surface | Lets the reader feel the edge of the tool without any statement about Twinise's product | WP8 | Trivial |
+| CR5 | **Ownership wording**: "A Twinise open-source project" beside the mark; the approved "does not connect" sentence directly under every "Powered by" that has room | The copyright line names Twinise; "Powered by" read literally implies technology inside | WP7 (panel footer tooltip), WP8 (About, README) | Trivial |
+| CR6 | **Name check before anything public** (and, if the owner chooses to rename, a rename pass over contracts, ids and docs before the marketplace submission) | `twinlet.com` is an unrelated company's product; the marketplace id is permanent | Owner; then WP9 | None, or one mechanical pass |
+| CR7 | **macOS as a v1.1 goal**, not v1: serial enumeration and permissions differ, binaries need signing | Reach, at real cost | Later | Medium |
+| CR8 | **Launch readiness items in the release gate**: three outside installs recorded; issue templates; a stated support level in the README; weekly numbers sheet | A public tool that flashes hardware creates a support load that reflects on the brand | WP8, WP9 | Small |
+
+Also for the integrator (not new scope, consistency with decision 1): `contracts/project.json` and the manifest
+example in `01-architecture.md` still show the plugin id `io.github.twinise.twinlet` and author `Twinise`.
+
