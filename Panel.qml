@@ -16,10 +16,11 @@ import "panel"
 // click or the shell's own summon); data arriving never opens it or moves
 // focus. Approve is never the focused control and Enter never approves.
 //
-// Keys: Tab or 1 2 3 switch tabs · ↑ ↓ move · Enter opens a device · Space
-// runs a device's first command · O opens/closes the selected port · / filters
-// · S opens the studio · C copies the agent command on the first-run screen ·
-// ? shortcuts · Esc steps back, then closes.
+// Keys: Tab or 1 2 3 switch tabs · ↑ ↓ move · → or Enter unfolds the selected
+// row or port card, ← folds it · E unfolds or folds them all · Space runs a
+// device's first command · O is the selected port's main action · P pauses the
+// monitor · C copies its lines (or the agent command on the first-run screen)
+// · / filters · S opens the studio · ? shortcuts · Esc steps back, then closes.
 Panel {
   id: root
   moduleName: "io.github.lavart.twinlet"
@@ -62,21 +63,84 @@ Panel {
   property string notice: ""
 
   // Selection, kept here so the keys work whichever view has the pointer.
+  // deviceIndex runs through the devices, then the contexts.
   property int deviceIndex: 0
-  property string detailId: ""
   property int portIndex: 0
   property string selectedPort: ""
   property string deviceFilter: ""
   property string serialFilter: ""
 
+  // Which rows and port cards are unfolded, by id: kept while the shell runs,
+  // so a refresh or reopening the panel does not fold them again.
+  property var expandedDevices: ({})
+  property var expandedContexts: ({})
+  property var expandedPorts: ({})
+  // Lines sent from the Serial tab (newest last), for ↑ ↓ and the quick-send chips.
+  property var sendHistory: []
+  // The newest log lines of unfolded devices, read once when a row unfolds.
+  property var deviceLogs: ({})
+
+  readonly property var words: ({ on: t("value.on"), off: t("value.off") })
   readonly property var deviceRows: {
     if (!service) return []
-    var rows = Model.deviceRows(service.devices, service.latest, now, { on: t("value.on"), off: t("value.off") })
+    var rows = Model.deviceRows(service.devices, service.latest, now, words, service.rules)
     var f = deviceFilter.toLowerCase()
     return f === "" ? rows : rows.filter(function(r) { return r.name.toLowerCase().indexOf(f) >= 0 || r.id.indexOf(f) >= 0 })
   }
+  readonly property var contextRows: service ? Model.contextRows(service.contexts, service.contextSummaries, words, service.rules, service.devices) : []
   readonly property var portRows: service ? Model.portRows(service.ports) : []
   readonly property bool editing: (devicesView.editing || serialView.editing)
+  readonly property bool allExpanded: {
+    if (deviceRows.length + contextRows.length === 0) return false
+    for (var i = 0; i < deviceRows.length; i++) if (!expandedDevices[deviceRows[i].id]) return false
+    for (var j = 0; j < contextRows.length; j++) if (!expandedContexts[contextRows[j].id]) return false
+    return true
+  }
+
+  function withKey(map, key, on) {
+    var next = {}
+    for (var k in map) next[k] = map[k]
+    if (on) next[key] = true; else delete next[key]
+    return next
+  }
+  function isDeviceExpanded(id) { return !!expandedDevices[id] }
+  function isContextExpanded(id) { return !!expandedContexts[id] }
+  function isPortExpanded(port) { return !!expandedPorts[port] }
+  function setDeviceExpanded(id, on) {
+    expandedDevices = withKey(expandedDevices, id, on)
+    if (on && service) service.deviceLogs(id, function(entries) { root.deviceLogs = withKeyValue(root.deviceLogs, id, entries.slice(0, 3)) })
+  }
+  function setContextExpanded(id, on) { expandedContexts = withKey(expandedContexts, id, on) }
+  function setPortExpanded(port, on) { expandedPorts = withKey(expandedPorts, port, on) }
+  function withKeyValue(map, key, value) {
+    var next = {}
+    for (var k in map) next[k] = map[k]
+    next[key] = value
+    return next
+  }
+  function toggleAllExpanded() {
+    var open = !allExpanded
+    var d = {}, c = {}
+    if (open) {
+      for (var i = 0; i < deviceRows.length; i++) d[deviceRows[i].id] = true
+      for (var j = 0; j < contextRows.length; j++) c[contextRows[j].id] = true
+    }
+    expandedDevices = d
+    expandedContexts = c
+  }
+  // The row under deviceIndex: { kind: "device"|"context", id } or null.
+  function selectedRow() {
+    if (deviceIndex < deviceRows.length) return deviceRows.length ? { kind: "device", id: deviceRows[Math.max(0, deviceIndex)].id } : null
+    var ci = deviceIndex - deviceRows.length
+    return ci < contextRows.length ? { kind: "context", id: contextRows[ci].id } : null
+  }
+  function setSelectedExpanded(on) {
+    var r = selectedRow()
+    if (!r) return false
+    if (r.kind === "device") { if (isDeviceExpanded(r.id) === on) return false; setDeviceExpanded(r.id, on) }
+    else { if (isContextExpanded(r.id) === on) return false; setContextExpanded(r.id, on) }
+    return true
+  }
 
   function flash(text) {
     notice = text
@@ -89,17 +153,26 @@ Panel {
     service.copyText(text)
     flash(t("copied"))
   }
+  function copyQuiet(text) {
+    if (service) service.copyText(text)
+  }
 
   function setTab(i) {
     tab = Math.max(0, Math.min(2, i))
-    if (tab === 1 && selectedPort && service) service.backfill(selectedPort)
+    if (tab === 1) backfillIfOpen(selectedPort)
+  }
+
+  // What the daemon already holds for an open port (a closed one has nothing to read).
+  function backfillIfOpen(port) {
+    if (!service || !port) return
+    for (var i = 0; i < portRows.length; i++) if (portRows[i].port === port && portRows[i].status.isOpen) service.backfill(port)
   }
 
   function selectPort(port) {
     if (selectedPort === port) return
     selectedPort = port
     for (var i = 0; i < portRows.length; i++) if (portRows[i].port === port) portIndex = i
-    if (service && port) service.backfill(port)
+    backfillIfOpen(port)
   }
 
   // ---- Opening and closing ------------------------------------------------
@@ -135,7 +208,8 @@ Panel {
     var txt = event.text
     if (k === Qt.Key_Escape) {
       if (showShortcuts) showShortcuts = false
-      else if (detailId !== "") detailId = ""
+      else if (showTabs && tab === 0 && setSelectedExpanded(false)) {}
+      else if (showTabs && tab === 1 && selectedPort !== "" && isPortExpanded(selectedPort)) setPortExpanded(selectedPort, false)
       else if (deviceFilter !== "" || serialFilter !== "") { deviceFilter = ""; serialFilter = "" }
       else close()
     } else if (txt === "?") {
@@ -155,26 +229,44 @@ Panel {
       else return
     } else if (k === Qt.Key_Up || k === Qt.Key_Down) {
       var d = k === Qt.Key_Down ? 1 : -1
-      if (tab === 0 && deviceRows.length) deviceIndex = Math.max(0, Math.min(deviceRows.length - 1, deviceIndex + d))
+      var rowCount = deviceRows.length + contextRows.length
+      if (tab === 0 && rowCount) deviceIndex = Math.max(0, Math.min(rowCount - 1, deviceIndex + d))
       else if (tab === 1 && portRows.length) {
         portIndex = Math.max(0, Math.min(portRows.length - 1, portIndex + d))
         selectPort(portRows[portIndex].port)
       } else return
-    } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-      // Opens a device. Never approves anything.
-      if (tab === 0 && deviceRows.length && detailId === "") detailId = deviceRows[Math.min(deviceIndex, deviceRows.length - 1)].id
+    } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Right || k === Qt.Key_Left) {
+      // Unfolds (Enter, →) or folds (←) the selected row or port card. Never approves anything.
+      var on = k !== Qt.Key_Left
+      if (tab === 0) { if (!setSelectedExpanded(on) && k !== Qt.Key_Left && k !== Qt.Key_Right) setSelectedExpanded(false) }
+      else if (tab === 1 && selectedPort !== "") setPortExpanded(selectedPort, k === Qt.Key_Left ? false : (k === Qt.Key_Right ? true : !isPortExpanded(selectedPort)))
       else return
+    } else if (txt === "e" || txt === "E") {
+      if (tab === 0) toggleAllExpanded()
+      else if (tab === 1) {
+        var any = false
+        for (var p in expandedPorts) if (expandedPorts[p]) any = true
+        var all = {}
+        if (!any) for (var i = 0; i < portRows.length; i++) all[portRows[i].port] = true
+        expandedPorts = all
+      } else return
     } else if (k === Qt.Key_Space) {
-      if (tab === 0 && deviceRows.length) devicesView.mainAction(deviceRows[Math.min(deviceIndex, deviceRows.length - 1)])
+      var sel = tab === 0 ? selectedRow() : null
+      if (sel && sel.kind === "device") devicesView.mainAction(deviceRows[deviceIndex])
       else return
     } else if (txt === "o" || txt === "O") {
       if (tab === 1) serialView.toggleSelected()
       else return
+    } else if (txt === "p" || txt === "P") {
+      if (tab === 1) serialView.togglePause()
+      else return
     } else if (txt === "m" || txt === "M") {
-      if (tab === 0 && deviceRows.length) service.call("studio.open", { view: "map", device_id: deviceRows[Math.min(deviceIndex, deviceRows.length - 1)].id }, null, "studio.open")
+      var row = tab === 0 ? selectedRow() : null
+      if (row && row.kind === "device") service.call("studio.open", { view: "map", device_id: row.id }, null, "studio.open")
       else return
     } else if (txt === "c" || txt === "C") {
       if (tab === 0 && devicesView.doorsShown) copy(Model.MCP_COMMAND)
+      else if (tab === 1) serialView.copyLog()
       else return
     } else {
       return
@@ -317,7 +409,7 @@ Panel {
             spacing: Style.space(2)
             PlainText { text: root.t("shortcuts.title"); color: root.fg; font.family: root.uiFont; font.pixelSize: Style.font.subtitle; font.bold: true }
             Repeater {
-              model: ["shortcuts.tabs", "shortcuts.move", "shortcuts.space", "shortcuts.port", "shortcuts.filter", "shortcuts.studio", "shortcuts.copy", "shortcuts.close"]
+              model: ["shortcuts.tabs", "shortcuts.move", "shortcuts.fold", "shortcuts.all", "shortcuts.space", "shortcuts.port", "shortcuts.monitor", "shortcuts.filter", "shortcuts.studio", "shortcuts.copy", "shortcuts.close"]
               PlainText {
                 required property string modelData
                 width: column.width

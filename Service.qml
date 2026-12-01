@@ -56,6 +56,8 @@ Item {
   property var latest: ({})
   property var contexts: []
   property var contextSummaries: ({})
+  // Rules, for the devices and contexts that need a look (a triggered rule).
+  property var rules: []
   property var ports: []
   property string serialAccess: "no_ports"
   property string serialFix: ""
@@ -314,7 +316,7 @@ Item {
       break
     case "event.new":
       events = Model.prependEvent(events, p.event)
-      if (p.event && /^rule_/.test(String(p.event.type))) scheduleStatus()
+      if (p.event && /^rule_/.test(String(p.event.type))) { scheduleStatus(); loadRules() }
       break
     case "approval.changed":
       if (p.approval && typeof p.approval.id === "string" && typeof p.method === "string") {
@@ -344,7 +346,8 @@ Item {
       scheduleStatus()
       break
     case "context.changed":
-      loadContexts()
+      if (p.what === "rules") loadRules()
+      else loadContexts()
       break
     }
   }
@@ -359,6 +362,11 @@ Item {
     send("approval.list", {}, function(r) { if (r && Array.isArray(r.approvals)) approvals = r.approvals.filter(function(a) { return a && a.state === "pending" }) })
     send("event.list", { limit: 50 }, function(r) { if (r && Array.isArray(r.events)) events = r.events.slice(0, Model.LIMITS.events) })
     loadContexts()
+    loadRules()
+  }
+
+  function loadRules() {
+    send("rule.list", {}, function(r) { if (r && Array.isArray(r.rules)) rules = r.rules.slice(0, 200) })
   }
 
   function refreshStatus() {
@@ -390,14 +398,23 @@ Item {
   }
 
   function setPorts(list, access, fix) {
-    ports = Array.isArray(list) ? list.slice(0, Model.LIMITS.ports) : []
+    // A port that vanishes while open stays as "away": boards with built-in USB
+    // drop off the bus on reset and upload, and the monitor keeps their lines.
+    ports = Model.mergePorts(ports, Array.isArray(list) ? list.slice(0, Model.LIMITS.ports) : [], function(port) {
+      return !!serialLines[port] && serialLines[port].length > 0
+    }).slice(0, Model.LIMITS.ports)
     if (access === "ok" || access === "denied" || access === "no_ports") {
       serialAccess = access
     } else {
       // serial.ports_changed carries no summary; derive it the same way.
       var denied = false
-      for (var i = 0; i < ports.length; i++) if (ports[i] && ports[i].access === "denied") denied = true
-      serialAccess = ports.length === 0 ? "no_ports" : (denied ? "denied" : "ok")
+      var present = 0
+      for (var i = 0; i < ports.length; i++) {
+        if (!ports[i] || ports[i].away) continue
+        present++
+        if (ports[i].access === "denied") denied = true
+      }
+      serialAccess = present === 0 ? "no_ports" : (denied ? "denied" : "ok")
     }
     if (fix !== null && fix !== undefined) serialFix = Model.clean(fix, 300)
     else if (access) serialFix = ""
@@ -447,8 +464,8 @@ Item {
   }
 
   // A person typing in the panel is the approval (05-ux.md); the daemon decides.
-  function sendSerial(port, text, ending) {
-    call("serial.write", Model.serialWriteParams(port, text, ending), null, "serial.write")
+  function sendSerial(port, text, ending, cb) {
+    call("serial.write", Model.writeParams(port, text, ending), cb || null, "serial.write")
   }
 
   function clearSerial(port) {
@@ -464,7 +481,36 @@ Item {
   }
 
   function identifyBoard(port, cb) {
-    call("board.identify", { port: String(port), probe: "passive" }, cb || null, "board.identify")
+    call("board.identify", { port: String(port), probe: "passive" }, function(r, err) {
+      if (r && typeof r.fqbn === "string" && r.fqbn) setBoard(port, r.fqbn)
+      if (cb) cb(r, err)
+    }, "board.identify")
+  }
+
+  // The board a person chose for this adapter; the daemon keeps it by USB
+  // serial number (studio, panel and agents share it). null forgets it.
+  function setBoard(port, fqbn) {
+    call("serial.set_board", { port: String(port), fqbn: fqbn ? String(fqbn) : null }, function(r) {
+      if (!r) return
+      var got = r.port && r.port.port === port ? r.port : null
+      var next = []
+      for (var i = 0; i < ports.length; i++) {
+        var p = ports[i]
+        if (p && p.port === port) {
+          var copy = {}
+          for (var k in p) copy[k] = p[k]
+          if (got) for (var g in got) copy[g] = got[g]
+          copy.board = got && got.board !== undefined ? got.board : (fqbn || null)
+          next.push(copy)
+        } else next.push(p)
+      }
+      ports = next
+    }, "serial.set_board")
+  }
+
+  // The newest few log lines of one device, for its unfolded row.
+  function deviceLogs(deviceId, cb) {
+    call("device.logs", { device_id: String(deviceId), limit: 3 }, function(r) { if (cb) cb(r && Array.isArray(r.entries) ? r.entries : []) }, "device.logs")
   }
 
   // The daemon runs the one pkexec command from contracts/project.json; the
@@ -485,7 +531,8 @@ Item {
     }, "approval.decide")
   }
 
-  // Only the plugin's own fixed strings are ever copied.
+  // Copies the agent command, a setup command, or the serial log the person
+  // asked to copy. The text goes to wl-copy as one argument (no shell).
   function copyText(text) {
     Quickshell.execDetached(["wl-copy", "--", String(text)])
   }

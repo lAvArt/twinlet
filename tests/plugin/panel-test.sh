@@ -102,6 +102,7 @@ check "no QML warning or error from any plugin file" test -z "$warnings"
 
 for s in devices detail serial activity setup-fresh setup-progress setup-checksum; do
   check "$s: every drawn text is plain text" test "$(section "$s" | jq '[.texts[] | select(.plain | not)] | length')" = 0
+  section "$s" | jq -r '.texts[] | select(.plain | not) | "  not plain: \(.text)"' | head -5
 done
 
 has() { section "$1" | jq -e --arg t "$2" '[.texts[].text] | any(index($t) != null)' >/dev/null; }
@@ -111,9 +112,15 @@ check "devices: the hostile device name is drawn literally" has devices "$hostil
 check "devices: values drawn ('temp 21.4 C')" has devices "temp 21.4 C"
 check "devices: the attribution footer is drawn" has devices "Powered by Twinise"
 check "detail: the device's command button label is drawn" has detail "identify"
-check "serial: the port list shows the example's adapter" has serial "CH340/CH341"
+check "serial: the port list shows the example's ports as one-line cards" has serial "ttyUSB0"
+check "serial: an unfolded card shows the adapter" has serial "Adapter: CH340/CH341"
+check "serial: an unfolded card asks which board, likely board first" has serial "Use ESP32S3 Dev Module"
+check "serial: each port has its main action (Allow access for the denied one)" has serial "Allow access"
 check "serial: the board's line is drawn literally" has serial "<i>boot</i> temp=21"
-check "serial: the USB-access card appears (example access: denied)" has serial "Twinlet may not use USB ports yet."
+check "serial: the USB-access card appears in the denied port's card" has serial "Twinlet may not use USB ports yet."
+check "serial: the status line shows the state and speed" bash -c "$(declare -f section); out='$out'; section serial | jq -e '[.texts[].text] | any(test(\"115200 baud\"))' >/dev/null"
+check "detail: an unfolded device shows its connection" has detail "Connection: Network"
+check "devices: the folded row shows the connection badge" has devices "NET"
 check "activity: the approval card shows the agent's request" has activity "Your agent wants to send a command"
 check "activity: the summary with hostile text is literal" has activity "Send command \"identify\" to $hostile"
 check "activity: Approve and Deny are drawn" bash -c "$(declare -f section has); out='$out'; has activity Approve && has activity Deny"

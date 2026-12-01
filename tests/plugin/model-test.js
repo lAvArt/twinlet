@@ -270,12 +270,15 @@ test("serial: USB product strings and holders stay literal", () => {
   }
 })
 
-test("serial: lines stay literal; info markers set apart; sent lines marked", () => {
+test("serial: lines stay literal; info markers set apart; sent lines marked by kind and glyph", () => {
   const lines = M.appendLines([], HOSTILE.map((t, i) => ({ seq: i + 1, ts: i, dir: "rx", text: t })))
   assert.deepStrictEqual(lines.map((l) => l.text), HOSTILE)
   const rows = M.serialRows(M.appendLines(lines, [{ seq: 10, ts: 9, dir: "info", text: "released for upload" }, { seq: 11, ts: 9, dir: "tx", text: "help" }]))
   assert.strictEqual(rows[rows.length - 2].text, "— released for upload —")
-  assert.strictEqual(rows[rows.length - 1].text, "> help")
+  assert.strictEqual(rows[rows.length - 1].text, "help")
+  assert.deepStrictEqual([rows[rows.length - 1].kind, rows[rows.length - 1].glyph], ["tx", "→"])
+  assert.deepStrictEqual([rows[rows.length - 2].kind, rows[rows.length - 2].glyph], ["info", "·"])
+  assert.strictEqual(M.logText(rows.slice(-1).map((r) => ({ dir: "tx", text: "help", ts: 0 })), false), "> help\n")
 })
 
 test("serial: buffers are ordered, de-duplicated and capped at 500", () => {
@@ -408,6 +411,65 @@ test("QML: no network calls, no shell commands built from data", () => {
   }
 })
 
+// ---- The studio and the panel decide the same way --------------------------------
+
+test("parity: lib/model.js and the studio's lib/monitor.js / lib/models.js give the same answers (tests/plugin/parity-test.mjs)", () => {
+  const r = require("child_process").spawnSync(process.execPath, [path.join(__dirname, "parity-test.mjs")], { encoding: "utf8" })
+  assert.strictEqual(r.status, 0, (r.stdout || "") + (r.stderr || ""))
+  assert.ok(/parity-test: \d+ passed, 0 failed/.test(r.stdout))
+})
+
+test("serial: port rows carry state, main action, board choice and USB facts; vanished open ports stay as away", () => {
+  const scenes = json("tests/fixtures/ui/scenes.json")
+  const rows = M.portRows(scenes.ports)
+  assert.deepStrictEqual(rows.map((r) => [r.shortName, r.status.key, r.status.primary, r.choice.mode]),
+    [["ttyACM0", "open", "close", "chosen"], ["ttyUSB0", "denied", "allow", "unknown"], ["ttyACM1", "closed", "open", "ask"]])
+  assert.strictEqual(rows[2].choice.likely.name, "ESP32S3 Dev Module")
+  assert.deepStrictEqual([rows[1].usbId, rows[1].byId, rows[1].chipBadge], ["1a86:7523", "usb-1a86_USB_Serial-if00-port0", "CH340/CH341"])
+  const merged = M.mergePorts(scenes.ports, [scenes.ports[1]])
+  assert.deepStrictEqual(merged.map((p) => [p.port, p.away]), [["/dev/ttyUSB0", false], ["/dev/ttyACM0", true]])
+  assert.strictEqual(M.portRows(merged)[1].status.key, "away")
+  const hostile = M.portRows([{ port: "/dev/ttyUSB9", access: "ok", state: "closed", product: HOSTILE[0], chip: HOSTILE[1], usb: { vid: "1a86", pid: "7523", by_id: HOSTILE[2] } }])[0]
+  assert.strictEqual(hostile.chip, HOSTILE[1])
+  assert.strictEqual(hostile.byId, HOSTILE[2])
+})
+
+test("devices: rows carry attention, a connection badge, every metric and the first value; contexts their members", () => {
+  const scenes = json("tests/fixtures/ui/scenes.json")
+  const now = Date.now()
+  const devices = scenes.devices.map((d) => Object.assign({}, d, { last_seen: now + d.last_seen_dt }))
+  const latest = M.applySamples({}, scenes.samples.map((x) => ({ device_id: x.device_id, metric: x.metric, ts: now + x.dt, value: x.value })))
+  const rows = M.deviceRows(devices, latest, now, null, scenes.rules)
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]))
+  assert.deepStrictEqual(rows.map((r) => r.id), ["door-node", "bench-board", "sim-climate", "garden-pi"])
+  assert.deepStrictEqual(by["sim-climate"].attention.reasons, ["rule"])
+  assert.deepStrictEqual(by["door-node"].attention.reasons, ["pending"])
+  assert.deepStrictEqual(by["garden-pi"].attention.reasons, ["offline"])
+  assert.strictEqual(by["bench-board"].attention.flag, false)
+  assert.deepStrictEqual(rows.map((r) => r.badge), ["net", "usb", "sim", "ssh"])
+  assert.strictEqual(by["bench-board"].firstValue, "temp 21.4 C")
+  assert.deepStrictEqual(by["bench-board"].metrics.map((m) => m.value), ["21.4 C", "40 %", "312 lx"])
+  assert.strictEqual(by["bench-board"].firmware, "bench-sensor 1.2 · a1b2c3")
+  assert.strictEqual(by["bench-board"].where, "/dev/ttyACM0")
+  const ctx = M.contextRows(scenes.contexts, scenes.summaries, null, scenes.rules, devices)
+  assert.deepStrictEqual(ctx.map((c) => [c.id, c.triggered, c.memberCount, c.members.length]), [["studio", true, 2, 2], ["garden", false, 1, 1]])
+  assert.deepStrictEqual(ctx[0].details[0], { metric: "temp", avg: "25.4 C", min: "21.4 C", max: "29.3 C", last: "29.3 C" })
+})
+
+test("serial: the monitor's models: kinds, values, history, status line", () => {
+  const rows = M.serialRows([{ seq: 1, ts: 0, dir: "rx", text: "temp=21.4" }, { seq: 2, ts: 0, dir: "rx", text: "E (5) i2c: failed" }, { seq: 3, ts: 0, dir: "rx", text: HOSTILE[0] }], "")
+  assert.deepStrictEqual(rows.map((r) => r.kind), ["data", "error", "rx"])
+  assert.strictEqual(rows[2].text, HOSTILE[0])
+  assert.deepStrictEqual(M.serialRows(rows, "TEMP").map((r) => r.seq), [1], "the filter ignores case")
+  let h = []
+  for (const x of ["a", "b", "a"]) h = M.historyAdd(h, x)
+  assert.deepStrictEqual(h, ["b", "a"])
+  assert.deepStrictEqual(M.historyStep(h, 2, -1), { index: 1, text: "a" })
+  assert.deepStrictEqual(M.quickSends(h), ["a", "b"])
+  const sb = M.statusBar({ port: "/dev/ttyACM0", state: "monitor", access: "ok", baud: 9600 }, [{ seq: 1, ts: 1000, dir: "rx", text: "x" }], 3000)
+  assert.deepStrictEqual([sb.state, sb.baud, sb.lines, sb.lastAgeMs], ["open", 9600, 1, 2000])
+})
+
 // ---- Static checks: catalogue ---------------------------------------------------
 
 const en = json("i18n/en.json")
@@ -420,7 +482,11 @@ test("i18n: every key the QML and lib use exists in en.json", () => {
   for (const step of Object.keys(Setup.STEP_END).concat(["build"])) keys.add("step." + step)
   for (const u of ["s", "m", "h", "d"]) keys.add("age." + u)
   for (const e of ["lf", "crlf", "cr", "none"]) keys.add("serial.ending." + e)
-  for (const st of ["closed", "monitor", "device", "flashing"]) keys.add("serial.state." + st)
+  for (const st of ["closed", "monitor", "device", "flashing", "open", "busy", "denied", "away", "awayNative"]) keys.add("serial.state." + st)
+  for (const a of ["close", "open", "allow", "retry", "wait"]) keys.add("serial.main." + a)
+  for (const b of ["usb", "net", "ssh", "sim"]) { keys.add("device.badge." + b); keys.add("device.transport." + b) }
+  for (const r of ["rule", "pending", "offline"]) keys.add("device.attn." + r)
+  for (const r of ["triggered", "ok", "unknown"]) keys.add("device.rule." + r)
   const missing = [...keys].filter((k) => !k.endsWith(".") && !(k in en) && !k.startsWith("bar.mark."))
   assert.deepStrictEqual(missing, [])
 })

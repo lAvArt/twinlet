@@ -135,6 +135,7 @@ ShellRoot {
         root.grab("serial-which-board"); root.step = 7
       } else if (root.step === 7) {
         root.feed("serial.ports_changed", { ports: [] })
+        s.ports = []
         p.selectPort("")
         root.step = 8; root.ticks = 140
       } else if (root.step === 8 && root.ticks > 144) {

@@ -89,13 +89,15 @@ ShellRoot {
       } else if (root.step === 1 && root.ticks > 16) {
         p.tab = 0
         root.out("devices", { tab: p.tab, showTabs: p.showTabs, opened: p.opened, texts: root.texts(p) })
-        p.detailId = "desk"
+        p.setDeviceExpanded("desk", true)
         root.step = 2
       } else if (root.step === 2 && root.ticks > 19) {
-        root.out("detail", { texts: root.texts(p) })
-        p.detailId = ""
+        root.out("detail", { texts: root.texts(p), expanded: p.isDeviceExpanded("desk") })
+        p.setDeviceExpanded("desk", false)
         p.setTab(1)
         p.selectPort("/dev/ttyACM0")
+        p.setPortExpanded("/dev/ttyACM0", true)
+        p.setPortExpanded("/dev/ttyUSB0", true)
         root.step = 3
       } else if (root.step === 3 && root.ticks > 23) {
         root.out("serial", { tab: p.tab, texts: root.texts(p) })
