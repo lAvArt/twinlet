@@ -1,0 +1,742 @@
+{
+ "_note": "Recorded-style fixture for UI screenshots and tests. No real device is involved. dt = milliseconds before now.",
+ "ports": [
+  {
+   "port": "/dev/ttyACM0",
+   "usb": {
+    "vid": "303a",
+    "pid": "1001",
+    "serial": "AA:BB:CC:DD:EE:FF",
+    "by_id": "usb-Espressif_USB_JTAG_serial_debug_unit_AA:BB:CC:DD:EE:FF-if00"
+   },
+   "chip": "Espressif built-in USB (USB-Serial/JTAG: ESP32-S3/C3/C6/H2)",
+   "product": "USB JTAG/serial debug unit",
+   "driver": "cdc_acm",
+   "board_guess": "ESP32-S3/C3/C6 (built-in USB)",
+   "candidates": [
+    {
+     "fqbn": "esp32:esp32:esp32s3",
+     "name": "ESP32S3 Dev Module",
+     "why": "usb id 303a:1001"
+    },
+    {
+     "fqbn": "esp32:esp32:esp32c3",
+     "name": "ESP32C3 Dev Module",
+     "why": "usb id 303a:1001"
+    },
+    {
+     "fqbn": "esp32:esp32:esp32c6",
+     "name": "ESP32C6 Dev Module",
+     "why": "usb id 303a:1001"
+    }
+   ],
+   "native_usb": true,
+   "access": "ok",
+   "state": "monitor",
+   "holder": null,
+   "baud": 115200,
+   "device_id": null,
+   "board": "esp32:esp32:esp32s3"
+  },
+  {
+   "port": "/dev/ttyUSB0",
+   "usb": {
+    "vid": "1a86",
+    "pid": "7523",
+    "serial": null,
+    "by_id": "usb-1a86_USB_Serial-if00-port0"
+   },
+   "chip": "CH340/CH341",
+   "product": "USB Serial",
+   "driver": "ch341",
+   "board_guess": "ESP32 or ESP8266 dev board",
+   "candidates": [],
+   "native_usb": false,
+   "access": "denied",
+   "state": "closed",
+   "holder": null,
+   "baud": null,
+   "device_id": null,
+   "board": null
+  },
+  {
+   "port": "/dev/ttyACM1",
+   "usb": {
+    "vid": "303a",
+    "pid": "1001",
+    "serial": "11:22:33:44:55:66",
+    "by_id": "usb-Espressif_USB_JTAG_serial_debug_unit_11:22:33:44:55:66-if00"
+   },
+   "chip": "Espressif built-in USB (USB-Serial/JTAG: ESP32-S3/C3/C6/H2)",
+   "product": "USB JTAG/serial debug unit",
+   "driver": "cdc_acm",
+   "board_guess": "ESP32-S3/C3/C6 (built-in USB)",
+   "candidates": [
+    {
+     "fqbn": "esp32:esp32:esp32s3",
+     "name": "ESP32S3 Dev Module",
+     "why": "usb id 303a:1001"
+    },
+    {
+     "fqbn": "esp32:esp32:esp32c3",
+     "name": "ESP32C3 Dev Module",
+     "why": "usb id 303a:1001"
+    },
+    {
+     "fqbn": "esp32:esp32:esp32c6",
+     "name": "ESP32C6 Dev Module",
+     "why": "usb id 303a:1001"
+    }
+   ],
+   "native_usb": true,
+   "access": "ok",
+   "state": "closed",
+   "holder": null,
+   "baud": null,
+   "device_id": null,
+   "board": null
+  }
+ ],
+ "lines": {
+  "/dev/ttyACM0": [
+   {
+    "dt": -62000,
+    "dir": "rx",
+    "text": "ESP-ROM:esp32s3-20210327"
+   },
+   {
+    "dt": -61960,
+    "dir": "rx",
+    "text": "Build:Mar 27 2021"
+   },
+   {
+    "dt": -61920,
+    "dir": "rx",
+    "text": "rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)"
+   },
+   {
+    "dt": -61880,
+    "dir": "rx",
+    "text": "SPIWP:0xee"
+   },
+   {
+    "dt": -61840,
+    "dir": "rx",
+    "text": "mode:DIO, clock div:1"
+   },
+   {
+    "dt": -61800,
+    "dir": "rx",
+    "text": "load:0x3fce3808,len:0x44c"
+   },
+   {
+    "dt": -61760,
+    "dir": "rx",
+    "text": "entry 0x403c98d0"
+   },
+   {
+    "dt": -61720,
+    "dir": "rx",
+    "text": "bench sensor v1.2 starting"
+   },
+   {
+    "dt": -61680,
+    "dir": "rx",
+    "text": "I (312) wifi: not configured, using USB"
+   },
+   {
+    "dt": -58000,
+    "dir": "rx",
+    "text": "temp=21.0 hum=43 light=300"
+   },
+   {
+    "dt": -56900,
+    "dir": "rx",
+    "text": "temp=21.2 hum=43 light=313"
+   },
+   {
+    "dt": -55800,
+    "dir": "rx",
+    "text": "temp=21.3 hum=43 light=324"
+   },
+   {
+    "dt": -54700,
+    "dir": "rx",
+    "text": "temp=21.5 hum=43 light=333"
+   },
+   {
+    "dt": -53600,
+    "dir": "rx",
+    "text": "temp=21.6 hum=43 light=338"
+   },
+   {
+    "dt": -52500,
+    "dir": "rx",
+    "text": "temp=21.7 hum=42 light=339"
+   },
+   {
+    "dt": -51400,
+    "dir": "rx",
+    "text": "temp=21.8 hum=42 light=336"
+   },
+   {
+    "dt": -50300,
+    "dir": "rx",
+    "text": "temp=21.9 hum=42 light=328"
+   },
+   {
+    "dt": -49200,
+    "dir": "rx",
+    "text": "temp=21.9 hum=41 light=318"
+   },
+   {
+    "dt": -48100,
+    "dir": "rx",
+    "text": "temp=21.9 hum=41 light=305"
+   },
+   {
+    "dt": -47000,
+    "dir": "rx",
+    "text": "temp=21.8 hum=40 light=293"
+   },
+   {
+    "dt": -45900,
+    "dir": "rx",
+    "text": "temp=21.8 hum=40 light=280"
+   },
+   {
+    "dt": -44800,
+    "dir": "rx",
+    "text": "temp=21.7 hum=40 light=270"
+   },
+   {
+    "dt": -43700,
+    "dir": "rx",
+    "text": "temp=21.5 hum=39 light=263"
+   },
+   {
+    "dt": -42600,
+    "dir": "rx",
+    "text": "temp=21.4 hum=39 light=261"
+   },
+   {
+    "dt": -41500,
+    "dir": "rx",
+    "text": "temp=21.3 hum=38 light=262"
+   },
+   {
+    "dt": -40400,
+    "dir": "rx",
+    "text": "temp=21.1 hum=38 light=268"
+   },
+   {
+    "dt": -39300,
+    "dir": "rx",
+    "text": "temp=21.0 hum=38 light=277"
+   },
+   {
+    "dt": -38200,
+    "dir": "rx",
+    "text": "temp=20.8 hum=37 light=289"
+   },
+   {
+    "dt": -37900,
+    "dir": "tx",
+    "text": "status"
+   },
+   {
+    "dt": -37780,
+    "dir": "rx",
+    "text": "ok uptime=61s heap=281344"
+   },
+   {
+    "dt": -37100,
+    "dir": "rx",
+    "text": "temp=20.7 hum=37 light=302"
+   },
+   {
+    "dt": -36000,
+    "dir": "rx",
+    "text": "temp=20.6 hum=37 light=314"
+   },
+   {
+    "dt": -34900,
+    "dir": "rx",
+    "text": "temp=20.5 hum=37 light=326"
+   },
+   {
+    "dt": -33800,
+    "dir": "rx",
+    "text": "temp=20.5 hum=37 light=334"
+   },
+   {
+    "dt": -32700,
+    "dir": "rx",
+    "text": "temp=20.4 hum=37 light=339"
+   },
+   {
+    "dt": -31600,
+    "dir": "rx",
+    "text": "temp=20.4 hum=37 light=339"
+   },
+   {
+    "dt": -30500,
+    "dir": "rx",
+    "text": "temp=20.5 hum=37 light=335"
+   },
+   {
+    "dt": -29400,
+    "dir": "rx",
+    "text": "temp=20.6 hum=37 light=327"
+   },
+   {
+    "dt": -28300,
+    "dir": "rx",
+    "text": "temp=20.7 hum=38 light=316"
+   },
+   {
+    "dt": -27200,
+    "dir": "rx",
+    "text": "temp=20.8 hum=38 light=303"
+   },
+   {
+    "dt": -26100,
+    "dir": "rx",
+    "text": "temp=20.9 hum=38 light=291"
+   },
+   {
+    "dt": -25000,
+    "dir": "rx",
+    "text": "temp=21.1 hum=39 light=279"
+   },
+   {
+    "dt": -24800,
+    "dir": "rx",
+    "text": "E (31012) i2c: sensor did not answer, retrying"
+   },
+   {
+    "dt": -23900,
+    "dir": "rx",
+    "text": "temp=21.2 hum=39 light=269"
+   },
+   {
+    "dt": -22800,
+    "dir": "rx",
+    "text": "temp=21.4 hum=40 light=263"
+   },
+   {
+    "dt": -21700,
+    "dir": "rx",
+    "text": "temp=21.6 hum=40 light=261"
+   },
+   {
+    "dt": -20600,
+    "dir": "rx",
+    "text": "temp=21.7 hum=40 light=263"
+   },
+   {
+    "dt": -19500,
+    "dir": "rx",
+    "text": "temp=21.9 hum=41 light=269"
+   },
+   {
+    "dt": -18400,
+    "dir": "rx",
+    "text": "temp=22.0 hum=41 light=279"
+   },
+   {
+    "dt": -18300,
+    "dir": "info",
+    "text": "released for upload"
+   },
+   {
+    "dt": -17500,
+    "dir": "info",
+    "text": "reopened"
+   },
+   {
+    "dt": -17300,
+    "dir": "rx",
+    "text": "temp=22.1 hum=42 light=291"
+   },
+   {
+    "dt": -16200,
+    "dir": "rx",
+    "text": "temp=22.2 hum=42 light=304"
+   },
+   {
+    "dt": -15100,
+    "dir": "rx",
+    "text": "temp=22.2 hum=42 light=316"
+   },
+   {
+    "dt": -14000,
+    "dir": "rx",
+    "text": "temp=22.2 hum=43 light=327"
+   },
+   {
+    "dt": -12900,
+    "dir": "rx",
+    "text": "temp=22.2 hum=43 light=335"
+   },
+   {
+    "dt": -11800,
+    "dir": "rx",
+    "text": "temp=22.1 hum=43 light=339"
+   },
+   {
+    "dt": -10700,
+    "dir": "rx",
+    "text": "temp=22.0 hum=43 light=339"
+   },
+   {
+    "dt": -9600,
+    "dir": "rx",
+    "text": "temp=21.9 hum=43 light=334"
+   },
+   {
+    "dt": -8500,
+    "dir": "rx",
+    "text": "temp=21.8 hum=43 light=326"
+   },
+   {
+    "dt": -7400,
+    "dir": "rx",
+    "text": "temp=21.6 hum=43 light=314"
+   },
+   {
+    "dt": -6300,
+    "dir": "rx",
+    "text": "temp=21.5 hum=43 light=301"
+   },
+   {
+    "dt": -5200,
+    "dir": "rx",
+    "text": "temp=21.3 hum=43 light=289"
+   },
+   {
+    "dt": -4100,
+    "dir": "rx",
+    "text": "temp=21.2 hum=42 light=277"
+   },
+   {
+    "dt": -3000,
+    "dir": "rx",
+    "text": "temp=21.1 hum=42 light=268"
+   },
+   {
+    "dt": -1900,
+    "dir": "rx",
+    "text": "temp=21.0 hum=42 light=262"
+   }
+  ]
+ },
+ "devices": [
+  {
+   "id": "bench-board",
+   "name": "Bench board",
+   "kind": "esp32",
+   "simulated": false,
+   "board": "esp32:esp32:esp32s3",
+   "transport": {
+    "type": "serial",
+    "port": "/dev/ttyACM0",
+    "baud": 115200
+   },
+   "status": "online",
+   "last_seen_dt": -2000,
+   "firmware": {
+    "name": "bench-sensor",
+    "ver": "1.2",
+    "build": "a1b2c3"
+   },
+   "metrics": [
+    {
+     "key": "temp",
+     "unit": "C",
+     "kind": "number"
+    },
+    {
+     "key": "hum",
+     "unit": "%",
+     "kind": "number"
+    },
+    {
+     "key": "light",
+     "unit": "lx",
+     "kind": "number"
+    }
+   ],
+   "commands": [
+    {
+     "name": "identify"
+    },
+    {
+     "name": "led",
+     "args": {
+      "on": "bool"
+     }
+    }
+   ],
+   "position": null,
+   "tags": [],
+   "created_at": 1
+  },
+  {
+   "id": "sim-climate",
+   "name": "Simulated climate sensor",
+   "kind": "sim",
+   "simulated": true,
+   "transport": {
+    "type": "sim"
+   },
+   "status": "online",
+   "last_seen_dt": -1000,
+   "metrics": [
+    {
+     "key": "temp",
+     "unit": "C",
+     "kind": "number"
+    },
+    {
+     "key": "hum",
+     "unit": "%",
+     "kind": "number"
+    },
+    {
+     "key": "led",
+     "kind": "bool"
+    }
+   ],
+   "commands": [
+    {
+     "name": "led",
+     "args": {
+      "on": "bool"
+     }
+    }
+   ],
+   "position": {
+    "lat": 54.9783,
+    "lon": -1.6178,
+    "height_m": 3
+   },
+   "tags": [],
+   "created_at": 1
+  },
+  {
+   "id": "garden-pi",
+   "name": "Garden Pi",
+   "kind": "linux",
+   "simulated": false,
+   "transport": {
+    "type": "ssh",
+    "target": "pi@raspberrypi.local"
+   },
+   "status": "offline",
+   "last_seen_dt": -10800000,
+   "metrics": [
+    {
+     "key": "cpu_temp",
+     "unit": "C",
+     "kind": "number"
+    }
+   ],
+   "commands": [],
+   "position": null,
+   "tags": [],
+   "created_at": 1
+  },
+  {
+   "id": "door-node",
+   "name": "Door node",
+   "kind": "esp8266",
+   "simulated": false,
+   "transport": {
+    "type": "tcp",
+    "peer": "192.168.1.40"
+   },
+   "status": "pending",
+   "last_seen_dt": -30000,
+   "metrics": [
+    {
+     "key": "open",
+     "kind": "bool"
+    }
+   ],
+   "commands": [],
+   "position": null,
+   "tags": [],
+   "created_at": 1
+  }
+ ],
+ "samples": [
+  {
+   "device_id": "bench-board",
+   "metric": "temp",
+   "dt": -2000,
+   "value": 21.4
+  },
+  {
+   "device_id": "bench-board",
+   "metric": "hum",
+   "dt": -2000,
+   "value": 40
+  },
+  {
+   "device_id": "bench-board",
+   "metric": "light",
+   "dt": -2000,
+   "value": 312
+  },
+  {
+   "device_id": "sim-climate",
+   "metric": "temp",
+   "dt": -1000,
+   "value": 29.3
+  },
+  {
+   "device_id": "sim-climate",
+   "metric": "hum",
+   "dt": -1000,
+   "value": 46
+  },
+  {
+   "device_id": "sim-climate",
+   "metric": "led",
+   "dt": -1000,
+   "value": false
+  },
+  {
+   "device_id": "garden-pi",
+   "metric": "cpu_temp",
+   "dt": -10800000,
+   "value": 48.2
+  }
+ ],
+ "contexts": [
+  {
+   "id": "studio",
+   "name": "Studio",
+   "footprint": [
+    [
+     -1.618,
+     54.978
+    ],
+    [
+     -1.617,
+     54.978
+    ],
+    [
+     -1.617,
+     54.979
+    ]
+   ],
+   "members": [
+    "bench-board",
+    "sim-climate"
+   ],
+   "auto_include": true,
+   "tone": 2,
+   "created_at": 1
+  },
+  {
+   "id": "garden",
+   "name": "Garden",
+   "footprint": [
+    [
+     -1.62,
+     54.97
+    ],
+    [
+     -1.61,
+     54.97
+    ],
+    [
+     -1.61,
+     54.98
+    ]
+   ],
+   "members": [
+    "garden-pi"
+   ],
+   "auto_include": true,
+   "tone": 4,
+   "created_at": 1
+  }
+ ],
+ "summaries": {
+  "studio": {
+   "context_id": "studio",
+   "window_s": 300,
+   "devices": {
+    "total": 2,
+    "online": 2
+   },
+   "metrics": [
+    {
+     "metric": "temp",
+     "unit": "C",
+     "devices": 2,
+     "avg": 25.4,
+     "min": 21.4,
+     "max": 29.3,
+     "last": 29.3
+    }
+   ],
+   "rules": []
+  },
+  "garden": {
+   "context_id": "garden",
+   "window_s": 300,
+   "devices": {
+    "total": 1,
+    "online": 0
+   },
+   "metrics": [
+    {
+     "metric": "cpu_temp",
+     "unit": "C",
+     "devices": 1,
+     "avg": null,
+     "last": 48.2
+    }
+   ],
+   "rules": []
+  }
+ },
+ "rules": [
+  {
+   "id": "studio-too-warm",
+   "name": "Studio too warm",
+   "scope": {
+    "context_id": "studio"
+   },
+   "kind": "threshold",
+   "metric": "temp",
+   "aggregate": "avg",
+   "window_s": 300,
+   "op": "gt",
+   "value": 25,
+   "hold_s": 60,
+   "enabled": true,
+   "state": "triggered"
+  },
+  {
+   "id": "sim-hot",
+   "name": "Climate sensor above 28 C",
+   "scope": {
+    "device_id": "sim-climate"
+   },
+   "kind": "threshold",
+   "metric": "temp",
+   "aggregate": "last",
+   "window_s": 60,
+   "op": "gt",
+   "value": 28,
+   "hold_s": 0,
+   "enabled": true,
+   "state": "triggered"
+  }
+ ]
+}
