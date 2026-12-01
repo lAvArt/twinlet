@@ -60,8 +60,10 @@ pub async fn start(core: &Arc<Core>) -> Result<u16, String> {
 fn plain(status: StatusCode, text: &str) -> Response<Body> {
     let mut r = Response::new(Body::from(text.to_string()));
     *r.status_mut() = status;
-    r.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
     r
 }
 
@@ -153,7 +155,10 @@ async fn route(core: &Arc<Core>, info: &StudioInfo, req: Request<Body>) -> Respo
     let via_query = q_token.as_deref().is_some_and(|t| same(t, &info.token));
     let via_cookie = cookie_token(req.headers()).is_some_and(|t| same(&t, &info.token));
     if !via_query && !via_cookie {
-        return plain(StatusCode::UNAUTHORIZED, "This page needs the session link from Twinlet.");
+        return plain(
+            StatusCode::UNAUTHORIZED,
+            "This page needs the session link from Twinlet.",
+        );
     }
     let path = req.uri().path().to_string();
     let mut resp = if path == "/rpc" {
@@ -217,8 +222,14 @@ fn bytes(status: StatusCode, ct: &str, data: Vec<u8>) -> Response<Body> {
 }
 
 fn static_file(core: &Core, path: &str) -> Response<Body> {
-    let rel = if path == "/" || path.is_empty() { "index.html".to_string() } else { path.trim_start_matches('/').to_string() };
-    let Some(rel) = safe_rel(&rel) else { return plain(StatusCode::NOT_FOUND, "not found") };
+    let rel = if path == "/" || path.is_empty() {
+        "index.html".to_string()
+    } else {
+        path.trim_start_matches('/').to_string()
+    };
+    let Some(rel) = safe_rel(&rel) else {
+        return plain(StatusCode::NOT_FOUND, "not found");
+    };
     let name = rel.to_string_lossy().to_string();
     if let Some(dir) = &core.opts.studio_dir {
         return match std::fs::read(dir.join(&rel)) {
@@ -238,7 +249,10 @@ fn data_file(core: &Core, rest: &str) -> Response<Body> {
     let path = match parts.as_slice() {
         ["areas", id, file]
             if twinlet_proto::tlp::is_slug_id(id)
-                && matches!(*file, "buildings.geojson" | "roads.geojson" | "water.geojson" | "green.geojson") =>
+                && matches!(
+                    *file,
+                    "buildings.geojson" | "roads.geojson" | "water.geojson" | "green.geojson"
+                ) =>
         {
             core.env.paths.area_dir(id).join(file)
         }
@@ -313,9 +327,17 @@ pub fn find_browser(core: &Core) -> Option<PathBuf> {
         Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
     });
     let chromium_like = |d: &str| {
-        ["google-chrome", "brave-browser", "microsoft-edge", "opera", "vivaldi", "helium-browser", "chromium"]
-            .iter()
-            .any(|p| d.starts_with(p))
+        [
+            "google-chrome",
+            "brave-browser",
+            "microsoft-edge",
+            "opera",
+            "vivaldi",
+            "helium-browser",
+            "chromium",
+        ]
+        .iter()
+        .any(|p| d.starts_with(p))
     };
     let desktop = default_desktop
         .filter(|d| chromium_like(d))
@@ -385,11 +407,13 @@ fn spawn_detached(exe: &Path, args: &[String]) -> Result<(), ApiError> {
 pub async fn open(core: &Arc<Core>, q: StudioOpenParams) -> Result<Json, ApiError> {
     if core.presence.studios.load(std::sync::atomic::Ordering::SeqCst) > 0 {
         if q.device_id.is_some() || q.context_id.is_some() {
-            core.emit(twinlet_proto::api::Notification::MapFocus(twinlet_proto::api::MapFocusNotification {
-                camera: None,
-                device_id: q.device_id.clone(),
-                context_id: q.context_id.clone(),
-            }));
+            core.emit(twinlet_proto::api::Notification::MapFocus(
+                twinlet_proto::api::MapFocusNotification {
+                    camera: None,
+                    device_id: q.device_id.clone(),
+                    context_id: q.context_id.clone(),
+                },
+            ));
         }
         return crate::methods::ok(StudioOpenResult {
             opened: true,

@@ -24,7 +24,11 @@ impl Rgb {
     /// `#rrggbb`, `rrggbb` or `#rgb`.
     pub fn parse(s: &str) -> Option<Rgb> {
         let h = s.trim().trim_start_matches('#');
-        let h: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };
+        let h: String = if h.len() == 3 {
+            h.chars().flat_map(|c| [c, c]).collect()
+        } else {
+            h.to_string()
+        };
         if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
         }
@@ -42,7 +46,11 @@ impl Rgb {
     pub fn luminance(&self) -> f64 {
         let ch = |v: f64| {
             let s = v / 255.0;
-            if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * ch(self.0) + 0.7152 * ch(self.1) + 0.0722 * ch(self.2)
     }
@@ -126,11 +134,20 @@ pub fn derive(colors: &BTreeMap<String, String>) -> Theme {
         None => (mix(bg, fg, 0.06), mix(bg, fg, 0.12)),
     };
     let line = get("muted").unwrap_or_else(|| mix(bg, fg, 0.18));
-    let muted = nudge(get("light_foreground").unwrap_or_else(|| mix(fg, bg, 0.40)), fg, bg, 4.5);
+    let muted = nudge(
+        get("light_foreground").unwrap_or_else(|| mix(fg, bg, 0.40)),
+        fg,
+        bg,
+        4.5,
+    );
     let accent = get("accent").unwrap_or(Rgb(0xff as f64, 0xd6 as f64, 0x0a as f64));
     let black = Rgb(0.0, 0.0, 0.0);
     let white = Rgb(255.0, 255.0, 255.0);
-    let on_accent = if contrast(black, accent) >= contrast(white, accent) { black } else { white };
+    let on_accent = if contrast(black, accent) >= contrast(white, accent) {
+        black
+    } else {
+        white
+    };
     let bad = match get("red") {
         Some(r) if (r.hue() >= 330.0 || r.hue() <= 30.0) && r.saturation() > 0.25 && contrast(r, bg) >= 3.0 => r,
         _ => Rgb(0xe5 as f64, 0x48 as f64, 0x4d as f64),
@@ -227,7 +244,9 @@ fn desktop_extras(opts: &Options, t: &mut Theme) {
     let run = |exe: &str, args: &[&str]| -> Option<String> {
         let p = crate::util::find_exe(exe, &path)?;
         let out = std::process::Command::new(p).args(args).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     if let Some(j) = run("hyprctl", &["getoption", "decoration:rounding", "-j"])
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(&j)
@@ -259,7 +278,9 @@ pub fn spawn_watcher(core: &Arc<Core>) {
             }
             last = now;
             let opts = core.opts.clone();
-            let theme = tokio::task::spawn_blocking(move || current(&opts)).await.unwrap_or_else(|_| derive(&BTreeMap::new()));
+            let theme = tokio::task::spawn_blocking(move || current(&opts))
+                .await
+                .unwrap_or_else(|_| derive(&BTreeMap::new()));
             let changed = {
                 let mut t = core.theme.write().unwrap();
                 if *t != theme {
@@ -289,7 +310,10 @@ mod tests {
         twinlet_proto::schema::validate_def("Theme", &serde_json::to_value(t).unwrap()).unwrap();
         let bg = Rgb::parse(&t.background).unwrap();
         assert!(contrast(Rgb::parse(&t.muted).unwrap(), bg) >= 4.5, "muted contrast");
-        assert!(contrast(Rgb::parse(&t.foreground).unwrap(), bg) >= 4.5, "foreground contrast");
+        assert!(
+            contrast(Rgb::parse(&t.foreground).unwrap(), bg) >= 4.5,
+            "foreground contrast"
+        );
         assert_eq!(t.series.len(), 6);
         for (i, a) in t.series.iter().enumerate() {
             for b in &t.series[i + 1..] {

@@ -12,9 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value as Json;
 use tokio::sync::Notify;
 use twinlet_proto::api::{ApprovalChangedNotification, Notification};
-use twinlet_proto::model::{
-    Approval, ApprovalMode, ApprovalModeSetting, ApprovalRequired, ApprovalState, EventType,
-};
+use twinlet_proto::model::{Approval, ApprovalMode, ApprovalModeSetting, ApprovalRequired, ApprovalState, EventType};
 use twinlet_proto::serde_util::JsonObject;
 use twinlet_proto::{ApiError, ErrorCode};
 
@@ -107,7 +105,11 @@ impl Approvals {
             if e.approval.state != ApprovalState::Pending {
                 return Err(ApiError::new(ErrorCode::ApprovalExpired));
             }
-            e.approval.state = if approve { ApprovalState::Approved } else { ApprovalState::Denied };
+            e.approval.state = if approve {
+                ApprovalState::Approved
+            } else {
+                ApprovalState::Denied
+            };
             e.remember = approve && always;
             e.clone()
         };

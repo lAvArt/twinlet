@@ -42,7 +42,7 @@ pub const MAX_LINES_PER_S: usize = 20;
 #[derive(Debug)]
 pub enum Ctl {
     /// Write a message.
-    Send(Message),
+    Send(Box<Message>),
     /// A person approved this pending device: send `welcome{approved}` (with the key when it is new).
     Approve { device_id: String, key: Option<String> },
     /// Say bye and close.
@@ -56,6 +56,8 @@ struct SessionHandle {
     out: mpsc::UnboundedSender<Ctl>,
     last_line: Arc<Mutex<Instant>>,
     max_line: usize,
+    /// Peer address for TCP sessions (to drop LAN sessions when LAN listening is switched off).
+    peer: Option<IpAddr>,
 }
 
 /// A connected device waiting for a person's approval. Its values live only here.
@@ -166,7 +168,12 @@ impl LinkState {
             .lock()
             .unwrap()
             .get(id)
-            .map(|p| p.latest.iter().map(|(k, (ts, v))| (k.clone(), *ts, v.clone())).collect())
+            .map(|p| {
+                p.latest
+                    .iter()
+                    .map(|(k, (ts, v))| (k.clone(), *ts, v.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -182,7 +189,12 @@ impl LinkState {
 
     /// Whether mDNS is advertising.
     pub fn mdns_running(&self) -> bool {
-        self.tcp.lock().unwrap().as_ref().map(|t| t.mdns.is_some()).unwrap_or(false)
+        self.tcp
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|t| t.mdns.is_some())
+            .unwrap_or(false)
     }
 
     fn next_msg_id(&self) -> String {
@@ -217,7 +229,13 @@ impl LinkState {
     }
 
     fn penalised(&self, ip: IpAddr, now: i64) -> bool {
-        if self.penalties.lock().unwrap().get(&ip).is_some_and(|until| *until > now) {
+        if self
+            .penalties
+            .lock()
+            .unwrap()
+            .get(&ip)
+            .is_some_and(|until| *until > now)
+        {
             return true;
         }
         let mut f = self.failures.lock().unwrap();
@@ -295,9 +313,17 @@ impl LinkHub for Hub {
 // ---- one session -----------------------------------------------------------------------------------------
 
 enum Decision {
-    Approved { device_id: String, welcome_mac: Option<String> },
-    Pending { id: String, existing: bool },
-    Reject { bye: Option<ByeReason> },
+    Approved {
+        device_id: String,
+        welcome_mac: Option<String>,
+    },
+    Pending {
+        id: String,
+        existing: bool,
+    },
+    Reject {
+        bye: Option<ByeReason>,
+    },
 }
 
 enum State {
@@ -384,8 +410,9 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
             }
             _ = repeat.tick(), if serial => {
                 // Serial: repeat every 2 s for 10 s, then every 30 s, until a hello arrives.
-                if started.elapsed() < Duration::from_secs(10) || started.elapsed().as_secs() % 30 < 2 {
-                    if !wire.send(&challenge).await { return; }
+                let due = started.elapsed() < Duration::from_secs(10) || started.elapsed().as_secs() % 30 < 2;
+                if due && !wire.send(&challenge).await {
+                    return;
                 }
             }
             _ = tokio::time::sleep_until(deadline), if !serial => {
@@ -445,7 +472,13 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
             State::Pending(id)
         }
         Decision::Approved { device_id, welcome_mac } => {
-            let interval = core.store.device_get(&device_id).ok().flatten().map(|d| d.interval_ms).unwrap_or(5000);
+            let interval = core
+                .store
+                .device_get(&device_id)
+                .ok()
+                .flatten()
+                .map(|d| d.interval_ms)
+                .unwrap_or(5000);
             let welcome = Message::Welcome(Welcome {
                 v: Default::default(),
                 id: device_id.clone(),
@@ -458,7 +491,15 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
             if !wire.send(&welcome).await {
                 return;
             }
-            go_online(&core, &device_id, sid, &ctl_tx, &last_line, wire.max_line);
+            go_online(
+                &core,
+                &device_id,
+                sid,
+                &ctl_tx,
+                &last_line,
+                wire.max_line,
+                peer_ip(&meta.transport),
+            );
             State::Approved(device_id)
         }
     };
@@ -533,7 +574,7 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
                         }
                         if !wire.send(&w).await { break; }
                         update_record_from_hello(&core, &device_id, &hello, &meta);
-                        go_online(&core, &device_id, sid, &ctl_tx, &last_line, wire.max_line);
+                        go_online(&core, &device_id, sid, &ctl_tx, &last_line, wire.max_line, peer_ip(&meta.transport));
                         state = State::Approved(device_id);
                     }
                     Some(Ctl::Close(r)) => {
@@ -570,7 +611,11 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
         State::Pending(id) => {
             let removed = {
                 let mut p = core.link.pending.lock().unwrap();
-                if p.get(&id).is_some_and(|d| d.sid == sid) { p.remove(&id) } else { None }
+                if p.get(&id).is_some_and(|d| d.sid == sid) {
+                    p.remove(&id)
+                } else {
+                    None
+                }
             };
             if let Some(d) = removed
                 && !d.existing
@@ -592,7 +637,13 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
             };
             if mine && end_reason != Some(ByeReason::Replaced) {
                 let why = match end_reason {
-                    Some(r) => format!(" (said bye: {})", serde_json::to_value(r).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()),
+                    Some(r) => format!(
+                        " (said bye: {})",
+                        serde_json::to_value(r)
+                            .ok()
+                            .and_then(|v| v.as_str().map(str::to_string))
+                            .unwrap_or_default()
+                    ),
                     None => String::new(),
                 };
                 core.event(
@@ -638,6 +689,7 @@ fn go_online(
     out: &mpsc::UnboundedSender<Ctl>,
     last_line: &Arc<Mutex<Instant>>,
     max_line: usize,
+    peer: Option<IpAddr>,
 ) {
     let old = core.link.sessions.lock().unwrap().insert(
         device_id.to_string(),
@@ -646,6 +698,7 @@ fn go_online(
             out: out.clone(),
             last_line: last_line.clone(),
             max_line,
+            peer,
         },
     );
     if let Some(old) = old {
@@ -675,6 +728,13 @@ fn authorize(core: &Arc<Core>, meta: &TransportMeta, hello: &Hello, nonce: &str)
             .and_then(|id| core.store.device_get(id).ok().flatten())
             .filter(|r| r.uid.is_none() || r.uid.as_deref() == Some(hello.uid.as_str())),
     };
+    // A transport that names its device: the SSH target, or the USB adapter's stable identity.
+    let existing = existing.or_else(|| {
+        core.store.device_list().ok()?.into_iter().find(|r| {
+            (r.uid.is_none() || r.uid.as_deref() == Some(hello.uid.as_str()))
+                && same_endpoint(&r.transport, &meta.transport)
+        })
+    });
     let serialish = matches!(meta.kind, TransportKind::Serial | TransportKind::Bridge);
     match existing {
         Some(rec) => {
@@ -754,7 +814,11 @@ fn authorize(core: &Arc<Core>, meta: &TransportMeta, hello: &Hello, nonce: &str)
                 }
             } else {
                 let base = crate::util::slug(&hello.uid);
-                let id = if core.link.is_pending(&base) { base } else { core.free_device_id(&base) };
+                let id = if core.link.is_pending(&base) {
+                    base
+                } else {
+                    core.free_device_id(&base)
+                };
                 pending_or_reject(core, id, false)
             }
         }
@@ -774,7 +838,9 @@ fn pending_or_reject(core: &Core, id: String, existing: bool) -> Decision {
 
 /// What a fresh hello says about an approved device: firmware, capabilities, transport.
 fn update_record_from_hello(core: &Arc<Core>, device_id: &str, hello: &Hello, meta: &TransportMeta) {
-    let Ok(Some(mut rec)) = core.store.device_get(device_id) else { return };
+    let Ok(Some(mut rec)) = core.store.device_get(device_id) else {
+        return;
+    };
     let now = core.now();
     if rec.uid.is_none() {
         rec.uid = Some(hello.uid.clone());
@@ -820,6 +886,22 @@ fn update_record_from_hello(core: &Arc<Core>, device_id: &str, hello: &Hello, me
             &format!("{} now runs {} {}.", rec.name, fw_new.name, fw_new.ver),
             json_obj(json!({"from": fw_old, "to": fw_new})),
         );
+    }
+}
+
+/// The same SSH target, or the same USB adapter (serial number or by-id name) on a serial port.
+fn same_endpoint(stored: &Transport, now: &Transport) -> bool {
+    match (stored, now) {
+        (Transport::Ssh(a), Transport::Ssh(b)) => a.target == b.target,
+        (Transport::Serial(a), Transport::Serial(b)) => match (&a.usb, &b.usb) {
+            (Some(x), Some(y)) => {
+                x.vid == y.vid
+                    && x.pid == y.pid
+                    && ((x.serial.is_some() && x.serial == y.serial) || (x.by_id.is_some() && x.by_id == y.by_id))
+            }
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -921,7 +1003,10 @@ impl RateLimit {
     }
     fn should_warn(&mut self) -> bool {
         let now = Instant::now();
-        if self.warned.is_none_or(|w| now.duration_since(w) >= Duration::from_secs(60)) {
+        if self
+            .warned
+            .is_none_or(|w| now.duration_since(w) >= Duration::from_secs(60))
+        {
             self.warned = Some(now);
             true
         } else {
@@ -1005,11 +1090,14 @@ pub async fn send_command(
         origin: origin.to_string(),
     };
     let _ = core.store.command_insert(&rec_cmd);
-    if session.out.send(Ctl::Send(cmd)).is_err() {
+    if session.out.send(Ctl::Send(Box::new(cmd))).is_err() {
         core.link.acks.lock().unwrap().remove(&id);
         return Err(offline());
     }
-    let args_text = args.as_ref().map(|a| serde_json::to_string(a).unwrap_or_default()).unwrap_or_default();
+    let args_text = args
+        .as_ref()
+        .map(|a| serde_json::to_string(a).unwrap_or_default())
+        .unwrap_or_default();
     core.event(
         EventType::CommandSent,
         Some(device_id),
@@ -1087,13 +1175,15 @@ fn trim_num(f: f64) -> serde_json::Value {
 
 /// Send `cfg{interval_ms}` to an online device (the ack is not waited for).
 pub fn send_interval(core: &Core, device_id: &str, interval_ms: i64) -> bool {
-    let Some(s) = core.link.session(device_id) else { return false };
+    let Some(s) = core.link.session(device_id) else {
+        return false;
+    };
     let id = core.link.next_msg_id();
     s.out
-        .send(Ctl::Send(Message::Cfg(Cfg {
+        .send(Ctl::Send(Box::new(Message::Cfg(Cfg {
             id,
             interval_ms: Some(interval_ms),
-        })))
+        }))))
         .is_ok()
 }
 
@@ -1177,23 +1267,52 @@ pub async fn start_tcp(core: &Arc<Core>, lan: bool) -> Result<u16, String> {
     } else {
         SocketAddr::from(([127, 0, 0, 1], port))
     };
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("cannot listen for devices on {addr}: {e}"))?;
-    let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let cancel = core.cancel.child_token();
-    let mdns = if lan && core.cfg().mdns() && core.opts.mdns { advertise(bound) } else { None };
-    if let Some(old) = core.link.tcp.lock().unwrap().replace(TcpRunning {
-        port: bound,
-        lan,
-        cancel: cancel.clone(),
-        mdns,
-    }) {
+    // Stop the previous listener first: the new one may need the same port.
+    if let Some(old) = core.link.tcp.lock().unwrap().take() {
         old.cancel.cancel();
         if let Some(m) = old.mdns {
             let _ = m.shutdown();
         }
     }
+    if !lan {
+        // Switching LAN listening off ends the sessions of devices on the local network.
+        let lan_sessions: Vec<String> = core
+            .link
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, s)| s.peer.is_some_and(|ip| !ip.is_loopback()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in lan_sessions {
+            core.link.close(&id, ByeReason::Other);
+        }
+    }
+    let mut tries = 0;
+    let listener = loop {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => break l,
+            Err(e) if tries < 20 && e.kind() == std::io::ErrorKind::AddrInUse => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(e) => return Err(format!("cannot listen for devices on {addr}: {e}")),
+        }
+    };
+    let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let cancel = core.cancel.child_token();
+    let mdns = if lan && core.cfg().mdns() && core.opts.mdns {
+        advertise(bound)
+    } else {
+        None
+    };
+    *core.link.tcp.lock().unwrap() = Some(TcpRunning {
+        port: bound,
+        lan,
+        cancel: cancel.clone(),
+        mdns,
+    });
     let c = core.clone();
     tokio::spawn(async move {
         loop {
@@ -1212,7 +1331,7 @@ pub async fn start_tcp(core: &Arc<Core>, lan: bool) -> Result<u16, String> {
                             bridge: None,
                         };
                         let end = c.hub.get().expect("hub").attach(meta);
-                        tokio::spawn(pump_tcp(stream, end, cancel.clone()));
+                        tokio::spawn(pump_tcp(stream, end, c.cancel.child_token()));
                     }
                     Err(e) => {
                         tracing::warn!("accept: {e}");
@@ -1288,13 +1407,22 @@ pub fn hostname() -> String {
 
 /// Browse `_arduino._tcp` for boards that accept over-the-air upload.
 pub async fn browse_arduino(timeout: Duration) -> Vec<(String, String, Option<String>)> {
-    let Ok(d) = mdns_sd::ServiceDaemon::new() else { return vec![] };
-    let Ok(rx) = d.browse("_arduino._tcp.local.") else { return vec![] };
+    let Ok(d) = mdns_sd::ServiceDaemon::new() else {
+        return vec![];
+    };
+    let Ok(rx) = d.browse("_arduino._tcp.local.") else {
+        return vec![];
+    };
     let mut out = Vec::new();
     let deadline = Instant::now() + timeout;
     while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv_async()).await {
         if let mdns_sd::ServiceEvent::ServiceResolved(info) = ev {
-            let addr = info.get_addresses().iter().next().map(|a| a.to_string()).unwrap_or_default();
+            let addr = info
+                .get_addresses()
+                .iter()
+                .next()
+                .map(|a| a.to_string())
+                .unwrap_or_default();
             let board = info.get_property_val_str("board").map(str::to_string);
             out.push((info.get_fullname().to_string(), addr, board));
         }
@@ -1308,7 +1436,13 @@ pub async fn browse_arduino(timeout: Duration) -> Vec<(String, String, Option<St
 /// Keep an SSH session to `device_id` running (reconnecting with back-off) until cancelled.
 pub fn start_ssh(core: &Arc<Core>, device_id: &str, t: &TransportSsh) {
     let cancel = core.cancel.child_token();
-    if let Some(old) = core.link.ssh.lock().unwrap().insert(device_id.to_string(), cancel.clone()) {
+    if let Some(old) = core
+        .link
+        .ssh
+        .lock()
+        .unwrap()
+        .insert(device_id.to_string(), cancel.clone())
+    {
         old.cancel();
     }
     let core = core.clone();
@@ -1351,7 +1485,15 @@ async fn ssh_once(core: &Arc<Core>, id: &str, t: &TransportSsh, cancel: &Cancell
         .clone()
         .unwrap_or_else(|| "python3 ~/.twinlet/agent.py --stdio".into());
     let mut child = tokio::process::Command::new(ssh)
-        .args(["-T", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", &t.target, &command])
+        .args([
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ServerAliveInterval=15",
+            &t.target,
+            &command,
+        ])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

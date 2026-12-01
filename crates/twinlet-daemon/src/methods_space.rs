@@ -26,7 +26,10 @@ pub async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: J
     let person = caller.person;
     match method {
         "sim.list" => ok(SimListResult {
-            sims: crate::sims::list_specs(core).into_iter().map(|s| crate::sims::view(core, s)).collect(),
+            sims: crate::sims::list_specs(core)
+                .into_iter()
+                .map(|s| crate::sims::view(core, s))
+                .collect(),
         }),
         "sim.create" => sim_create(core, p(params)?),
         "sim.update" => {
@@ -161,7 +164,11 @@ pub async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: J
                 )],
                 always: None,
             };
-            if let Gate::Required(r) = core.approvals.gate(core, "context.remove", &params, ask, person).await? {
+            if let Gate::Required(r) = core
+                .approvals
+                .gate(core, "context.remove", &params, ask, person)
+                .await?
+            {
                 return ok(r);
             }
             core.store.context_delete(&ctx.id).map_err(ApiError::internal)?;
@@ -275,7 +282,9 @@ fn sim_create(core: &Arc<Core>, q: SimCreateParams) -> Result<Json, ApiError> {
     let mut spec: SimSpec = match (&q.spec, q.preset) {
         (Some(s), _) => s.clone(),
         (None, Some(pr)) => {
-            let id = q.id.clone().unwrap_or_else(|| core.free_device_id(&format!("sim-{}", pr.as_str())));
+            let id =
+                q.id.clone()
+                    .unwrap_or_else(|| core.free_device_id(&format!("sim-{}", pr.as_str())));
             crate::sims::preset(pr.as_str(), &id, q.name.as_deref()).ok_or_else(|| ApiError::internal("preset"))?
         }
         (None, None) => return Err(ApiError::invalid_params("Give a spec or a preset.")),
@@ -403,13 +412,17 @@ async fn model_remove(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
         .count();
     let ask = Ask {
         summary: format!("Delete the imported model \"{}\"", model.name),
-        effects: vec![format!("The model file and its {placed} placement(s) are deleted (your original file stays)")],
+        effects: vec![format!(
+            "The model file and its {placed} placement(s) are deleted (your original file stays)"
+        )],
         always: None,
     };
     if let Gate::Required(r) = core.approvals.gate(core, "model.remove", &params, ask, person).await? {
         return ok(r);
     }
-    core.store.instance_delete_model(&model.id).map_err(ApiError::internal)?;
+    core.store
+        .instance_delete_model(&model.id)
+        .map_err(ApiError::internal)?;
     let fwd = json!({"model_id": model.id});
     if core.service_for("model.remove").is_some() {
         core.call_service("model.remove", fwd).await?;
@@ -507,8 +520,13 @@ fn context_create(core: &Arc<Core>, q: ContextCreateParams) -> Result<Json, ApiE
         crate::space::circle(a.lat, a.lon, a.radius_m)
     } else {
         let b = q.building_at.expect("checked above");
-        let (poly, bbase, bheight) = crate::space::building_at(&core.env.paths.areas_dir(), b.lat, b.lon)
-            .ok_or_else(|| ApiError::not_found("building at that point (fetch the map area first)", &format!("{}, {}", b.lat, b.lon)))?;
+        let (poly, bbase, bheight) =
+            crate::space::building_at(&core.env.paths.areas_dir(), b.lat, b.lon).ok_or_else(|| {
+                ApiError::not_found(
+                    "building at that point (fetch the map area first)",
+                    &format!("{}, {}", b.lat, b.lon),
+                )
+            })?;
         if base_m.is_none() {
             base_m = Some(bbase);
         }
@@ -607,7 +625,9 @@ fn context_summary(core: &Arc<Core>, q: ContextSummaryParams) -> Result<Json, Ap
     // metric -> (unit, devices reporting it in the window, aggregate)
     let mut per: BTreeMap<String, (Option<String>, HashSet<String>, crate::space::Agg, bool)> = BTreeMap::new();
     for (id, _) in &members {
-        let Some(rec) = recs.iter().find(|r| &r.id == id) else { continue };
+        let Some(rec) = recs.iter().find(|r| &r.id == id) else {
+            continue;
+        };
         for m in &rec.metrics {
             if !crate::space::metric_counts(&ctx, id, &m.key) {
                 continue;
@@ -637,16 +657,18 @@ fn context_summary(core: &Arc<Core>, q: ContextSummaryParams) -> Result<Json, Ap
     }
     let metrics = per
         .into_iter()
-        .map(|(metric, (unit, devs, agg, is_string))| ContextSummaryResultMetricsItem {
-            metric,
-            unit,
-            devices: devs.len() as i64,
-            last: agg.last.as_ref().map(|(_, v)| v.clone()),
-            avg: if is_string { None } else { agg.avg() },
-            min: if is_string { None } else { agg.min },
-            max: if is_string { None } else { agg.max },
-            newest_ts: agg.last.as_ref().map(|(t, _)| *t),
-        })
+        .map(
+            |(metric, (unit, devs, agg, is_string))| ContextSummaryResultMetricsItem {
+                metric,
+                unit,
+                devices: devs.len() as i64,
+                last: agg.last.as_ref().map(|(_, v)| v.clone()),
+                avg: if is_string { None } else { agg.avg() },
+                min: if is_string { None } else { agg.min },
+                max: if is_string { None } else { agg.max },
+                newest_ts: agg.last.as_ref().map(|(t, _)| *t),
+            },
+        )
         .collect();
     let rules = rules_of_context(core, &ctx.id)
         .into_iter()
@@ -694,7 +716,9 @@ fn check_rule(core: &Core, rule: &Rule) -> Result<(), ApiError> {
         }
         RuleKind::Stale => {
             if rule.window_s.unwrap_or(0) <= 0 {
-                return Err(ApiError::invalid_params("A stale rule needs window_s (seconds without data)."));
+                return Err(ApiError::invalid_params(
+                    "A stale rule needs window_s (seconds without data).",
+                ));
             }
         }
     }
@@ -708,7 +732,8 @@ fn check_rule(core: &Core, rule: &Rule) -> Result<(), ApiError> {
 
 async fn rule_save(core: &Arc<Core>, params: Json, person: bool, create: bool) -> Result<Json, ApiError> {
     let method = if create { "rule.create" } else { "rule.update" };
-    let mut rule: Rule = serde_json::from_value(params["rule"].clone()).map_err(|e| ApiError::invalid_params(e.to_string()))?;
+    let mut rule: Rule =
+        serde_json::from_value(params["rule"].clone()).map_err(|e| ApiError::invalid_params(e.to_string()))?;
     let exists = core.store.rule_get(&rule.id).map_err(ApiError::internal)?.is_some();
     if create && exists {
         return Err(ApiError::already_exists("rule", &rule.id));
@@ -756,7 +781,11 @@ async fn rule_save(core: &Arc<Core>, params: Json, person: bool, create: bool) -
     core.store.rule_put(&rule).map_err(ApiError::internal)?;
     core.rules.reset(&rule.id);
     crate::rules::evaluate_now(core).await;
-    let rule = core.store.rule_get(&rule.id).map_err(ApiError::internal)?.expect("just saved");
+    let rule = core
+        .store
+        .rule_get(&rule.id)
+        .map_err(ApiError::internal)?
+        .expect("just saved");
     context_changed(core, ContextChangedNotificationWhat::Rules, &rule.id);
     if create {
         ok(RuleCreateDone { rule })
@@ -797,7 +826,9 @@ fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams) -> Result<Json, 
         return Err(ApiError::already_exists("export", &dir.display().to_string()));
     }
     let mut devices = core.all_devices()?;
-    devices.retain(|d| d.status != twinlet_proto::model::DeviceStatus::Pending || core.store.device_get(&d.id).ok().flatten().is_some());
+    devices.retain(|d| {
+        d.status != twinlet_proto::model::DeviceStatus::Pending || core.store.device_get(&d.id).ok().flatten().is_some()
+    });
     for d in &mut devices {
         // A snapshot is not live: no status or last-seen from this machine.
         d.status = twinlet_proto::model::DeviceStatus::NeverSeen;
@@ -818,7 +849,11 @@ fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams) -> Result<Json, 
         models: Some(models.clone()),
     };
     let text = serde_json::to_vec_pretty(&ws).map_err(|e| ApiError::internal(e.to_string()))?;
-    let io = |e: std::io::Error| ApiError::new(ErrorCode::FileUnreadable).with("path", dir.display().to_string()).with("detail", e.to_string());
+    let io = |e: std::io::Error| {
+        ApiError::new(ErrorCode::FileUnreadable)
+            .with("path", dir.display().to_string())
+            .with("detail", e.to_string())
+    };
     std::fs::create_dir_all(&dir).map_err(io)?;
     crate::util::write_atomic(&dir.join("workspace.json"), &text, None).map_err(io)?;
     if q.include_files.unwrap_or(true) {
@@ -839,7 +874,11 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     let q: WorkspaceImportParams = p(params.clone())?;
     let mode = q.mode.unwrap_or(WorkspaceImportParamsMode::Merge);
     let path = PathBuf::from(&q.path);
-    let unreadable = |d: String| ApiError::new(ErrorCode::FileUnreadable).with("path", q.path.clone()).with("detail", d);
+    let unreadable = |d: String| {
+        ApiError::new(ErrorCode::FileUnreadable)
+            .with("path", q.path.clone())
+            .with("detail", d)
+    };
     let meta = std::fs::metadata(&path).map_err(|e| unreadable(e.to_string()))?;
     let (file, base) = if meta.is_dir() {
         (path.join("workspace.json"), path.clone())
@@ -847,7 +886,8 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
         (path.clone(), path.parent().map(Path::to_path_buf).unwrap_or_default())
     };
     let bytes = std::fs::read(&file).map_err(|e| unreadable(e.to_string()))?;
-    let ws: Workspace = serde_json::from_slice(&bytes).map_err(|e| unreadable(format!("not a Twinlet workspace: {e}")))?;
+    let ws: Workspace =
+        serde_json::from_slice(&bytes).map_err(|e| unreadable(format!("not a Twinlet workspace: {e}")))?;
     if mode == WorkspaceImportParamsMode::Replace {
         let ask = Ask {
             summary: format!("Replace everything in Twinlet with the workspace in {}", q.path),
@@ -857,7 +897,11 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             ],
             always: None,
         };
-        if let Gate::Required(r) = core.approvals.gate(core, "workspace.import", &params, ask, person).await? {
+        if let Gate::Required(r) = core
+            .approvals
+            .gate(core, "workspace.import", &params, ask, person)
+            .await?
+        {
             return ok(r);
         }
         core.sims.stop_all();
@@ -877,7 +921,9 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     // Simulators first: they define their devices.
     let mut n = 0;
     for spec in ws.sims.iter().flatten() {
-        if core.store.device_get(&spec.id).map_err(ApiError::internal)?.is_some() || core.env.paths.sim_file(&spec.id).exists() {
+        if core.store.device_get(&spec.id).map_err(ApiError::internal)?.is_some()
+            || core.env.paths.sim_file(&spec.id).exists()
+        {
             skipped.push(format!("simulator {}", spec.id));
             continue;
         }
@@ -902,7 +948,9 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             continue;
         }
         if core.store.device_get(&d.id).map_err(ApiError::internal)?.is_some()
-            || d.uid.as_ref().is_some_and(|u| core.store.device_by_uid(u).ok().flatten().is_some())
+            || d.uid
+                .as_ref()
+                .is_some_and(|u| core.store.device_by_uid(u).ok().flatten().is_some())
         {
             skipped.push(format!("device {}", d.id));
             continue;
@@ -910,7 +958,10 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
         let rec = crate::store::DeviceRec {
             id: d.id.clone(),
             name: d.name.clone(),
-            kind: serde_json::to_value(d.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or("other".into()),
+            kind: serde_json::to_value(d.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or("other".into()),
             simulated: d.simulated,
             uid: d.uid.clone(),
             board: d.board.clone(),
@@ -939,7 +990,8 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             continue;
         }
         let mut c = c.clone();
-        c.members.retain(|m| core.store.device_get(&m.device_id).ok().flatten().is_some());
+        c.members
+            .retain(|m| core.store.device_get(&m.device_id).ok().flatten().is_some());
         core.store.context_put(&c).map_err(ApiError::internal)?;
         n += 1;
     }
@@ -985,7 +1037,12 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     let models: HashSet<String> = list_models(core).into_iter().map(|m| m.id).collect();
     for i in ws.model_instances.iter().flatten() {
         if models.contains(&i.model_id) {
-            let exists = core.store.instance_list().map_err(ApiError::internal)?.iter().any(|x| x.id == i.id);
+            let exists = core
+                .store
+                .instance_list()
+                .map_err(ApiError::internal)?
+                .iter()
+                .any(|x| x.id == i.id);
             if exists {
                 skipped.push(format!("model instance {}", i.id));
             } else {
@@ -996,7 +1053,9 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     if let Some(home) = &ws.home
         && (mode == WorkspaceImportParamsMode::Replace || map_home(core).is_none())
     {
-        let _ = core.store.kv_set("map.home", &serde_json::to_string(home).unwrap_or_default());
+        let _ = core
+            .store
+            .kv_set("map.home", &serde_json::to_string(home).unwrap_or_default());
     }
     // Start the imported simulators.
     for spec in ws.sims.iter().flatten() {
@@ -1004,7 +1063,11 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             let _ = crate::sims::start(core, &spec.id);
         }
     }
-    for what in [MapChangedNotificationWhat::Home, MapChangedNotificationWhat::Areas, MapChangedNotificationWhat::Instances] {
+    for what in [
+        MapChangedNotificationWhat::Home,
+        MapChangedNotificationWhat::Areas,
+        MapChangedNotificationWhat::Instances,
+    ] {
         core.emit(Notification::MapChanged(MapChangedNotification { what }));
     }
     core.emit(Notification::ContextChanged(ContextChangedNotification {

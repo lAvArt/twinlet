@@ -100,7 +100,11 @@ impl Secrets {
 
     /// The default network, else the first one.
     pub fn default_wifi(&self) -> Option<&WifiNetwork> {
-        self.data.wifi.iter().find(|w| w.default).or_else(|| self.data.wifi.first())
+        self.data
+            .wifi
+            .iter()
+            .find(|w| w.default)
+            .or_else(|| self.data.wifi.first())
     }
 
     /// Add, replace (`password: Some`) or delete (`None`) a network.

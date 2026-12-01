@@ -52,7 +52,9 @@ impl Notifier {
         }
         .await;
         match r {
-            Ok(caps) => self.actions.store(caps.iter().any(|c| c == "actions"), Ordering::SeqCst),
+            Ok(caps) => self
+                .actions
+                .store(caps.iter().any(|c| c == "actions"), Ordering::SeqCst),
             Err(e) => tracing::info!("no desktop notifications: {e}"),
         }
     }
@@ -96,7 +98,9 @@ impl Notifier {
                     if msg.header().member().map(|m| m.as_str()) != Some("ActionInvoked") {
                         continue;
                     }
-                    let Ok((nid, action)) = msg.body().deserialize::<(u32, String)>() else { continue };
+                    let Ok((nid, action)) = msg.body().deserialize::<(u32, String)>() else {
+                        continue;
+                    };
                     if nid == id {
                         let _ = core.approvals.decide(&core, &approval.id, action == "approve", false);
                         break;

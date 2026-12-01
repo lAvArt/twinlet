@@ -11,59 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-use tokio_tungstenite::tungstenite::Message as Ws;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use twinlet_proto::api::{Notification, SerialPortsChangedNotification};
 use twinlet_proto::rpc::ClientKind;
 use twinlet_proto::{ApiError, CallCtx, ErrorCode, Service, async_trait};
-
-type WsStream = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
-
-/// A studio session: WebSocket with the session token.
-pub struct Studio {
-    ws: WsStream,
-    next: i64,
-}
-
-impl Studio {
-    pub async fn connect(t: &T) -> Studio {
-        let info = t.daemon.studio().unwrap();
-        let req = format!("ws://127.0.0.1:{}/rpc?s={}", info.port, info.token)
-            .into_client_request()
-            .unwrap();
-        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", info.port)).await.unwrap();
-        let (ws, _) = tokio_tungstenite::client_async(req, tcp).await.unwrap();
-        let mut s = Studio { ws, next: 1 };
-        let r = s
-            .call("hello", json!({"client": "studio", "version": "0", "contracts_version": 1}))
-            .await;
-        assert_eq!(r["result"]["contracts_version"], 1, "{r}");
-        s
-    }
-
-    pub async fn call(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next;
-        self.next += 1;
-        let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.ws.send(Ws::Text(msg.to_string().into())).await.unwrap();
-        loop {
-            let m = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
-                .await
-                .expect("answer")
-                .unwrap()
-                .unwrap();
-            if let Ws::Text(t) = m {
-                let v: Value = serde_json::from_str(&t).unwrap();
-                if v["id"] == id {
-                    return v;
-                }
-            }
-        }
-    }
-}
 
 async fn real_device(t: &T) -> Dev {
     online_device(t.port(), "desk", json!([{"n":"led","args":{"on":"bool"}}])).await
@@ -86,14 +38,20 @@ async fn desktop_mode_only_a_person_decides() {
     let r = cli.call("command.send", args.clone()).await.unwrap();
     valid("command.send", &r);
     assert_eq!(r["status"], "approval_required");
-    assert_eq!(r["approval"]["mode"], "desktop", "a studio is open, so a person can see it");
+    assert_eq!(
+        r["approval"]["mode"], "desktop",
+        "a studio is open, so a person can see it"
+    );
     let id = r["approval"]["id"].as_str().unwrap().to_string();
     assert!(r["next"].as_str().unwrap().contains(&id));
 
     // The CLI, the MCP server and a fake "plugin" (not quickshell) cannot approve.
     for kind in [ClientKind::Cli, ClientKind::Mcp, ClientKind::Plugin, ClientKind::Test] {
         let c = t.client(kind).await;
-        let e = c.call("approval.decide", json!({"id": id, "decision": "approve"})).await.unwrap_err();
+        let e = c
+            .call("approval.decide", json!({"id": id, "decision": "approve"}))
+            .await
+            .unwrap_err();
         assert_eq!(e.code, ErrorCode::Unsupported, "{kind:?}");
     }
     // The pending list shows it to the person.
@@ -109,7 +67,9 @@ async fn desktop_mode_only_a_person_decides() {
     let w = with_id.clone();
     let call = tokio::spawn(async move { c.call("command.send", w).await });
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let ok = studio.call("approval.decide", json!({"id": id, "decision": "approve"})).await;
+    let ok = studio
+        .call("approval.decide", json!({"id": id, "decision": "approve"}))
+        .await;
     assert_eq!(ok["result"], json!({"ok": true}), "{ok}");
     ack_next(&mut d).await;
     let r = call.await.unwrap().unwrap();
@@ -121,15 +81,25 @@ async fn desktop_mode_only_a_person_decides() {
     // Denied.
     let r = cli.call("command.send", args.clone()).await.unwrap();
     let id = r["approval"]["id"].as_str().unwrap().to_string();
-    studio.call("approval.decide", json!({"id": id, "decision": "deny"})).await;
+    studio
+        .call("approval.decide", json!({"id": id, "decision": "deny"}))
+        .await;
     let mut with_id = args.clone();
     with_id["approval"] = json!(id);
-    assert_eq!(cli.call("command.send", with_id).await.unwrap_err().code, ErrorCode::ApprovalDenied);
+    assert_eq!(
+        cli.call("command.send", with_id).await.unwrap_err().code,
+        ErrorCode::ApprovalDenied
+    );
 
     // "Always allow" from the person: no approval for that command on that device afterwards.
     let r = cli.call("command.send", args.clone()).await.unwrap();
     let id = r["approval"]["id"].as_str().unwrap().to_string();
-    studio.call("approval.decide", json!({"id": id, "decision": "approve", "always": true})).await;
+    studio
+        .call(
+            "approval.decide",
+            json!({"id": id, "decision": "approve", "always": true}),
+        )
+        .await;
     let c = cli.clone();
     let a = args.clone();
     let call = tokio::spawn(async move { c.call("command.send", a).await });
@@ -165,7 +135,10 @@ async fn agent_mode_handshake_and_changed_arguments() {
     let id = r["approval"]["id"].as_str().unwrap().to_string();
     // Changed arguments: the approval does not carry over.
     let e = cli
-        .call("command.send", json!({"device_id": "desk", "name": "led", "args": {"on": false}, "approval": id}))
+        .call(
+            "command.send",
+            json!({"device_id": "desk", "name": "led", "args": {"on": false}, "approval": id}),
+        )
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::ApprovalExpired);
@@ -178,7 +151,10 @@ async fn agent_mode_handshake_and_changed_arguments() {
     ack_next(&mut d).await;
     assert_eq!(call.await.unwrap().unwrap()["ok"], true);
     // Simulated devices never need approval: guarded deletes still do.
-    let r = cli.call("context.remove", json!({"context_id": "nope"})).await.unwrap_err();
+    let r = cli
+        .call("context.remove", json!({"context_id": "nope"}))
+        .await
+        .unwrap_err();
     assert_eq!(r.code, ErrorCode::NotFound);
     let r = cli.call("device.remove", json!({"device_id": "desk"})).await.unwrap();
     assert_eq!(r["status"], "approval_required");
@@ -187,7 +163,12 @@ async fn agent_mode_handshake_and_changed_arguments() {
 
 #[tokio::test]
 async fn approvals_expire() {
-    let t = start_clock("[safety]\napproval = \"agent\"\napproval_timeout_s = 120\n", Some(1_000_000), |_| {}).await;
+    let t = start_clock(
+        "[safety]\napproval = \"agent\"\napproval_timeout_s = 120\n",
+        Some(1_000_000),
+        |_| {},
+    )
+    .await;
     let _d = real_device(&t).await;
     let cli = t.cli().await;
     let args = json!({"device_id": "desk", "name": "led"});
@@ -196,7 +177,10 @@ async fn approvals_expire() {
     t.clock().advance(121_000);
     let mut with_id = args;
     with_id["approval"] = r["approval"]["id"].clone();
-    assert_eq!(cli.call("command.send", with_id).await.unwrap_err().code, ErrorCode::ApprovalExpired);
+    assert_eq!(
+        cli.call("command.send", with_id).await.unwrap_err().code,
+        ErrorCode::ApprovalExpired
+    );
     t.daemon.shutdown().await;
 }
 
@@ -215,7 +199,10 @@ impl Service for FakeSerial {
     async fn call(&self, method: &str, params: Value, _ctx: &CallCtx) -> Result<Value, ApiError> {
         match method {
             "serial.write" => {
-                assert!(params.get("approval").is_none(), "the daemon strips approval before routing");
+                assert!(
+                    params.get("approval").is_none(),
+                    "the daemon strips approval before routing"
+                );
                 self.writes.lock().unwrap().push(params.clone());
                 Ok(json!({"written": params["data"].as_str().unwrap().len() + 1, "seq": 7}))
             }
@@ -252,7 +239,10 @@ async fn serial_write_grant_lasts_until_the_port_closes() {
     let r = cli.call("serial.write", w("LED 0")).await.unwrap();
     assert_eq!(r["written"], 6);
     // Another port needs its own approval.
-    let r = cli.call("serial.write", json!({"port": "/dev/ttyACM0", "data": "x"})).await.unwrap();
+    let r = cli
+        .call("serial.write", json!({"port": "/dev/ttyACM0", "data": "x"}))
+        .await
+        .unwrap();
     assert_eq!(r["status"], "approval_required");
     // Closing the port ends the grant.
     cli.call("serial.close", json!({"port": "/dev/ttyUSB0"})).await.unwrap();
@@ -264,7 +254,10 @@ async fn serial_write_grant_lasts_until_the_port_closes() {
     a["approval"] = r["approval"]["id"].clone();
     cli.call("serial.write", a).await.unwrap();
     assert_eq!(cli.call("serial.write", w("still")).await.unwrap()["written"], 6);
-    tx.send(Notification::SerialPortsChanged(SerialPortsChangedNotification { ports: vec![] })).unwrap();
+    tx.send(Notification::SerialPortsChanged(SerialPortsChangedNotification {
+        ports: vec![],
+    }))
+    .unwrap();
     let core = t.daemon.core.clone();
     eventually(|| core.serial_grants.lock().unwrap().is_empty()).await;
     let r = cli.call("serial.write", w("LED 1")).await.unwrap();

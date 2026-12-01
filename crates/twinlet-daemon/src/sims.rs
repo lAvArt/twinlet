@@ -12,9 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use twinlet_proto::api::{Notification, SimChangedNotification};
-use twinlet_proto::model::{
-    CommandDecl, Firmware, MetricDecl, MetricKind, Sim, SimSpec, Transport, TransportTcp,
-};
+use twinlet_proto::model::{CommandDecl, Firmware, MetricDecl, MetricKind, Sim, SimSpec, Transport, TransportTcp};
 use twinlet_proto::{ApiError, ErrorCode};
 
 use crate::core::Core;
@@ -162,7 +160,8 @@ pub fn load_spec(core: &Core, id: &str) -> Result<SimSpec, ApiError> {
 /// Write one spec file.
 pub fn save_spec(core: &Core, spec: &SimSpec) -> Result<(), ApiError> {
     let bytes = serde_json::to_vec_pretty(spec).map_err(|e| ApiError::internal(e.to_string()))?;
-    crate::util::write_atomic(&core.env.paths.sim_file(&spec.id), &bytes, None).map_err(|e| ApiError::internal(e.to_string()))
+    crate::util::write_atomic(&core.env.paths.sim_file(&spec.id), &bytes, None)
+        .map_err(|e| ApiError::internal(e.to_string()))
 }
 
 /// Every spec on disk.
@@ -192,7 +191,9 @@ pub fn view(core: &Core, spec: SimSpec) -> Sim {
 
 fn announce(core: &Core, id: &str) {
     if let Ok(spec) = load_spec(core, id) {
-        core.emit(Notification::SimChanged(SimChangedNotification { sim: view(core, spec) }));
+        core.emit(Notification::SimChanged(SimChangedNotification {
+            sim: view(core, spec),
+        }));
     }
 }
 
@@ -284,7 +285,10 @@ pub fn check_spec(spec: &SimSpec) -> Result<(), ApiError> {
     let mut seen = std::collections::HashSet::new();
     for m in &spec.metrics {
         if !twinlet_proto::tlp::is_key(&m.key) || !seen.insert(m.key.clone()) {
-            return Err(ApiError::invalid_params(format!("metric key \"{}\" is invalid or repeated", m.key)));
+            return Err(ApiError::invalid_params(format!(
+                "metric key \"{}\" is invalid or repeated",
+                m.key
+            )));
         }
     }
     Ok(())

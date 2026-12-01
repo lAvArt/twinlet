@@ -162,7 +162,9 @@ pub struct Core {
 impl Core {
     /// Build the state (opens the database, reads config and secrets). Nothing is started yet.
     pub fn new(env: Arc<Env>, opts: Options) -> Result<Arc<Core>, String> {
-        env.paths.ensure_dirs().map_err(|e| format!("cannot create Twinlet's folders: {e}"))?;
+        env.paths
+            .ensure_dirs()
+            .map_err(|e| format!("cannot create Twinlet's folders: {e}"))?;
         let settings = Settings::load(&env.paths.config_file())?;
         let store = Store::open(&env.paths.db())?;
         let secrets = Secrets::load(&env.paths.secrets())?;
@@ -362,10 +364,10 @@ impl Core {
             level,
             msg,
         };
-        if self.store.device_get(device_id).ok().flatten().is_some() {
-            if let Err(e) = self.store.log_insert(&entry) {
-                tracing::warn!("cannot store log line: {e}");
-            }
+        if self.store.device_get(device_id).ok().flatten().is_some()
+            && let Err(e) = self.store.log_insert(&entry)
+        {
+            tracing::warn!("cannot store log line: {e}");
         }
         self.emit(Notification::LogEntry(LogEntryNotification { entry }));
     }
@@ -400,7 +402,9 @@ impl Core {
 
     /// Write samples (also used by `sim.inject` to force a value at once).
     pub fn store_samples(self: &Arc<Self>, device_id: &str, ts: i64, values: &BTreeMap<String, Value>) {
-        let Ok(Some(mut rec)) = self.store.device_get(device_id) else { return };
+        let Ok(Some(mut rec)) = self.store.device_get(device_id) else {
+            return;
+        };
         let mut changed = false;
         for (k, v) in values {
             if !rec.metrics.iter().any(|m| &m.key == k) {

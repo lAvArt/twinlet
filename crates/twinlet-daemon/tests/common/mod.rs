@@ -9,9 +9,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpSocket, TcpStream};
+use tokio_tungstenite::tungstenite::Message as Ws;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use twinlet_daemon::{Daemon, DaemonOptions, ManualClock};
 use twinlet_proto::rpc::ClientKind;
 use twinlet_proto::{ControlClient, Env};
@@ -30,7 +33,9 @@ impl T {
         self.env().paths.control_socket()
     }
     pub async fn client(&self, kind: ClientKind) -> ControlClient {
-        ControlClient::connect_socket(self.socket(), kind).await.expect("connect")
+        ControlClient::connect_socket(self.socket(), kind)
+            .await
+            .expect("connect")
     }
     pub async fn cli(&self) -> ControlClient {
         self.client(ClientKind::Cli).await
@@ -91,7 +96,10 @@ impl Dev {
     }
     fn from(s: TcpStream) -> Dev {
         let (r, w) = s.into_split();
-        Dev { r: BufReader::new(r), w }
+        Dev {
+            r: BufReader::new(r),
+            w,
+        }
     }
     pub async fn line(&mut self) -> Option<String> {
         let mut l = String::new();
@@ -145,5 +153,53 @@ pub async fn eventually<F: FnMut() -> bool>(mut f: F) {
 pub fn valid(method: &str, v: &Value) {
     if let Err(e) = twinlet_proto::schema::validate_result(method, v) {
         panic!("{method}: {e}\n{v}");
+    }
+}
+
+type WsStream = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+/// A studio session: WebSocket with the session token.
+pub struct Studio {
+    ws: WsStream,
+    next: i64,
+}
+
+impl Studio {
+    pub async fn connect(t: &T) -> Studio {
+        let info = t.daemon.studio().unwrap();
+        let req = format!("ws://127.0.0.1:{}/rpc?s={}", info.port, info.token)
+            .into_client_request()
+            .unwrap();
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", info.port)).await.unwrap();
+        let (ws, _) = tokio_tungstenite::client_async(req, tcp).await.unwrap();
+        let mut s = Studio { ws, next: 1 };
+        let r = s
+            .call(
+                "hello",
+                json!({"client": "studio", "version": "0", "contracts_version": 1}),
+            )
+            .await;
+        assert_eq!(r["result"]["contracts_version"], 1, "{r}");
+        s
+    }
+
+    pub async fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next;
+        self.next += 1;
+        let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.ws.send(Ws::Text(msg.to_string().into())).await.unwrap();
+        loop {
+            let m = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
+                .await
+                .expect("answer")
+                .unwrap()
+                .unwrap();
+            if let Ws::Text(t) = m {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["id"] == id {
+                    return v;
+                }
+            }
+        }
     }
 }

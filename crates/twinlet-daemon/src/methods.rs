@@ -15,8 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
 use twinlet_proto::api::*;
 use twinlet_proto::model::{
-    ApprovalModeSetting, ApprovalRequired, CommandDecl, Device, DeviceStatus, FlashTarget, FlashTargetOta, FlashTargetSerial,
-    FlashTargetSsh, LogEntrySource, Provision, Sample, Transport, Value,
+    ApprovalModeSetting, ApprovalRequired, CommandDecl, Device, DeviceStatus, FlashTarget, FlashTargetOta,
+    FlashTargetSerial, FlashTargetSsh, LogEntrySource, Provision, Sample, Transport, Value,
 };
 use twinlet_proto::rpc::{ClientKind, RpcError};
 use twinlet_proto::{ApiError, ErrorCode, Safety};
@@ -64,7 +64,9 @@ pub async fn handle(core: &Arc<Core>, caller: &Caller, method: &str, params: Jso
         && let Err(e) = twinlet_proto::schema::validate_result(method, &r)
     {
         tracing::error!("{method} produced a result that violates the contract: {e}");
-        return Err(Reply::Api(ApiError::internal(format!("{method}: result violates the contract: {e}"))));
+        return Err(Reply::Api(ApiError::internal(format!(
+            "{method}: result violates the contract: {e}"
+        ))));
     }
     Ok(r)
 }
@@ -194,6 +196,18 @@ async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: Json)
             core.call_service(method, without_approval(params)).await
         }
         "serial.write" => serial_write(core, params, person).await,
+        "serial.adopt" => {
+            // The broker attaches the board to the link hub; the registry's view of the resulting
+            // device (status, metrics as stored) is what the caller gets back.
+            let mut r = core.call_service(method, params).await?;
+            if let Some(id) = r["device"]["id"].as_str().map(str::to_string)
+                && let Ok(Some(rec)) = core.store.device_get(&id)
+            {
+                r["device"] =
+                    serde_json::to_value(core.device_view(&rec)).map_err(|e| ApiError::internal(e.to_string()))?;
+            }
+            Ok(r)
+        }
         "serial.close" => {
             let port = params["port"].as_str().unwrap_or("").to_string();
             let r = core.call_service(method, params).await;
@@ -260,7 +274,10 @@ async fn system_status(core: &Arc<Core>) -> Result<Json, ApiError> {
     let rules = core.store.rule_list().map_err(ApiError::internal)?;
     let contexts = core.store.context_list().map_err(ApiError::internal)?;
     let pending = core.link.pending_ids();
-    let online = devices.iter().filter(|d| core.status_of(d) == DeviceStatus::Online).count();
+    let online = devices
+        .iter()
+        .filter(|d| core.status_of(d) == DeviceStatus::Online)
+        .count();
     let triggered = rules
         .iter()
         .filter(|r| r.state == Some(twinlet_proto::model::RuleState::Triggered))
@@ -269,12 +286,18 @@ async fn system_status(core: &Arc<Core>) -> Result<Json, ApiError> {
     let mut attention: Vec<String> = Vec::new();
     let approvals = core.approvals.pending(core);
     if !approvals.is_empty() {
-        attention.push(format!("{} request(s) are waiting for a person's approval.", approvals.len()));
+        attention.push(format!(
+            "{} request(s) are waiting for a person's approval.",
+            approvals.len()
+        ));
     }
     if !pending.is_empty() {
         attention.push(format!("{} new device(s) are waiting to be approved.", pending.len()));
     }
-    for r in rules.iter().filter(|r| r.state == Some(twinlet_proto::model::RuleState::Triggered)) {
+    for r in rules
+        .iter()
+        .filter(|r| r.state == Some(twinlet_proto::model::RuleState::Triggered))
+    {
         attention.push(format!("Rule \"{}\" is triggered.", r.name));
     }
     if mode == ApprovalModeSetting::Off {
@@ -313,7 +336,11 @@ async fn system_status(core: &Arc<Core>) -> Result<Json, ApiError> {
         uptime_s: Some(((core.now() - core.started_at) / 1000).max(0)),
         link: SystemStatusResultLink {
             lan,
-            port: core.link.tcp_port().map(i64::from).unwrap_or_else(|| core.cfg().tcp_port().into()),
+            port: core
+                .link
+                .tcp_port()
+                .map(i64::from)
+                .unwrap_or_else(|| core.cfg().tcp_port().into()),
             addresses: if lan { Some(local_addresses()) } else { None },
             mdns: Some(core.link.mdns_running()),
         },
@@ -418,12 +445,13 @@ async fn system_doctor(core: &Arc<Core>) -> Result<Json, ApiError> {
         None,
     );
     let browser = crate::studio::find_browser(core);
+    let has_browser = browser.is_some();
     add(
         "browser",
-        browser.is_some(),
+        has_browser,
         "A Chromium-based browser is available for the studio window",
         browser.map(|b| b.display().to_string()),
-        Some(ApiError::new(ErrorCode::BrowserMissing).hint()).filter(|_| crate::studio::find_browser(core).is_none()),
+        (!has_browser).then(|| ApiError::new(ErrorCode::BrowserMissing).hint()),
     );
     let mode = core.cfg().approval_mode();
     add(
@@ -452,7 +480,8 @@ async fn system_doctor(core: &Arc<Core>) -> Result<Json, ApiError> {
             !denied,
             "USB serial ports can be used",
             Some(format!("{} port(s)", ports.len())),
-            denied.then(|| "Press \"Allow USB access\" in the Twinlet panel, or call serial_request_access.".to_string()),
+            denied
+                .then(|| "Press \"Allow USB access\" in the Twinlet panel, or call serial_request_access.".to_string()),
         );
     }
     if let Some(v) = call_quick(core, "toolchain.status", json!({})).await {
@@ -488,7 +517,9 @@ async fn link_set_lan(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
         .unwrap()
         .set_lan(q.enabled)
         .map_err(ApiError::internal)?;
-    crate::link::start_tcp(core, q.enabled).await.map_err(ApiError::internal)?;
+    crate::link::start_tcp(core, q.enabled)
+        .await
+        .map_err(ApiError::internal)?;
     ok(LinkSetLanDone {
         lan: q.enabled,
         addresses: q.enabled.then(local_addresses),
@@ -550,7 +581,8 @@ fn find_device(core: &Arc<Core>, id: &str) -> Result<Device, ApiError> {
 
 fn device_show(core: &Arc<Core>, q: DeviceShowParams) -> Result<Json, ApiError> {
     let device = find_device(core, &q.device_id)?;
-    let latest = if device.status == DeviceStatus::Pending && core.store.device_get(&device.id).ok().flatten().is_none() {
+    let latest = if device.status == DeviceStatus::Pending && core.store.device_get(&device.id).ok().flatten().is_none()
+    {
         core.link
             .pending_latest(&device.id)
             .into_iter()
@@ -607,7 +639,10 @@ fn device_add(core: &Arc<Core>, q: DeviceAddParams) -> Result<Json, ApiError> {
         simulated: false,
         uid: None,
         board: q.board.clone(),
-        transport: q.transport.clone().unwrap_or(Transport::Tcp(twinlet_proto::model::TransportTcp { peer: None })),
+        transport: q
+            .transport
+            .clone()
+            .unwrap_or(Transport::Tcp(twinlet_proto::model::TransportTcp { peer: None })),
         approved: true,
         last_seen: None,
         firmware: None,
@@ -716,7 +751,11 @@ async fn device_approve(core: &Arc<Core>, params: Json, person: bool) -> Result<
         ],
         always: None,
     };
-    if let Gate::Required(r) = core.approvals.gate(core, "device.approve", &params, ask, person).await? {
+    if let Gate::Required(r) = core
+        .approvals
+        .gate(core, "device.approve", &params, ask, person)
+        .await?
+    {
         return required(r);
     }
     let id = crate::link::approve_pending(core, &q.device_id, q.new_id.as_deref(), q.name.as_deref())?;
@@ -804,7 +843,10 @@ fn member_ids(core: &Core, context_id: &str) -> Result<Vec<String>, ApiError> {
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::not_found("context", context_id))?;
     let recs = core.store.device_list().map_err(ApiError::internal)?;
-    Ok(crate::space::members(&ctx, &recs).into_iter().map(|(id, _)| id).collect())
+    Ok(crate::space::members(&ctx, &recs)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
 }
 
 fn telemetry_latest(core: &Arc<Core>, q: TelemetryLatestParams) -> Result<Json, ApiError> {
@@ -830,7 +872,10 @@ fn telemetry_latest(core: &Arc<Core>, q: TelemetryLatestParams) -> Result<Json, 
                 })
                 .collect();
         }
-        samples.extend(s.into_iter().filter(|x| wanted.as_ref().is_none_or(|w| w.contains(&x.metric))));
+        samples.extend(
+            s.into_iter()
+                .filter(|x| wanted.as_ref().is_none_or(|w| w.contains(&x.metric))),
+        );
     }
     ok(TelemetryLatestResult {
         samples,
@@ -872,7 +917,14 @@ fn telemetry_query(core: &Arc<Core>, q: TelemetryQueryParams) -> Result<Json, Ap
     for id in &ids {
         let raw = core
             .store
-            .samples_range(id, &q.metric, from, to, if bucket_ms == 0 { limit + 1 } else { CAP }, bucket_ms == 0)
+            .samples_range(
+                id,
+                &q.metric,
+                from,
+                to,
+                if bucket_ms == 0 { limit + 1 } else { CAP },
+                bucket_ms == 0,
+            )
             .map_err(ApiError::internal)?;
         all.extend(core.samples_from_raw(&raw));
     }
@@ -1006,12 +1058,22 @@ fn describe_device(rec: &DeviceRec) -> String {
         Transport::Tcp(_) => "over the network".into(),
         Transport::Ssh(s) => format!("over SSH to {}", s.target),
     };
-    format!("{} ({}, real device {what})", rec.name, rec.board.clone().unwrap_or_else(|| "board not set".into()))
+    format!(
+        "{} ({}, real device {what})",
+        rec.name,
+        rec.board.clone().unwrap_or_else(|| "board not set".into())
+    )
 }
 
 async fn command_send(core: &Arc<Core>, params: Json, person: bool) -> Result<Json, ApiError> {
     let q: CommandSendParams = p(params.clone())?;
-    if core.link.is_pending(&q.device_id) && core.store.device_get(&q.device_id).map_err(ApiError::internal)?.is_none() {
+    if core.link.is_pending(&q.device_id)
+        && core
+            .store
+            .device_get(&q.device_id)
+            .map_err(ApiError::internal)?
+            .is_none()
+    {
         return Err(ApiError::new(ErrorCode::DevicePending).with("device", q.device_id.clone()));
     }
     let rec = core.device_rec(&q.device_id)?;
@@ -1019,7 +1081,12 @@ async fn command_send(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
     let exempt = rec.simulated || core.cfg().always_allowed(&rec.id, &q.name);
     if !exempt {
         let ask = Ask {
-            summary: format!("Send command \"{}\"{} to {}", q.name, args_text(&q.args), describe_device(&rec)),
+            summary: format!(
+                "Send command \"{}\"{} to {}",
+                q.name,
+                args_text(&q.args),
+                describe_device(&rec)
+            ),
             effects: vec![format!("{} runs the command immediately", rec.name)],
             always: Some((rec.id.clone(), q.name.clone())),
         };
@@ -1028,7 +1095,15 @@ async fn command_send(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
         }
     }
     let origin = "control";
-    let out = crate::link::send_command(core, &q.device_id, &q.name, q.args.clone(), q.timeout_s.unwrap_or(10.0), origin).await?;
+    let out = crate::link::send_command(
+        core,
+        &q.device_id,
+        &q.name,
+        q.args.clone(),
+        q.timeout_s.unwrap_or(10.0),
+        origin,
+    )
+    .await?;
     ok(CommandSendDone {
         command_id: out.command_id,
         ok: true,
@@ -1112,7 +1187,10 @@ async fn sketch_flash(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
                                 .with("device", rec.name.clone())
                                 .with("ago", crate::util::ago(core.now(), rec.last_seen))
                         })?;
-                    FlashTarget::Ota(FlashTargetOta { address, board: board()? })
+                    FlashTarget::Ota(FlashTargetOta {
+                        address,
+                        board: board()?,
+                    })
                 }
                 Transport::Ssh(s) => FlashTarget::Ssh(FlashTargetSsh {
                     target: s.target.clone(),
@@ -1130,7 +1208,10 @@ async fn sketch_flash(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
         FlashTarget::Ota(o) => format!("{} at {} (over the air)", o.board, o.address),
         FlashTarget::Ssh(s) => format!("{} over SSH", s.target),
     };
-    let name = rec.as_ref().map(|r| r.name.clone()).unwrap_or_else(|| "the board".into());
+    let name = rec
+        .as_ref()
+        .map(|r| r.name.clone())
+        .unwrap_or_else(|| "the board".into());
     let ask = Ask {
         summary: format!("Flash sketch \"{}\" to {name} ({what})", q.sketch_id),
         effects: vec![
@@ -1181,7 +1262,10 @@ async fn sketch_flash(core: &Arc<Core>, params: Json, person: bool) -> Result<Js
                 None,
                 None,
                 &format!("Flashed \"{}\" to {}.", q.sketch_id, rec.name),
-                json!({"build": build, "online": online}).as_object().cloned().unwrap_or_default(),
+                json!({"build": build, "online": online})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
             );
         }
     }

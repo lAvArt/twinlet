@@ -43,7 +43,9 @@ pub fn series(core: &Core, rule: &Rule) -> Vec<String> {
     match &rule.scope {
         RuleScope::Device(d) => vec![d.device_id.clone()],
         RuleScope::Context(c) => {
-            let Ok(Some(ctx)) = core.store.context_get(&c.context_id) else { return vec![] };
+            let Ok(Some(ctx)) = core.store.context_get(&c.context_id) else {
+                return vec![];
+            };
             let devices = core.store.device_list().unwrap_or_default();
             crate::space::members(&ctx, &devices)
                 .into_iter()
@@ -248,7 +250,8 @@ async fn step(core: &Arc<Core>, rule: &Rule, now: i64) {
                 let c = c.clone();
                 let origin = format!("rule:{}", rule.id);
                 tokio::spawn(async move {
-                    let _ = crate::link::send_command(&core, &c.device_id, &c.name, c.args.clone(), 10.0, &origin).await;
+                    let _ =
+                        crate::link::send_command(&core, &c.device_id, &c.name, c.args.clone(), 10.0, &origin).await;
                 });
             }
         }

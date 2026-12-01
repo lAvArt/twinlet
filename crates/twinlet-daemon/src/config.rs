@@ -63,7 +63,12 @@ impl Settings {
     }
     /// `link.offline_after_s` (default 45).
     pub fn offline_after_s(&self) -> i64 {
-        self.cfg.link.as_ref().and_then(|l| l.offline_after_s).unwrap_or(45).max(1)
+        self.cfg
+            .link
+            .as_ref()
+            .and_then(|l| l.offline_after_s)
+            .unwrap_or(45)
+            .max(1)
     }
     /// `safety.approval` (default desktop).
     pub fn approval_mode(&self) -> ApprovalModeSetting {
@@ -107,7 +112,12 @@ impl Settings {
     }
     /// `storage.max_db_mb` (default 512).
     pub fn max_db_mb(&self) -> i64 {
-        self.cfg.storage.as_ref().and_then(|s| s.max_db_mb).unwrap_or(512).max(1)
+        self.cfg
+            .storage
+            .as_ref()
+            .and_then(|s| s.max_db_mb)
+            .unwrap_or(512)
+            .max(1)
     }
     /// `map.network` (default true).
     pub fn map_network(&self) -> bool {

@@ -192,8 +192,10 @@ impl Store {
                 "the database was written by a newer Twinlet (schema {version}, this build knows {SCHEMA_VERSION}); install that version or newer"
             ));
         }
-        conn.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"))
-            .map_err(e)?;
+        conn.execute_batch(&format!(
+            "BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        ))
+        .map_err(e)?;
         Ok(Store { conn: Mutex::new(conn) })
     }
 
@@ -346,8 +348,12 @@ impl Store {
     /// The device that reported `uid` in a hello.
     pub fn device_by_uid(&self, uid: &str) -> DbResult<Option<DeviceRec>> {
         self.with(|c| {
-            c.query_row("SELECT * FROM device WHERE uid=?1", params![uid], Store::device_from_row)
-                .optional()
+            c.query_row(
+                "SELECT * FROM device WHERE uid=?1",
+                params![uid],
+                Store::device_from_row,
+            )
+            .optional()
         })
     }
 
@@ -383,8 +389,9 @@ impl Store {
         self.with(|c| {
             let tx = c.unchecked_transaction()?;
             {
-                let mut st =
-                    tx.prepare_cached("INSERT OR REPLACE INTO sample (device_id, metric, ts, num, txt) VALUES (?1,?2,?3,?4,?5)")?;
+                let mut st = tx.prepare_cached(
+                    "INSERT OR REPLACE INTO sample (device_id, metric, ts, num, txt) VALUES (?1,?2,?3,?4,?5)",
+                )?;
                 for r in rows {
                     st.execute(params![r.device_id, r.metric, r.ts, r.num, r.txt])?;
                 }
@@ -628,7 +635,8 @@ impl Store {
     }
 
     fn members(c: &Connection, id: &str) -> rusqlite::Result<Vec<ContextMember>> {
-        let mut st = c.prepare_cached("SELECT device_id, metrics FROM context_member WHERE context_id=?1 ORDER BY device_id")?;
+        let mut st =
+            c.prepare_cached("SELECT device_id, metrics FROM context_member WHERE context_id=?1 ORDER BY device_id")?;
         st.query_map(params![id], |r| {
             let metrics: Vec<String> = from_json(&r.get::<_, String>(1)?);
             Ok(ContextMember {
@@ -643,7 +651,11 @@ impl Store {
     pub fn context_get(&self, id: &str) -> DbResult<Option<Context>> {
         self.with(|c| {
             let ctx = c
-                .query_row("SELECT * FROM context WHERE id=?1", params![id], Store::context_from_row)
+                .query_row(
+                    "SELECT * FROM context WHERE id=?1",
+                    params![id],
+                    Store::context_from_row,
+                )
                 .optional()?;
             match ctx {
                 Some(mut ctx) => {
@@ -659,7 +671,9 @@ impl Store {
     pub fn context_list(&self) -> DbResult<Vec<Context>> {
         self.with(|c| {
             let mut st = c.prepare("SELECT * FROM context ORDER BY id")?;
-            let mut v: Vec<Context> = st.query_map([], Store::context_from_row)?.collect::<rusqlite::Result<_>>()?;
+            let mut v: Vec<Context> = st
+                .query_map([], Store::context_from_row)?
+                .collect::<rusqlite::Result<_>>()?;
             for ctx in &mut v {
                 ctx.members = Store::members(c, &ctx.id)?;
             }
@@ -717,9 +731,8 @@ impl Store {
 
     fn rule_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Rule> {
         let spec: String = r.get("spec")?;
-        let mut rule: Rule = serde_json::from_str(&spec).map_err(|err| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-        })?;
+        let mut rule: Rule = serde_json::from_str(&spec)
+            .map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err)))?;
         rule.state = Some(str_enum(&r.get::<_, String>("state")?).unwrap_or(RuleState::Unknown));
         rule.since = r.get("since")?;
         Ok(rule)
@@ -806,18 +819,21 @@ impl Store {
                    AND (?3 IS NULL OR device_id=?3) AND (?4 IS NULL OR context_id=?4)
                  ORDER BY ts DESC, id DESC LIMIT ?5",
             )?;
-            st.query_map(params![since.unwrap_or(0), types_json, device_id, context_id, limit + 1], |r| {
-                Ok(Event {
-                    id: r.get(0)?,
-                    ts: r.get(1)?,
-                    r#type: str_enum(&r.get::<_, String>(2)?).unwrap_or(EventType::ApprovalDecided),
-                    device_id: r.get(3)?,
-                    context_id: r.get(4)?,
-                    rule_id: r.get(5)?,
-                    message: r.get(6)?,
-                    data: Some(from_json(&r.get::<_, String>(7)?)),
-                })
-            })?
+            st.query_map(
+                params![since.unwrap_or(0), types_json, device_id, context_id, limit + 1],
+                |r| {
+                    Ok(Event {
+                        id: r.get(0)?,
+                        ts: r.get(1)?,
+                        r#type: str_enum(&r.get::<_, String>(2)?).unwrap_or(EventType::ApprovalDecided),
+                        device_id: r.get(3)?,
+                        context_id: r.get(4)?,
+                        rule_id: r.get(5)?,
+                        message: r.get(6)?,
+                        data: Some(from_json(&r.get::<_, String>(7)?)),
+                    })
+                },
+            )?
             .collect()
         })
     }
@@ -871,7 +887,10 @@ impl Store {
 
     /// Delete one placed model.
     pub fn instance_delete(&self, id: &str) -> DbResult<bool> {
-        self.with(|c| c.execute("DELETE FROM model_instance WHERE id=?1", params![id]).map(|n| n > 0))
+        self.with(|c| {
+            c.execute("DELETE FROM model_instance WHERE id=?1", params![id])
+                .map(|n| n > 0)
+        })
     }
 
     /// Delete every placement of a model.
@@ -883,7 +902,10 @@ impl Store {
 
     /// Read a bookkeeping value.
     pub fn kv_get(&self, k: &str) -> DbResult<Option<String>> {
-        self.with(|c| c.query_row("SELECT v FROM kv WHERE k=?1", params![k], |r| r.get(0)).optional())
+        self.with(|c| {
+            c.query_row("SELECT v FROM kv WHERE k=?1", params![k], |r| r.get(0))
+                .optional()
+        })
     }
 
     /// Write a bookkeeping value.
@@ -934,7 +956,11 @@ impl Store {
                 return Ok(0);
             }
             let cut: Option<i64> = c
-                .query_row("SELECT ts FROM sample ORDER BY ts LIMIT 1 OFFSET ?1", params![k - 1], |r| r.get(0))
+                .query_row(
+                    "SELECT ts FROM sample ORDER BY ts LIMIT 1 OFFSET ?1",
+                    params![k - 1],
+                    |r| r.get(0),
+                )
                 .optional()?;
             match cut {
                 Some(cut) => c.execute("DELETE FROM sample WHERE ts <= ?1", params![cut]),
@@ -1006,16 +1032,23 @@ mod tests {
         s.device_insert(&dev("a")).unwrap();
         let minute = 60_000;
         // Three samples in minute 10, two in minute 11, one very old one.
-        let rows: Vec<RawSample> = [10 * minute + 1, 10 * minute + 20_000, 10 * minute + 59_000, 11 * minute + 5, 11 * minute + 6, 1]
-            .iter()
-            .map(|&ts| RawSample {
-                device_id: "a".into(),
-                metric: "t".into(),
-                ts,
-                num: Some(ts as f64),
-                txt: None,
-            })
-            .collect();
+        let rows: Vec<RawSample> = [
+            10 * minute + 1,
+            10 * minute + 20_000,
+            10 * minute + 59_000,
+            11 * minute + 5,
+            11 * minute + 6,
+            1,
+        ]
+        .iter()
+        .map(|&ts| RawSample {
+            device_id: "a".into(),
+            metric: "t".into(),
+            ts,
+            num: Some(ts as f64),
+            txt: None,
+        })
+        .collect();
         s.samples_insert(&rows).unwrap();
         let (pruned, thinned) = s.maintain(2, 12 * minute).unwrap();
         assert_eq!(pruned, 1);

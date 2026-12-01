@@ -71,11 +71,12 @@ pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver
         let caller = state.lock().unwrap().caller.clone();
         if req.method == HELLO {
             let resp = hello(&core, &origin, &state, &req.params);
-            let _ = out.send(line(&match resp {
-                Ok(v) => Response::ok(req.id, v),
-                Err(e) => Response::err(req.id, RpcError::from_api(&e)),
-            }))
-            .await;
+            let _ = out
+                .send(line(&match resp {
+                    Ok(v) => Response::ok(req.id, v),
+                    Err(e) => Response::err(req.id, RpcError::from_api(&e)),
+                }))
+                .await;
             continue;
         }
         let Some(caller) = caller else {
@@ -89,11 +90,12 @@ pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver
         };
         if req.method == "events.subscribe" {
             let resp = subscribe(&state, &req.params);
-            let _ = out.send(line(&match resp {
-                Ok(v) => Response::ok(req.id, v),
-                Err(e) => Response::err(req.id, RpcError::from_api(&e)),
-            }))
-            .await;
+            let _ = out
+                .send(line(&match resp {
+                    Ok(v) => Response::ok(req.id, v),
+                    Err(e) => Response::err(req.id, RpcError::from_api(&e)),
+                }))
+                .await;
             continue;
         }
         let core = core.clone();
@@ -109,8 +111,9 @@ pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver
         });
         while tasks.try_join_next().is_some() {}
     }
+    // The client stopped sending (it may only have half-closed): answer what is in flight first.
+    while tasks.join_next().await.is_some() {}
     notif.abort();
-    tasks.abort_all();
     let counted = state.lock().unwrap().counted.take();
     match counted {
         Some("plugin") => {

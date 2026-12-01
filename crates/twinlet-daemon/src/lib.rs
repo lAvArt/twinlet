@@ -51,7 +51,9 @@ impl Daemon {
     /// a listener cannot be set up.
     pub async fn start(env: Env, opts: DaemonOptions) -> Result<Daemon, String> {
         let env = Arc::new(env);
-        env.paths.ensure_dirs().map_err(|e| format!("cannot create Twinlet's folders: {e}"))?;
+        env.paths
+            .ensure_dirs()
+            .map_err(|e| format!("cannot create Twinlet's folders: {e}"))?;
         let lock = if opts.lock { Some(take_lock(&env)?) } else { None };
         let core = Core::new(env.clone(), opts)?;
         let hub: Arc<dyn LinkHub> = Arc::new(link::Hub::new(&core));
@@ -201,7 +203,11 @@ impl RotatingLog {
     const MAX: u64 = 5 * 1024 * 1024;
 
     fn new(path: PathBuf) -> RotatingLog {
-        let mut l = RotatingLog { path, file: None, written: 0 };
+        let mut l = RotatingLog {
+            path,
+            file: None,
+            written: 0,
+        };
         l.open();
         l
     }
@@ -210,7 +216,11 @@ impl RotatingLog {
         if let Some(d) = self.path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        self.file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path).ok();
+        self.file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .ok();
         self.written = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
     }
 

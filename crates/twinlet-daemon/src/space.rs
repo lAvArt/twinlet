@@ -38,7 +38,9 @@ pub fn point_in_ring(lon: f64, lat: f64, ring: &[LonLat]) -> bool {
 
 /// Is `pos` inside the context's region (footprint and vertical range)?
 pub fn contains(ctx: &Context, pos: &Position) -> bool {
-    let Some(ring) = ctx.footprint.coordinates.first() else { return false };
+    let Some(ring) = ctx.footprint.coordinates.first() else {
+        return false;
+    };
     if !point_in_ring(pos.lon, pos.lat, ring) {
         return false;
     }
@@ -85,7 +87,11 @@ pub fn metric_counts(ctx: &Context, device_id: &str, metric: &str) -> bool {
 
 /// Contexts whose region contains a position.
 pub fn containing(contexts: &[Context], pos: &Position) -> Vec<String> {
-    contexts.iter().filter(|c| contains(c, pos)).map(|c| c.id.clone()).collect()
+    contexts
+        .iter()
+        .filter(|c| contains(c, pos))
+        .map(|c| c.id.clone())
+        .collect()
 }
 
 /// A closed 16-sided circle of `radius_m` around a point.
@@ -111,7 +117,9 @@ fn round7(x: f64) -> f64 {
 
 /// Check a footprint: one closed ring, 4 to 201 points (200 distinct), finite coordinates.
 pub fn check_footprint(p: &Polygon) -> Result<(), String> {
-    let Some(ring) = p.coordinates.first() else { return Err("footprint has no ring".into()) };
+    let Some(ring) = p.coordinates.first() else {
+        return Err("footprint has no ring".into());
+    };
     if p.coordinates.len() != 1 {
         return Err("footprint must be one ring without holes".into());
     }
@@ -125,7 +133,10 @@ pub fn check_footprint(p: &Polygon) -> Result<(), String> {
     if a.0 != b.0 || a.1 != b.1 {
         return Err("footprint ring must be closed (first point equals last)".into());
     }
-    if ring.iter().any(|p| !p.0.is_finite() || !p.1.is_finite() || p.1.abs() > 90.0 || p.0.abs() > 180.0) {
+    if ring
+        .iter()
+        .any(|p| !p.0.is_finite() || !p.1.is_finite() || p.1.abs() > 90.0 || p.0.abs() > 180.0)
+    {
         return Err("footprint has coordinates outside WGS84".into());
     }
     Ok(())
@@ -136,8 +147,12 @@ pub fn building_at(areas_dir: &std::path::Path, lat: f64, lon: f64) -> Option<(P
     let entries = std::fs::read_dir(areas_dir).ok()?;
     for e in entries.flatten() {
         let path = e.path().join("buildings.geojson");
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let Ok(fc) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(fc) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
         for f in fc["features"].as_array().into_iter().flatten() {
             let props = &f["properties"];
             if props["has_parts"].as_bool() == Some(true) {
@@ -145,7 +160,11 @@ pub fn building_at(areas_dir: &std::path::Path, lat: f64, lon: f64) -> Option<(P
             }
             let geom = &f["geometry"];
             let rings: Vec<&serde_json::Value> = match geom["type"].as_str() {
-                Some("Polygon") => geom["coordinates"].as_array().and_then(|r| r.first()).into_iter().collect(),
+                Some("Polygon") => geom["coordinates"]
+                    .as_array()
+                    .and_then(|r| r.first())
+                    .into_iter()
+                    .collect(),
                 Some("MultiPolygon") => geom["coordinates"]
                     .as_array()
                     .into_iter()

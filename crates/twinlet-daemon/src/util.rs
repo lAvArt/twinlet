@@ -111,10 +111,18 @@ impl FixedEntropy {
 
 impl Entropy for FixedEntropy {
     fn nonce(&self) -> String {
-        self.nonces.lock().unwrap().pop().unwrap_or_else(twinlet_proto::tlp::auth::new_nonce)
+        self.nonces
+            .lock()
+            .unwrap()
+            .pop()
+            .unwrap_or_else(twinlet_proto::tlp::auth::new_nonce)
     }
     fn key(&self) -> [u8; 32] {
-        self.keys.lock().unwrap().pop().unwrap_or_else(twinlet_proto::tlp::auth::new_key)
+        self.keys
+            .lock()
+            .unwrap()
+            .pop()
+            .unwrap_or_else(twinlet_proto::tlp::auth::new_key)
     }
     fn token(&self, n: usize) -> String {
         random_token(n)
@@ -156,7 +164,11 @@ pub fn metric_key(s: &str) -> Option<String> {
     }
     let out: String = out.trim_matches('_').chars().take(24).collect();
     let out = out.trim_end_matches('_').to_string();
-    if twinlet_proto::tlp::is_key(&out) { Some(out) } else { None }
+    if twinlet_proto::tlp::is_key(&out) {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 /// "3 hours ago", "12 s ago", "never": how long since `ts`, for error messages.
@@ -212,7 +224,9 @@ pub fn find_exe(name: &str, path_var: &str) -> Option<PathBuf> {
         let p = PathBuf::from(name);
         return is_exec(&p).then_some(p);
     }
-    std::env::split_paths(path_var).map(|d| d.join(name)).find(|p| is_exec(p))
+    std::env::split_paths(path_var)
+        .map(|d| d.join(name))
+        .find(|p| is_exec(p))
 }
 
 /// Canonical JSON text (object keys sorted, compact), used to bind approvals to exact arguments.
