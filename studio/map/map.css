@@ -1,0 +1,67 @@
+/* Copyright (c) 2026 Twinise and LAS Leicester Ltd */
+/* SPDX-License-Identifier: MIT */
+/* Map view styles. Colours come from CSS variables that index.js sets from the Theme (setTheme), so a theme
+   switch restyles markers and labels without touching this file. Loaded as a same-origin stylesheet because the
+   studio's Content-Security-Policy allows no inline <style>. */
+
+.tw-map {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--tw-bg, #121212);
+  color: var(--tw-fg, #dddddd);
+  font-family: var(--tw-font, system-ui, sans-serif);
+}
+.tw-map .tw-canvas { position: absolute; inset: 0; }
+.tw-map.tw-crosshair .maplibregl-canvas-container canvas { cursor: crosshair; }
+
+/* Devices: label above a marker above a stem whose foot is the device's ground point. */
+.tw-device { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: pointer; }
+.tw-device .tw-label {
+  display: flex; gap: 0.35em; align-items: baseline; white-space: nowrap; margin-bottom: 3px;
+  padding: 1px 5px; border: 1px solid var(--tw-line, #333); border-radius: var(--tw-radius, 0px);
+  background: var(--tw-surface, #1c1c1c); color: var(--tw-fg, #ddd); font-size: 11px; line-height: 1.35;
+}
+.tw-device .tw-badge { font-family: var(--tw-mono, monospace); color: var(--tw-accent, #ffd60a); }
+.tw-device .tw-mark {
+  position: relative; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid var(--tw-accent, #ffd60a); background: var(--tw-accent, #ffd60a);
+  font: 700 8px/8px var(--tw-mono, monospace); color: var(--tw-on-accent, #000); text-align: center;
+}
+.tw-device .tw-stem { width: 2px; background: var(--tw-muted, #888); min-height: 0; }
+.tw-device.tw-offline .tw-mark { background: transparent; border-color: var(--tw-muted, #888); }
+.tw-device.tw-never_seen .tw-mark { background: transparent; border-style: dotted; border-color: var(--tw-muted, #888); }
+.tw-device.tw-pending .tw-mark { background: transparent; border-style: dashed; }
+.tw-device.tw-sim .tw-mark { width: 14px; height: 14px; line-height: 10px; }
+.tw-device.tw-triggered .tw-mark { border-color: var(--tw-bad, #e5484d); }
+.tw-device.tw-triggered .tw-label { border-color: var(--tw-bad, #e5484d); }
+.tw-device.tw-selected .tw-mark { outline: 2px solid var(--tw-accent, #ffd60a); outline-offset: 2px; }
+.tw-device.tw-selected .tw-label { border-color: var(--tw-accent, #ffd60a); }
+.tw-device .tw-ring {
+  position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -8px 0 0 -8px; border-radius: 50%;
+  border: 2px solid var(--tw-accent, #ffd60a); opacity: 0; pointer-events: none;
+}
+.tw-device .tw-ring.tw-play { animation: tw-ring 280ms ease-out 1; }
+@keyframes tw-ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
+.tw-map.tw-reduced .tw-ring.tw-play { animation: none; }
+
+/* Context labels at the footprint's centre. */
+.tw-context-label {
+  white-space: nowrap; font-size: 11px; padding: 1px 5px; pointer-events: none;
+  color: var(--tw-fg, #ddd); background: var(--tw-bg, #121212); border: 1px solid var(--tw-line, #333);
+  border-radius: var(--tw-radius, 0px); opacity: 0.92;
+}
+.tw-context-label .tw-badge { font-family: var(--tw-mono, monospace); color: var(--tw-muted, #aaa); margin-left: 0.35em; }
+.tw-context-label.tw-triggered { border-color: var(--tw-bad, #e5484d); border-width: 2px; }
+.tw-context-label .tw-alert { color: var(--tw-bad, #e5484d); font-weight: 700; margin-right: 0.3em; }
+
+.tw-map.tw-nolabels .tw-label, .tw-map.tw-nolabels .tw-context-label { display: none; }
+
+/* Attribution: plain text, bottom right, always shown while an OpenStreetMap area is on the map. */
+.tw-attribution {
+  position: absolute; right: 0; bottom: 0; max-width: 70%; z-index: 2; padding: 2px 6px;
+  font-size: 10.5px; line-height: 1.4; text-align: right; pointer-events: none;
+  color: var(--tw-muted, #aaa); background: var(--tw-bg, #121212); opacity: 0.88;
+}
+.tw-attribution:empty { display: none; }

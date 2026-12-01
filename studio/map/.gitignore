@@ -1,0 +1,4 @@
+# Fetched by fetch-vendor.sh, checksum-verified against studio/vendor.lock.json; never committed.
+/vendor/
+# Render-test output.
+/test/out/

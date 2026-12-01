@@ -1,0 +1,16 @@
+{
+  "mode": "dark",
+  "background": "#1a1b26",
+  "surface": "#24283b",
+  "raised": "#2d3246",
+  "line": "#565f89",
+  "foreground": "#c0caf5",
+  "muted": "#a9b1d6",
+  "accent": "#7aa2f7",
+  "on_accent": "#000000",
+  "ok": "#c0caf5",
+  "warn": "#7aa2f7",
+  "bad": "#f7768e",
+  "series": ["#7aa2f7", "#7dcfff", "#bb9af7", "#9ece6a", "#ff9e64", "#9db6f6"],
+  "radius": 0
+}

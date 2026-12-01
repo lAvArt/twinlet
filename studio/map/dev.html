@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Twinise and LAS Leicester Ltd -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Standalone development page for the map view: a fake host that drives createMapView with fixtures.
+     Serve the repository root over http on 127.0.0.1 and open /studio/map/dev.html
+     (options: ?data=<dataBase> &devices=N &contexts=N &theme=dark|light &t=<replay row> &snapshot=1). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twinlet map view (dev)</title>
+  <link rel="stylesheet" href="dev.css">
+  <script type="module" src="dev.js"></script>
+</head>
+<body>
+  <main id="map"><div id="chip"></div></main>
+  <aside id="side">
+    <h2>Mode</h2>
+    <div>
+      <button data-mode="navigate">Navigate</button>
+      <button data-mode="place_device">Place device</button>
+      <button data-mode="draw_context">Draw context</button>
+      <button data-mode="pick_building">Pick building</button>
+    </div>
+    <h2>Theme</h2>
+    <div><button data-theme="dark">Dark</button><button data-theme="light">Light</button></div>
+    <h2>Camera</h2>
+    <div><button data-fit="all">Fit all</button><button data-pulse="1">Pulse devices</button></div>
+    <h2>Events</h2>
+    <pre id="log"></pre>
+    <h2>Report</h2>
+    <pre id="report"></pre>
+  </aside>
+</body>
+</html>

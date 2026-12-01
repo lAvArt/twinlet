@@ -1,0 +1,14 @@
+/* Copyright (c) 2026 Twinise and LAS Leicester Ltd */
+/* SPDX-License-Identifier: MIT */
+/* Layout of the standalone development page (dev.html). */
+html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+body { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: 100vh; }
+#map { position: relative; min-width: 0; }
+#side { overflow: auto; border-left: 1px solid #333; padding: 8px; box-sizing: border-box; }
+#side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 10px 0 4px; color: #999; }
+#chip { position: absolute; top: 8px; left: 8px; z-index: 3; padding: 3px 8px; font-size: 12px; border: 1px solid #666; background: #111; color: #eee; }
+#chip:empty { display: none; }
+#log, #report { white-space: pre-wrap; word-break: break-all; font: 11px ui-monospace, monospace; margin: 0; }
+button { font: inherit; margin: 2px 2px 2px 0; }
+body.snapshot { grid-template-columns: 1fr; }
+body.snapshot #side { display: none; }
