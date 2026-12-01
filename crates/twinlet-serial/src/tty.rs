@@ -116,6 +116,16 @@ impl Tty {
     }
 }
 
+impl Drop for Tty {
+    fn drop(&mut self) {
+        // Give up exclusivity before the descriptor closes: the flag lives on the tty, which can outlive this
+        // descriptor (a pseudo-terminal whose master is open, a driver that keeps the port), and the uploader or
+        // the next opener would otherwise get EBUSY.
+        // SAFETY: plain ioctl on an fd we still own, no argument.
+        let _ = ioctl_err(unsafe { libc::ioctl(self.fd.get_ref().as_raw_fd(), libc::TIOCNXCL as _) });
+    }
+}
+
 /// Raw 8N1 at `baud`, receiver on, modem control lines ignored, HUPCL off, no flow control.
 fn configure(fd: &OwnedFd, baud: u32) -> Result<(), Errno> {
     let raw = fd.as_raw_fd();

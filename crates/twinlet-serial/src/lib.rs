@@ -1066,11 +1066,17 @@ impl SerialService {
         })
     }
 
-    /// Wait until the board on `port` says `hello` with firmware build `build` (after a flash).
-    pub async fn wait_for_build(&self, port: &str, build: &str, timeout: Duration) -> bool {
+    /// The newest sequence number on a port (a cursor for [`SerialService::wait_for_build`]).
+    pub fn last_seq(&self, port: &str) -> Option<i64> {
+        self.entry(port).map(|e| e.lock().ring.last_seq())
+    }
+
+    /// Wait until the board on `port` says `hello` with firmware build `build` in a line after `since` (after a
+    /// flash; take `since` before the upload so a quick board is not missed).
+    pub async fn wait_for_build(&self, port: &str, build: &str, since: Option<i64>, timeout: Duration) -> bool {
         let Some(e) = self.entry(port) else { return false };
         let mut rx = e.seq.subscribe();
-        let start = e.lock().ring.last_seq();
+        let start = since.unwrap_or_else(|| e.lock().ring.last_seq());
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let found = e.lock().ring.iter().any(|l| {

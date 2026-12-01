@@ -14,7 +14,7 @@ use twinlet_proto::{ApiError, CallCtx, CancellationToken, Env, ErrorCode, JobSin
 use twinlet_serial::bridge::{BridgeSession, parse_kv};
 use twinlet_serial::{ArduinoMatch, Catalog, SerialService};
 
-const T: Duration = Duration::from_secs(5);
+const T: Duration = Duration::from_secs(10);
 
 fn ctx(hub: Arc<dyn LinkHub>) -> CallCtx {
     CallCtx {

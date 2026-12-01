@@ -1,0 +1,12 @@
+{
+  "id": "blink-report",
+  "title": "Blink and report",
+  "summary": "Blinks the built-in LED and reports the time since start over USB. Start here: no parts needed.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "rp2040:rp2040:*"],
+  "needs": [],
+  "metrics": [{"key": "uptime_s", "unit": "s", "kind": "number"}, {"key": "led", "kind": "boolean"}],
+  "commands": [{"name": "led", "args": {"on": "bool"}}],
+  "libraries": [],
+  "difficulty": "start-here"
+}

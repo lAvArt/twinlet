@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "twinlet-forge"
-description = "Twinlet runtime: arduino-cli toolchain, sketches, boards, flashing. WP3."
+description = "Twinlet runtime: arduino-cli toolchain, sketches, boards, flashing, board catalogue updates. WP3."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,25 +10,26 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
+build = "build.rs"
 
-# WP1 declares every dependency this crate is expected to need, so that Cargo.lock and the local
-# registry cache already hold them and the owning work package can build without network access.
-# Remove what turns out to be unused; add new crates only with a note in HANDOFF.md.
 [dependencies]
 twinlet-proto.workspace = true
+twinlet-serial.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 sha2.workspace = true
 hex.workspace = true
-base64.workspace = true
 reqwest.workspace = true
 include_dir.workspace = true
+toml_edit.workspace = true
+# Compiler-output patterns. Already in Cargo.lock and the local registry; see twinlet-serial/HANDOFF.md.
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-perl"] }
 
 [dev-dependencies]
+nix.workspace = true
 jsonschema.workspace = true
 tempfile.workspace = true
