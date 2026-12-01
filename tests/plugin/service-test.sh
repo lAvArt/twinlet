@@ -23,7 +23,7 @@ set -u -o pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 runtime_bin=""
-for c in "$repo/target/release/twinlet" "$repo/target/x86_64-unknown-linux-musl/release/twinlet"; do
+for c in ${TWINLET_BIN:-} "$repo/target/release/twinlet" "$repo/target/x86_64-unknown-linux-musl/release/twinlet"; do
   [[ -x $c ]] && { runtime_bin="$c"; break; }
 done
 [[ -n $runtime_bin ]] || { echo "skip: no built runtime (cargo build --release -p twinlet)"; exit 0; }
@@ -111,15 +111,15 @@ kill "$mock_pid" 2>/dev/null
 wait "$mock_pid" 2>/dev/null
 mock_pid=""
 
-# ---- absent (committed lock, placeholder hashes) -------------------------------
+# ---- absent (committed lock: a ready-made x86_64 build is pinned, nothing installed) ----
 sandbox absent
 rc="$(run_harness absent "$S/qs.out")"
 check "absent: harness exits 0" test "$rc" = 0
-check "absent: setup phase is unsupported (no ready-made build in the committed lock)" \
-  test "$(field "$S/qs.out" absent .phase)" = unsupported
+check "absent: setup phase is absent (Set up offered; nothing downloads before the click)" \
+  test "$(field "$S/qs.out" absent .phase)" = absent
 check "absent: daemon never started" test "$(field "$S/qs.out" absent .daemon)" = stopped
 check "absent: nothing was installed or downloaded" test ! -e "$TWINLET_HOME/data/runtime/current"
-check "absent: the bar is told the phase (unsupported, drawn as ↓)" test "$(field "$S/qs.out" absent .barInput.phase)" = unsupported
+check "absent: the bar is told the phase (absent, drawn as ↓)" test "$(field "$S/qs.out" absent .barInput.phase)" = absent
 check "absent: no launcher written" test ! -e "$HOME/.local/bin/twinlet"
 
 # ---- daemon-fails ------------------------------------------------------------------

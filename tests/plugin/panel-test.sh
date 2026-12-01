@@ -18,7 +18,7 @@ set -u -o pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 shell_dir="${OMARCHY_PATH:-/usr/share/omarchy}/shell"
 runtime_bin=""
-for c in "$repo/target/release/twinlet" "$repo/target/x86_64-unknown-linux-musl/release/twinlet"; do
+for c in ${TWINLET_BIN:-} "$repo/target/release/twinlet" "$repo/target/x86_64-unknown-linux-musl/release/twinlet"; do
   [[ -x $c ]] && { runtime_bin="$c"; break; }
 done
 [[ -n $runtime_bin ]] || { echo "skip: no built runtime (cargo build --release -p twinlet)"; exit 0; }
