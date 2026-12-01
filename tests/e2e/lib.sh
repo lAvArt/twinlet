@@ -38,6 +38,8 @@ e2e_sandbox() {
 # No test may open a window on the owner's desktop. A guard folder goes first on PATH: each browser name runs the
 # real browser only for --headless runs (map snapshots, the studio test) and otherwise just records the launch in
 # $SANDBOX/opened-windows.log; xdg-open only records. (DISPLAY/WAYLAND_DISPLAY are unset as well.)
+# E2E_CHROMIUM_NO_SANDBOX=1 (tests/e2e/privacy.sh only): Chromium's own sandbox cannot start inside the unprivileged
+# user namespace that test runs in, so the headless test browser runs without it there.
 e2e_guard_windows() {
   local g=$SANDBOX/guard-bin n real
   mkdir -p "$g"
@@ -46,7 +48,7 @@ e2e_guard_windows() {
     [[ -n $real ]] || continue
     cat >"$g/$n" <<EOS
 #!/bin/sh
-for a in "\$@"; do case "\$a" in --headless*) exec "$real" "\$@";; esac; done
+for a in "\$@"; do case "\$a" in --headless*) exec "$real" \${E2E_CHROMIUM_NO_SANDBOX:+--no-sandbox} "\$@";; esac; done
 printf '%s %s\\n' "$n" "\$*" >>"$SANDBOX/opened-windows.log"
 exit 0
 EOS
