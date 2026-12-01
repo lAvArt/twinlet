@@ -98,8 +98,9 @@ tree_before=$(cd "$plugin" && find . -path ./.git -prune -o -type f -print0 | so
 if run bash "$plugin/bin/twinlet-bootstrap"; then pass "bootstrap installed the runtime"; else fail "bootstrap"; fi
 [[ -x $HOME/.local/bin/twinlet ]] && pass "launcher ~/.local/bin/twinlet written" || fail "no launcher"
 run "$HOME/.local/bin/twinlet" --version || fail "the installed runtime does not run"
-ldd "$(find "$HOME/.local/share/twinlet/runtime" -name twinlet -type f | head -1)" 2>&1 | tee -a "$log" | grep -q "not a dynamic executable" \
-  && pass "installed runtime is a static executable" || fail "installed runtime is not static"
+ldd_out=$(ldd "$(find "$HOME/.local/share/twinlet/runtime" -name twinlet -type f | head -1)" 2>&1 || true)
+say "ldd: $ldd_out"
+grep -q "not a dynamic executable" <<<"$ldd_out" && pass "installed runtime is a static executable" || fail "installed runtime is not static"
 # A tampered download must be refused (same lock, one byte different).
 cp "$asset" "$SANDBOX/tampered.tar.gz"; printf 'x' >>"$SANDBOX/tampered.tar.gz"
 jq --arg u "file://$SANDBOX/tampered.tar.gz" ".artifacts[\"$(uname -m)\"].url = \$u" "$SANDBOX/lock.tmp" >"$plugin/runtime.lock.json"
