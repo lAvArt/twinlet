@@ -586,10 +586,12 @@ export function mountSerial(ctx) {
     // Only a person scrolling (wheel, touch, keys, the scroll bar) stops following; a rebuild of the log does not.
     let lastUser = 0;
     for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) logEl.addEventListener(type, () => { lastUser = Date.now(); });
-    logEl.addEventListener('scroll', () => {
-      if (logEl.hidden) return;
+    const pre = logEl;
+    pre.addEventListener('scroll', () => {
+      // A log that was replaced by a rebuild may still report one last scroll: ignore it.
+      if (pre !== logEl || pre.hidden) return;
       if (Date.now() - lastUser > 1500) { if (view.follow && !view.paused) scrollEnd(); return; }
-      const atEnd = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 8;
+      const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
       if (!atEnd && view.follow) view.follow = false;
       else if (atEnd && !view.follow) { view.follow = true; unseen = 0; }
       updateJump();
