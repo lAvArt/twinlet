@@ -1,0 +1,423 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+
+// Studio entry point: theme, strings, the control-API connection, the map, and the panels around it.
+// The page is served by `twinlet daemon` on loopback with `Content-Security-Policy: default-src 'self'`, so
+// everything here is local: no other host can be reached, and nothing is loaded from the web.
+
+import { bind } from './lib/dom.js';
+import { loadI18n } from './lib/i18n.js';
+import { actionFor, isTypingTarget } from './lib/keys.js';
+import { loadMapView } from './lib/mapview.js';
+import { formatValue, isDemoWorkspace, slug } from './lib/models.js';
+import { DEMO } from './lib/notices.js';
+import { RpcClient } from './lib/rpc.js';
+import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './lib/store.js';
+import { applyTheme } from './lib/theme.js';
+import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
+import { createApprovals } from './ui/approval.js';
+import { createToaster, prompt } from './ui/common.js';
+import { mountDialogs } from './ui/dialogs.js';
+import { mountEvents } from './ui/events.js';
+import { mountFirstRun } from './ui/firstrun.js';
+import { mountInspector } from './ui/inspector.js';
+import { mountSerial } from './ui/serial.js';
+import { mountSidebar } from './ui/sidebar.js';
+import { mountSketch } from './ui/sketch.js';
+
+const doc = document;
+const win = window;
+
+function translateStatic(t) {
+  for (const node of doc.querySelectorAll('[data-i18n]')) {
+    const key = node.getAttribute('data-i18n');
+    if (t.has(key)) node.textContent = t(key);
+  }
+}
+
+function viewDevices(state) {
+  const triggered = new Set([...state.rules.values()].filter((r) => r.state === 'triggered' && r.scope?.device_id).map((r) => r.scope.device_id));
+  const out = [];
+  for (const d of state.devices.values()) {
+    if (!d.position) continue;
+    const latest = state.latest.get(d.id);
+    const m = (d.metrics || []).find((x) => latest?.has(x.key));
+    const badge = m ? formatValue(latest.get(m.key).value, m.unit).slice(0, 16) : null;
+    out.push({ id: d.id, name: d.name || d.id, position: d.position, status: d.status, simulated: !!d.simulated, badge, state: triggered.has(d.id) ? 'triggered' : 'normal' });
+  }
+  return out;
+}
+
+function viewContexts(state) {
+  return [...state.contexts.values()].map((c) => {
+    const rules = [...state.rules.values()].filter((r) => r.scope?.context_id === c.id);
+    const triggered = rules.some((r) => r.state === 'triggered');
+    const sm = state.summaries.get(c.id);
+    const first = sm?.metrics?.find((x) => typeof x.avg === 'number');
+    return {
+      id: c.id, name: c.name || c.id, footprint: c.footprint, base_m: c.base_m ?? 0, height_m: c.height_m ?? null,
+      tone: c.tone || 1, state: triggered ? 'triggered' : rules.length ? 'ok' : 'unknown',
+      badge: first ? `${first.metric} ${formatValue(first.avg, first.unit)}`.slice(0, 24) : null,
+    };
+  });
+}
+
+async function main() {
+  const lang = win.navigator.language || 'en';
+  const t = await loadI18n((u) => win.fetch(u), lang);
+  doc.documentElement.lang = t.lang;
+  doc.documentElement.dir = t.dir;
+  translateStatic(t);
+  applyTheme(doc.documentElement, null);
+  // The session token arrives once in the query string; the server then uses a cookie. Drop it from the address.
+  if (win.location.search.includes('s=')) win.history.replaceState(null, '', win.location.pathname);
+
+  const store = new Store();
+  const ctx = { doc, win, t, store, ...bind(doc), el: (id) => doc.getElementById(id) };
+  ctx.toaster = createToaster(ctx);
+  ctx.prompt = (o) => prompt(ctx, o);
+  const conn = ctx.el('conn');
+
+  ctx.rpc = new RpcClient({
+    url: `${win.location.protocol === 'https:' ? 'wss' : 'ws'}://${win.location.host}/rpc`,
+    hello: { client: 'studio', version: STUDIO_VERSION, contracts_version: CONTRACTS_VERSION },
+    onNotification: (method, params) => store.notify(method, params),
+    onState: (state) => {
+      store.state.conn = state;
+      conn.textContent = state === 'open' ? '' : state === 'connecting' ? t('conn.connecting') : t('conn.closed');
+      conn.classList.toggle('bad', state === 'closed');
+    },
+    onOpen: () => initialLoad(),
+  });
+  ctx.approvals = createApprovals(ctx);
+
+  // ----- map -----
+  const { view: map, real } = await loadMapView(ctx.el('map'), { dataBase: '/data' });
+  ctx.map = map;
+  ctx.mapIsReal = real;
+  const hint = ctx.el('map-hint');
+  const undo = [];
+  const redo = [];
+
+  ctx.select = (sel) => {
+    store.update(['selection'], (s) => { s.selection = sel; });
+    map.call('setSelection', sel ? { kind: sel.kind, id: sel.id } : { kind: null, id: null }).catch(() => {});
+  };
+  ctx.fly = () => {
+    const sel = store.state.selection;
+    if (!sel) return map.call('fit', { all: true }).catch(() => {});
+    return map.call('fit', sel.kind === 'device' ? { device_id: sel.id } : { context_id: sel.id }).catch(() => {});
+  };
+
+  async function placeDevice(device, position, record = true) {
+    const before = device.position || null;
+    try {
+      const r = await ctx.rpc.call('device.place', { device_id: device.id, position });
+      if (r?.device) store.update(['devices'], (s) => upsertDevice(s, r.device));
+      if (record) {
+        undo.push({ undo: () => (before ? placeDevice(device, before, false) : unplaceDevice(device, false)), redo: () => placeDevice(device, position, false) });
+        redo.length = 0;
+      }
+    } catch (err) {
+      ctx.toaster.error(err);
+    }
+  }
+  async function unplaceDevice(device, record = true) {
+    const before = device.position || null;
+    try {
+      const r = await ctx.rpc.call('device.unplace', { device_id: device.id });
+      store.update(['devices'], (s) => upsertDevice(s, r?.device || { ...device, position: null }));
+      if (record && before) {
+        undo.push({ undo: () => placeDevice(device, before, false), redo: () => unplaceDevice(device, false) });
+        redo.length = 0;
+      }
+    } catch (err) {
+      ctx.toaster.error(err);
+    }
+  }
+  const selectedDevice = () => (store.state.selection?.kind === 'device' ? store.state.devices.get(store.state.selection.id) : null);
+
+  ctx.mapActions = {
+    place() {
+      const d = selectedDevice();
+      if (!d) return ctx.toaster.toast({ title: t('map.select_first') });
+      hint.textContent = t('map.place_hint', d.name);
+      map.call('setMode', { mode: 'place_device', subject_id: d.id });
+      ctx.el('map').focus();
+    },
+    unplace() { const d = selectedDevice(); if (d) unplaceDevice(d); },
+    context() {
+      hint.textContent = t('map.context_hint');
+      map.call('setMode', { mode: 'draw_context', subject_id: null });
+      ctx.el('map').focus();
+    },
+    building() {
+      hint.textContent = t('map.building_hint');
+      map.call('setMode', { mode: 'pick_building', subject_id: null });
+      ctx.el('map').focus();
+    },
+    height(delta) {
+      const d = selectedDevice();
+      if (!d?.position) return;
+      placeDevice(d, { ...d.position, height_m: Math.max(0, Math.round(((d.position.height_m || 0) + delta) * 2) / 2) });
+    },
+    async model() {
+      const r = await ctx.prompt({ title: t('model.title'), intro: t('model.intro'), fields: [{ name: 'path', label: t('model.path'), required: true, placeholder: '/home/…/shed.obj' }], submit: t('model.import') });
+      if (!r) return;
+      try {
+        const res = await ctx.rpc.call('model.import', { path: r.path });
+        const id = res?.model?.id || res?.asset?.id;
+        if (id) {
+          hint.textContent = t('map.model_hint');
+          map.call('setMode', { mode: 'place_model', subject_id: id });
+        }
+      } catch (err) {
+        ctx.toaster.error(err);
+      }
+    },
+    cancel() {
+      hint.textContent = '';
+      map.call('setMode', { mode: 'navigate', subject_id: null }).catch(() => {});
+    },
+  };
+
+  map.on('picked', (p) => {
+    if (p.kind === 'device' || p.kind === 'context') ctx.select({ kind: p.kind, id: p.id });
+  });
+  map.on('modeChanged', (p) => { if (p.mode === 'navigate') hint.textContent = ''; });
+  map.on('placed', async (p) => {
+    hint.textContent = '';
+    if (p.mode === 'place_device' && p.subject_id) {
+      const d = store.state.devices.get(p.subject_id);
+      if (d) placeDevice(d, { ...p.position, height_m: d.position?.height_m ?? p.position.height_m ?? 0 });
+    } else if (p.mode === 'place_model' && p.subject_id) {
+      try { await ctx.rpc.call('model.place', { model_id: p.subject_id, position: p.position }); refresh.models(); } catch (err) { ctx.toaster.error(err); }
+    }
+  });
+  async function createContext(footprint, extra = {}) {
+    const r = await ctx.prompt({ title: t('context.new_title'), fields: [{ name: 'name', label: t('context.name'), required: true, maxlength: 60 }], submit: t('context.create') });
+    if (!r) return;
+    const used = new Set([...store.state.contexts.values()].map((c) => c.tone));
+    const tone = [1, 2, 3, 4, 5, 6].find((n) => !used.has(n)) || 1;
+    try {
+      const res = await ctx.rpc.call('context.create', { id: slug(r.name), name: r.name, footprint, tone, ...extra });
+      if (res?.context) {
+        store.update(['contexts'], (s) => s.contexts.set(res.context.id, res.context));
+        ctx.select({ kind: 'context', id: res.context.id });
+        ctx.toaster.toast({ title: t('context.created', res.context.name, (res.included || []).length) });
+      }
+    } catch (err) {
+      ctx.toaster.error(err);
+    }
+  }
+  map.on('contextDrawn', (p) => { hint.textContent = ''; createContext(p.footprint); });
+  map.on('buildingPicked', (p) => { hint.textContent = ''; createContext(p.footprint, { height_m: p.height_m }); });
+  map.on('error', (p) => ctx.toaster.toast({ title: p.message || t('map.error'), kind: 'error' }));
+
+  // ----- refreshers -----
+  const refresh = {
+    async contexts() {
+      try {
+        const r = await ctx.rpc.call('context.list', {});
+        store.update(['contexts'], (s) => { s.contexts = new Map((r.contexts || []).map((c) => [c.id, c])); });
+        for (const c of r.contexts || []) {
+          ctx.rpc.call('context.summary', { context_id: c.id, window_s: 300 }).then((sm) => store.update(['summaries'], (s) => s.summaries.set(c.id, sm))).catch(() => {});
+        }
+      } catch (err) { ctx.toaster.error(err); }
+    },
+    async rules() {
+      try {
+        const r = await ctx.rpc.call('rule.list', {});
+        store.update(['rules'], (s) => { s.rules = new Map((r.rules || []).map((x) => [x.id, x])); });
+      } catch (err) { ctx.toaster.error(err); }
+    },
+    async map() {
+      try {
+        const r = await ctx.rpc.call('map.show', {});
+        store.update(['map:areas'], (s) => { s.map = r; });
+      } catch (err) { ctx.toaster.error(err); }
+    },
+    async models() {
+      try {
+        const r = await ctx.rpc.call('model.list', {});
+        store.update(['models'], (s) => { s.models = r; });
+      } catch (err) { ctx.toaster.error(err); }
+    },
+  };
+  ctx.refresh = refresh;
+  ctx.serialBoard = (port) => serial.boardFor(port);
+
+  // ----- drawer -----
+  const panes = {};
+  let openDrawer = null;
+  ctx.drawer = {
+    open(name, opts) {
+      openDrawer = name;
+      doc.body.classList.remove('drawer-closed');
+      for (const n of ['serial', 'sketch', 'events']) {
+        ctx.el(`pane-${n}`).hidden = n !== name;
+        ctx.el(`tab-${n}`).setAttribute('aria-selected', String(n === name));
+      }
+      if (name !== 'sketch') panes.sketch?.hide();
+      panes[name]?.show(opts);
+    },
+    close() {
+      openDrawer = null;
+      doc.body.classList.add('drawer-closed');
+      for (const n of ['serial', 'sketch', 'events']) {
+        ctx.el(`pane-${n}`).hidden = true;
+        ctx.el(`tab-${n}`).setAttribute('aria-selected', 'false');
+      }
+      panes.sketch?.hide();
+    },
+    toggle(name) { if (openDrawer === name) this.close(); else this.open(name); },
+    current: () => openDrawer,
+  };
+  for (const tab of doc.querySelectorAll('[data-drawer]')) tab.addEventListener('click', () => ctx.drawer.toggle(tab.dataset.drawer));
+
+  // ----- panels -----
+  const sidebar = mountSidebar(ctx);
+  mountInspector(ctx);
+  const serial = mountSerial(ctx);
+  panes.serial = serial;
+  panes.sketch = mountSketch(ctx);
+  panes.events = mountEvents(ctx);
+  const dialogs = mountDialogs(ctx);
+  mountFirstRun(ctx);
+  ctx.drawer.close();
+  ctx.el('btn-new-sim').addEventListener('click', async () => {
+    const r = await ctx.prompt({ title: t('sim.title'), fields: [
+      { name: 'preset', label: t('sim.preset'), type: 'select', value: 'climate', options: ['climate', 'blink', 'door', 'power', 'motion'].map((p) => ({ value: p, label: t(`sim.preset.${p}`) })) },
+      { name: 'name', label: t('sim.name'), maxlength: 60, placeholder: t('sim.name_placeholder') }], submit: t('sim.create') });
+    if (!r) return;
+    const base = slug(r.name || `sim-${r.preset}`);
+    let id = base;
+    for (let n = 2; store.state.devices.has(id); n++) id = `${base}-${n}`.slice(0, 40);
+    try {
+      const res = await ctx.rpc.call('sim.create', { preset: r.preset, id, ...(r.name ? { name: r.name } : {}), start: true });
+      if (res?.device) { store.update(['devices'], (s) => upsertDevice(s, res.device)); ctx.select({ kind: 'device', id: res.device.id }); }
+    } catch (err) { ctx.toaster.error(err); }
+  });
+  ctx.el('btn-new-context').addEventListener('click', () => ctx.mapActions.context());
+
+  // ----- store → map, theme, chips, announcements -----
+  const jobsEl = ctx.el('jobs');
+  const chip = ctx.el('demo-chip');
+  let lastEventId = null;
+  store.subscribe((changes, s) => {
+    if (changes.includes('theme')) {
+      const theme = applyTheme(doc.documentElement, s.theme);
+      map.call('setTheme', theme).catch(() => {});
+    }
+    if (changes.some((c) => ['devices', 'telemetry', 'rules'].includes(c))) map.call('setDevices', viewDevices(s)).catch(() => {});
+    if (changes.some((c) => ['contexts', 'rules', 'summaries'].includes(c))) map.call('setContexts', viewContexts(s)).catch(() => {});
+    if (changes.includes('map:areas') || changes.includes('devices')) {
+      if (changes.includes('map:areas')) map.call('setAreas', s.map.areas || []).catch(() => {});
+      chip.hidden = !isDemoWorkspace(s.map.areas, [...s.devices.values()]);
+      chip.textContent = DEMO.chip;
+    }
+    if (changes.includes('models')) map.call('setModels', { assets: s.models.models || [], instances: s.models.instances || [] }).catch(() => {});
+    if (changes.includes('map:changed:home') || changes.includes('map:changed:areas')) refresh.map();
+    if (changes.includes('map:changed:models') || changes.includes('map:changed:instances')) refresh.models();
+    if (changes.includes('contexts:stale')) refresh.contexts();
+    if (changes.includes('rules:stale')) refresh.rules();
+    if (changes.includes('jobs')) {
+      const job = [...s.jobs.values()].pop();
+      jobsEl.textContent = job ? t('jobs.running', job.phase || t(`jobs.kind.${job.kind}`), typeof job.percent === 'number' ? `${Math.round(job.percent)} %` : '') : '';
+    }
+    if (changes.includes('events') && s.events[0] && s.events[0].id !== lastEventId) {
+      lastEventId = s.events[0].id;
+      const e = s.events[0];
+      const name = (id) => s.devices.get(id)?.name || id;
+      const say = { device_offline: () => t('announce.offline', name(e.device_id)), device_online: () => t('announce.online', name(e.device_id)),
+        rule_triggered: () => t('announce.rule_triggered', e.message), rule_cleared: () => t('announce.rule_cleared', e.message) }[e.type];
+      if (say) ctx.toaster.announce(say());
+      if (e.type?.startsWith('rule_')) refresh.rules();
+    }
+  });
+  // map.focus from an agent or the CLI: move the camera as asked.
+  store.subscribe((changes, s) => {
+    if (!changes.includes('focus') || !s.focus) return;
+    const f = s.focus;
+    if (f.camera) map.call('setCamera', { camera: f.camera }).catch(() => {});
+    else if (f.device_id) { ctx.select({ kind: 'device', id: f.device_id }); map.call('fit', { device_id: f.device_id }).catch(() => {}); }
+    else if (f.context_id) { ctx.select({ kind: 'context', id: f.context_id }); map.call('fit', { context_id: f.context_id }).catch(() => {}); }
+  });
+
+  // ----- initial snapshot, then live notifications -----
+  async function initialLoad() {
+    const call = (m, p = {}) => ctx.rpc.call(m, p).catch((err) => { console.warn(m, err.message); return null; });
+    const [status, devices, latest, contexts, rules, approvals, theme, mapInfo, models, ports, events, sims] = await Promise.all([
+      call('system.status'), call('device.list'), call('telemetry.latest'), call('context.list'), call('rule.list'),
+      call('approval.list'), call('theme.show'), call('map.show'), call('model.list'), call('serial.ports'), call('event.list', { limit: 200 }), call('sim.list'),
+    ]);
+    store.update(['status', 'devices', 'telemetry', 'contexts', 'rules', 'approvals', 'theme', 'map:areas', 'models', 'ports', 'events', 'sims'], (s) => {
+      s.status = status;
+      if (devices) { s.devices = new Map(); for (const d of devices.devices || []) upsertDevice(s, d); }
+      if (latest) addSamples(s, latest.samples);
+      if (contexts) s.contexts = new Map((contexts.contexts || []).map((c) => [c.id, c]));
+      if (rules) s.rules = new Map((rules.rules || []).map((r) => [r.id, r]));
+      if (approvals) for (const a of approvals.approvals || []) if (a.state === 'pending') s.approvals.set(a.id, { approval: a, method: '', params_summary: '' });
+      if (theme?.theme) s.theme = theme.theme;
+      if (mapInfo) s.map = mapInfo;
+      if (models) s.models = models;
+      if (ports) setPorts(s, ports.ports);
+      if (events) for (const e of [...(events.events || [])].reverse()) addEvent(s, e);
+      if (sims) s.sims = new Map((sims.sims || []).map((x) => [x.spec.id, x]));
+    });
+    if (mapInfo?.home) map.call('setCamera', { camera: { lat: mapInfo.home.lat, lon: mapInfo.home.lon, zoom: mapInfo.home.zoom ?? 16 }, animate: false }).catch(() => {});
+    for (const c of store.state.contexts.values()) {
+      call('context.summary', { context_id: c.id, window_s: 300 }).then((sm) => sm && store.update(['summaries'], (s) => s.summaries.set(c.id, sm)));
+    }
+    // Subscribing after the snapshot: everything that arrives from here on is newer than what was just read.
+    await call('events.subscribe', { topics: TOPICS });
+  }
+
+  // ----- keyboard -----
+  doc.addEventListener('keydown', (ev) => {
+    if (doc.querySelector('dialog[open]')) return; // dialogs handle their own keys (Esc closes them)
+    const action = actionFor(ev, { typing: isTypingTarget(ev.target) });
+    if (!action) return;
+    const run = {
+      shortcuts: () => dialogs.openShortcuts(),
+      about: () => dialogs.openAbout(),
+      filter: () => sidebar.focusFilter(),
+      'drawer:serial': () => ctx.drawer.toggle('serial'),
+      'drawer:sketch': () => ctx.drawer.toggle('sketch'),
+      'drawer:events': () => ctx.drawer.toggle('events'),
+      compile: () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.compile(); },
+      flash: () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.flash(); },
+      undo: async () => { const u = undo.pop(); if (u) { await u.undo(); redo.push(u); } },
+      redo: async () => { const r = redo.pop(); if (r) { await r.redo(); undo.push(r); } },
+      cancel: () => { ctx.mapActions.cancel(); if (isTypingTarget(ev.target)) ev.target.blur(); },
+      fly: () => ctx.fly(),
+      home: () => { const h0 = store.state.map.home; if (h0) map.call('setCamera', { camera: { lat: h0.lat, lon: h0.lon, zoom: h0.zoom ?? 16, pitch: 0, bearing: 0 } }); },
+      'zoom-in': async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, zoom: Math.min(22, (c.zoom ?? 16) + 1) } }); },
+      'zoom-out': async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, zoom: Math.max(0, (c.zoom ?? 16) - 1) } }); },
+      rotate: async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, bearing: ((c.bearing ?? 0) + 30) % 360, pitch: (c.pitch ?? 0) > 0 ? c.pitch : 50 } }); },
+      place: () => ctx.mapActions.place(),
+      lower: () => ctx.mapActions.height(-0.5),
+      raise: () => ctx.mapActions.height(0.5),
+      context: () => ctx.mapActions.context(),
+      building: () => ctx.mapActions.building(),
+      model: () => ctx.mapActions.model(),
+      up: () => sidebar.move(-1),
+      down: () => sidebar.move(1),
+    }[action];
+    if (!run) return;
+    // Arrow keys belong to whatever has focus unless it is the page itself.
+    if ((action === 'up' || action === 'down') && ev.target !== doc.body) return;
+    ev.preventDefault();
+    run();
+  });
+
+  // Exposed for the end-to-end test and for debugging in the studio's own window. Same-origin only.
+  win.__twinlet = { store, rpc: ctx.rpc, ctx };
+  ctx.rpc.connect();
+}
+
+main().catch((err) => {
+  console.error(err);
+  const conn = doc.getElementById('conn');
+  if (conn) conn.textContent = String(err?.message || err);
+});

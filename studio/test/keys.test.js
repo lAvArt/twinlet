@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFor, isTypingTarget } from '../lib/keys.js';
+
+test('the studio key map (05-ux.md)', () => {
+  const cases = {
+    '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '-': 'zoom-out', r: 'rotate', p: 'place', '[': 'lower', ']': 'raise',
+    c: 'context', b: 'building', m: 'model', l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', F1: 'about', Escape: 'cancel', P: 'place',
+  };
+  for (const [key, action] of Object.entries(cases)) assert.equal(actionFor({ key: String(key) }), action, key);
+  assert.equal(actionFor({ key: 'b', ctrlKey: true }), 'compile');
+  assert.equal(actionFor({ key: 'u', ctrlKey: true }), 'flash');
+  assert.equal(actionFor({ key: 'z', ctrlKey: true }), 'undo');
+  assert.equal(actionFor({ key: 'Z', ctrlKey: true, shiftKey: true }), 'redo');
+});
+
+test('Q is left to Hyprland, and typing in a field never triggers single-letter keys', () => {
+  assert.equal(actionFor({ key: 'q' }), null);
+  assert.equal(actionFor({ key: 'p' }, { typing: true }), null);
+  assert.equal(actionFor({ key: '/' }, { typing: true }), null);
+  assert.equal(actionFor({ key: 'Escape' }, { typing: true }), 'cancel');
+  assert.equal(actionFor({ key: 'b', ctrlKey: true }, { typing: true }), 'compile');
+  assert.equal(actionFor({ key: 'z', ctrlKey: true }, { typing: true }), null, 'the editor keeps its own undo');
+  assert.equal(actionFor({ key: 'p', altKey: true }), null);
+});
+
+test('what counts as typing', () => {
+  assert.equal(isTypingTarget({ tagName: 'TEXTAREA' }), true);
+  assert.equal(isTypingTarget({ tagName: 'INPUT', type: 'text' }), true);
+  assert.equal(isTypingTarget({ tagName: 'INPUT', type: 'search' }), true);
+  assert.equal(isTypingTarget({ tagName: 'INPUT', type: 'checkbox' }), false);
+  assert.equal(isTypingTarget({ tagName: 'BUTTON' }), false);
+  assert.equal(isTypingTarget(null), false);
+});

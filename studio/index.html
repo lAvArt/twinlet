@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Twinise and LAS Leicester Ltd · SPDX-License-Identifier: MIT -->
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Twinlet studio</title>
+  <link rel="icon" href="brand/twinlet-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#device-list" data-i18n="a11y.skip">Skip to devices</a>
+
+  <header class="topbar" role="banner">
+    <div class="mark" aria-label="Twinlet"><span class="mark-box" aria-hidden="true"></span><span class="mark-word">twinlet</span></div>
+    <span id="conn" class="conn" role="status"></span>
+    <span id="demo-chip" class="chip demo" hidden></span>
+    <span id="jobs" class="jobs" role="status" aria-live="polite"></span>
+    <span class="spacer"></span>
+    <span id="approval-badge" class="approval-badge" hidden></span>
+    <button type="button" id="btn-settings" class="ghost" data-i18n="top.settings">Settings</button>
+    <button type="button" id="btn-shortcuts" class="ghost" aria-keyshortcuts="?" data-i18n="top.shortcuts">Shortcuts</button>
+    <button type="button" id="btn-about" class="ghost" aria-keyshortcuts="F1" data-i18n="top.about">About</button>
+  </header>
+
+  <aside id="sidebar" class="sidebar" aria-label="Devices and contexts">
+    <div class="filter-row">
+      <input id="filter" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
+    </div>
+    <section class="list-section">
+      <h2 class="list-head"><span data-i18n="side.devices">Devices</span> <span id="device-count" class="count"></span></h2>
+      <ul id="device-list" class="rows" role="listbox" tabindex="0" aria-labelledby="device-list-label"></ul>
+      <span id="device-list-label" class="sr-only" data-i18n="side.devices">Devices</span>
+      <div id="device-empty" class="empty" hidden></div>
+    </section>
+    <section class="list-section">
+      <h2 class="list-head"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></h2>
+      <ul id="context-list" class="rows" role="listbox" tabindex="0" aria-labelledby="context-list-label"></ul>
+      <span id="context-list-label" class="sr-only" data-i18n="side.contexts">Contexts</span>
+      <div id="context-empty" class="empty" hidden></div>
+    </section>
+    <div class="side-actions">
+      <button type="button" id="btn-new-sim" data-i18n="side.new_sim">New simulated device</button>
+      <button type="button" id="btn-new-context" aria-keyshortcuts="C" data-i18n="side.new_context">Draw a context</button>
+    </div>
+  </aside>
+
+  <main id="stage" class="stage" aria-label="Map">
+    <div id="map" class="map" tabindex="0" aria-describedby="map-hint"></div>
+    <div id="map-hint" class="map-hint" role="status" aria-live="polite"></div>
+    <section id="first-run" class="first-run" hidden aria-labelledby="first-run-title"></section>
+  </main>
+
+  <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off"></aside>
+
+  <section id="drawer" class="drawer" aria-label="Drawer">
+    <div class="drawer-tabs" role="tablist">
+      <button type="button" role="tab" id="tab-serial" aria-controls="pane-serial" aria-keyshortcuts="L" data-drawer="serial" data-i18n="drawer.serial">Serial</button>
+      <button type="button" role="tab" id="tab-sketch" aria-controls="pane-sketch" aria-keyshortcuts="E" data-drawer="sketch" data-i18n="drawer.sketch">Sketch</button>
+      <button type="button" role="tab" id="tab-events" aria-controls="pane-events" aria-keyshortcuts="V" data-drawer="events" data-i18n="drawer.events">Events</button>
+      <span class="spacer"></span>
+      <span class="drawer-keys" aria-hidden="true">L · E · V</span>
+    </div>
+    <div id="pane-serial" class="pane" role="tabpanel" aria-labelledby="tab-serial" hidden></div>
+    <div id="pane-sketch" class="pane" role="tabpanel" aria-labelledby="tab-sketch" hidden></div>
+    <div id="pane-events" class="pane" role="tabpanel" aria-labelledby="tab-events" hidden></div>
+  </section>
+
+  <div id="live" class="sr-only" aria-live="polite"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="approval-sheet" class="sheet" aria-labelledby="approval-title"></dialog>
+  <dialog id="dlg-settings" class="dialog" aria-labelledby="settings-title"></dialog>
+  <dialog id="dlg-about" class="dialog about" aria-labelledby="about-title"></dialog>
+  <dialog id="dlg-shortcuts" class="dialog" aria-labelledby="shortcuts-title"></dialog>
+  <dialog id="dlg-prompt" class="dialog small" aria-labelledby="prompt-title"></dialog>
+</body>
+</html>

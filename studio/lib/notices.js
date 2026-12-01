@@ -1,0 +1,50 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+
+// Text for the About screen that must stay word for word with the design documents. The network disclosure is
+// docs/design/06-branding-marketing.md § Network disclosure (verbatim, also in the README and on the site); the
+// Twinise sentences are the approved set in 06 § Claims check and 08-decisions.md (5, 11, 12). These are kept in
+// one place, in English, because they are legal and privacy statements: a translation must be reviewed, not
+// machine-filled. A unit test compares them with the README.
+
+export const COPYRIGHT = 'Copyright (c) 2026 Twinise and LAS Leicester Ltd';
+export const LICENCE = 'MIT licence.';
+export const TRADEMARK = 'The Twinise name and logo are trademarks of their owner and are not covered by the MIT licence.';
+
+export const BRAND = {
+  mark: 'Powered by Twinise',
+  owner: 'A Twinise open-source project',
+  clarifier: 'Twinlet is built and maintained with the support of Twinise. It runs entirely on your computer and does not connect to Twinise or anyone else.',
+  cta: 'Discover what Twinise can do at full scale →',
+};
+
+// CR4: the edge of the tool, stated as facts about Twinlet only. No upsell, no statement about anyone else.
+export const LIMITS = 'Twinlet is built for one desk: one computer, one person, tens of devices, a network you trust, and about a month of history. It has no accounts, no remote access and no encryption on the local network. That is on purpose; it keeps the whole thing understandable.';
+
+export const DISCLOSURE_HEAD = ['Twinlet connects to', 'When', 'Sends', 'Can be turned off'];
+export const DISCLOSURE_ROWS = [
+  ['The Overpass API (public OpenStreetMap data server; address configurable)', 'Only when you or your agent download a map area', 'The rectangle\'s coordinates', 'Yes: map.network = false, or import a file'],
+  ['Nominatim (public OpenStreetMap place search)', 'Only when you or your agent search for a place', 'The search text', 'Yes: map.geocoder = "off"'],
+  ['This project\'s GitHub release page', 'When you press Set up or Update in the panel', 'A plain download request for the runtime (checked against a SHA-256 in the plugin before use)', 'It is the install; nothing is fetched without the click'],
+  ['The Arduino project\'s release page and the Arduino and board vendors\' package servers, through arduino-cli', 'Only when you first build for a board family, after you approve', 'What a download of arduino-cli and a board package sends', 'Yes: do not install; an existing arduino-cli and installed cores are used as they are'],
+  ['Devices on your own network or cable', 'When you connect them', 'The protocol in docs/design/02-protocols.md', 'Yes: LAN listening is off by default'],
+];
+export const DISCLOSURE_TAIL = 'Nothing else. No account, no keys, no analytics, no automatic update check, no crash reports. The studio page is sealed to this computer (its content policy allows no other host). Loading or enabling the plugin contacts nothing. The "Discover Twinise" link opens your browser only if you click it; it carries a campaign tag in the URL (utm_source=twinlet) so the website can count arrivals, and nothing about you or your devices.';
+
+export const THIRD_PARTY = [
+  { name: 'MapLibre GL JS 6.20.0', licence: 'BSD-3-Clause', note: 'Map rendering (loaded from the runtime, never from the web).' },
+  { name: 'three.js 0.187.0', licence: 'MIT', note: '3D models on the map.' },
+  { name: 'OpenStreetMap data', licence: 'ODbL 1.0', note: '© OpenStreetMap contributors. Map areas, including the bundled demo area.' },
+  { name: 'Space Grotesk', licence: 'SIL Open Font License 1.1', note: 'The words of the "Powered by" mark, as outlines.' },
+];
+
+// CR3 / 06 § Newcastle demo rules. The recording date comes from the demo's own metadata (WP4); until it is known the
+// sentence simply leaves the date out rather than showing a placeholder.
+export const DEMO = {
+  chip: 'Demo: recorded public data, replayed. Not live.',
+  credit: 'Sensor data © Newcastle University, Urban Observatory, CC BY 4.0.',
+  citation: 'James, Dawson, Harris, Jonczyk (Newcastle University). Urban Observatory Environment. doi:10.17634/154300-19',
+  replayed: (date) => (date ? `Recorded ${date} and replayed on this computer.` : 'Recorded and replayed on this computer.'),
+  noAffiliation: 'Twinlet and Twinise are not affiliated with or endorsed by Newcastle University or the Urban Observatory.',
+  recorded: null,
+};

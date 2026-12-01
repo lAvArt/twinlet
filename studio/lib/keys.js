@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+
+// The studio's keyboard map (05-ux.md § Studio keys). `actionFor` is pure: event-like object in, action name out.
+// `Q` is deliberately unbound: it belongs to Hyprland's close binding, and this is a browser window.
+
+export const KEYMAP = [
+  { keys: '?', action: 'shortcuts', label: 'keys.shortcuts' },
+  { keys: '/', action: 'filter', label: 'keys.filter' },
+  { keys: '↑ ↓', action: 'move', label: 'keys.move' },
+  { keys: 'Tab', action: 'focus', label: 'keys.focus' },
+  { keys: 'F', action: 'fly', label: 'keys.fly' },
+  { keys: '0', action: 'home', label: 'keys.home' },
+  { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
+  { keys: 'R', action: 'rotate', label: 'keys.rotate' },
+  { keys: 'P', action: 'place', label: 'keys.place' },
+  { keys: '[ ]', action: 'height', label: 'keys.height' },
+  { keys: 'C', action: 'context', label: 'keys.context' },
+  { keys: 'B', action: 'building', label: 'keys.building' },
+  { keys: 'M', action: 'model', label: 'keys.model' },
+  { keys: 'L', action: 'drawer:serial', label: 'keys.serial' },
+  { keys: 'E', action: 'drawer:sketch', label: 'keys.sketch' },
+  { keys: 'V', action: 'drawer:events', label: 'keys.events' },
+  { keys: 'Ctrl+B', action: 'compile', label: 'keys.compile' },
+  { keys: 'Ctrl+U', action: 'flash', label: 'keys.flash' },
+  { keys: 'Ctrl+Z', action: 'undo', label: 'keys.undo' },
+  { keys: 'Ctrl+Shift+Z', action: 'redo', label: 'keys.redo' },
+  { keys: 'Esc', action: 'cancel', label: 'keys.cancel' },
+  { keys: 'F1', action: 'about', label: 'keys.about' },
+];
+
+const PLAIN = {
+  '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
+  r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
+  l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
+};
+
+/**
+ * @param {{key: string, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean, altKey?: boolean}} e
+ * @param {{typing?: boolean}} ctx typing = focus is in a text field (only Esc, F1 and Ctrl+B/U/Z apply there)
+ */
+export function actionFor(e, ctx = {}) {
+  const key = e.key;
+  if (key === 'Escape') return 'cancel';
+  if (key === 'F1') return 'about';
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && !e.altKey) {
+    const k = String(key).toLowerCase();
+    if (k === 'b') return 'compile';
+    if (k === 'u') return 'flash';
+    if (k === 'z') return ctx.typing ? null : e.shiftKey ? 'redo' : 'undo';
+    return null;
+  }
+  if (ctx.typing || e.altKey) return null;
+  const plain = PLAIN[key] ?? PLAIN[String(key).toLowerCase()];
+  return plain || null;
+}
+
+export function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'textarea' || el.isContentEditable) return true;
+  if (tag === 'select') return true;
+  if (tag === 'input') {
+    const type = (el.type || 'text').toLowerCase();
+    return !['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file'].includes(type);
+  }
+  return false;
+}
