@@ -1305,6 +1305,28 @@ pub async fn start_tcp(core: &Arc<Core>, lan: bool) -> Result<u16, String> {
                 tries += 1;
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
+            // The port stays taken (another user's Twinlet on this machine, or another program): simulators and
+            // USB devices do not care which port the loopback listener has, so take a free one rather than not
+            // starting at all, and say so (LAN devices and the firmware's default expect the configured port).
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && port != 0 => {
+                let any = SocketAddr::new(addr.ip(), 0);
+                match tokio::net::TcpListener::bind(any).await {
+                    Ok(l) => {
+                        let got = l.local_addr().map(|a| a.port()).unwrap_or(0);
+                        tracing::warn!("port {port} is in use; devices connect on port {got} instead");
+                        core.attention_add(&format!(
+                            "TCP port {port} is used by another program, so Twinlet listens on port {got}. \
+                             Simulators and USB boards are not affected; boards on the network need port {got}."
+                        ));
+                        break l;
+                    }
+                    Err(e2) => {
+                        return Err(format!(
+                            "cannot listen for devices on {addr}: {e}; no free port either: {e2}"
+                        ));
+                    }
+                }
+            }
             Err(e) => return Err(format!("cannot listen for devices on {addr}: {e}")),
         }
     };
