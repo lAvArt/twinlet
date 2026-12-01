@@ -1,0 +1,49 @@
+name: Board report
+description: A board or USB adapter that Twinlet does not recognise, identifies wrongly, or cannot flash.
+labels: [board]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Board support comes from a data file, so a precise report often lets us add a board without a new release.
+        We may not own your board; you may be asked to try something and report back.
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      description: Exact name and variant, as printed on the board or its listing.
+      placeholder: e.g. Seeed XIAO ESP32-C6
+    validations:
+      required: true
+  - type: textarea
+    id: ports
+    attributes:
+      label: Output of `twinlet serial ports --json`
+      description: This only lists ports; it does not open them or reset the board.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: banner
+    attributes:
+      label: Start-up lines from the serial monitor (optional)
+      description: The first lines the board prints after a reset, for example `ESP-ROM:esp32c6-…`.
+      render: text
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What goes wrong
+      options:
+        - Not listed at all
+        - Listed with the wrong chip or board guess
+        - "\"Which board?\" does not offer the right board"
+        - Compiling fails for this board
+        - Flashing fails or the board does not come back
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you tried, and the exact message Twinlet showed.

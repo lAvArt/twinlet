@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in Twinlet does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Twinlet is maintained on a best-effort basis (see the README's Support section).
+        Please remove anything private (Wi-Fi names, home addresses, file paths with your name) before posting.
+        Never paste pairing keys or Wi-Fi passwords; Twinlet never prints them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `twinlet doctor`
+      description: Run it in a terminal and paste the whole output.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Twinlet is installed
+      options:
+        - Omarchy plugin (marketplace or `omarchy plugin add`)
+        - Standalone binary on another Linux
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Setup / update
+        - Bar widget or panel
+        - Studio (map, contexts, rules)
+        - Serial monitor
+        - Compiling or flashing
+        - Agent / MCP / command line
+        - Simulated devices
+        - Something else
+  - type: input
+    id: board
+    attributes:
+      label: Board and USB adapter, if hardware is involved
+      placeholder: e.g. ESP32-S3 DevKitC on /dev/ttyACM0 (Espressif built-in USB)
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: From `~/.local/state/twinlet/daemon.log`, or the serial monitor. Remove anything private.
+      render: text

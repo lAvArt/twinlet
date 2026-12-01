@@ -6,7 +6,9 @@
 // WebSocket share one origin exactly as under the real studio server. It sends the same Content-Security-Policy
 // the daemon does (contracts/project.json studio.auth), so a request to any other host fails here too.
 //
-//   node studio/tools/serve.mjs --root studio --rpc ws://127.0.0.1:PORT/rpc [--port 0]
+//   node studio/tools/serve.mjs --root studio --rpc ws://127.0.0.1:PORT/rpc [--data demo] [--port 0]
+// --data maps /data/... to a directory laid out like the daemon's (areas/<id>/<layer>.geojson, models/<id>/model.obj),
+// e.g. the repository's demo/ folder.
 // Prints one line: {"ready":true,"url":"http://127.0.0.1:N/"}
 
 import { createReadStream, statSync } from 'node:fs';
@@ -21,6 +23,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 const root = resolve(args.root || 'studio');
 const rpc = args.rpc ? new URL(args.rpc) : null;
 const port = Number(args.port || 0);
+const data = args.data ? resolve(args.data) : null;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -33,8 +36,9 @@ const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let path = decodeURIComponent(url.pathname);
   if (path.endsWith('/')) path += 'index.html';
-  const file = normalize(join(root, path));
-  if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
+  const base = data && path.startsWith('/data/') ? data : root;
+  const file = normalize(join(base, base === data ? path.slice('/data'.length) : path));
+  if (!file.startsWith(base + sep)) { res.writeHead(403).end(); return; }
   let st;
   try { st = statSync(file); } catch { res.writeHead(404, { 'Content-Type': 'text/plain' }).end('not found'); return; }
   if (!st.isFile()) { res.writeHead(404).end(); return; }

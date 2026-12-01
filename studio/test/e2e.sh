@@ -37,7 +37,7 @@ pids+=($!)
 ws=$(wait_line "$tmp/mock.out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).ws))')
 echo "mock-control: $ws (binary $BIN)"
 
-node "$repo/studio/tools/serve.mjs" --root "$repo/studio" --rpc "$ws" >"$tmp/serve.out" 2>"$tmp/serve.err" &
+node "$repo/studio/tools/serve.mjs" --root "$repo/studio" --data "$repo/demo" --rpc "$ws" >"$tmp/serve.out" 2>"$tmp/serve.err" &
 pids+=($!)
 url=$(wait_line "$tmp/serve.out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).url))')
 echo "studio: $url"

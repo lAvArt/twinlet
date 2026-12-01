@@ -1,0 +1,19 @@
+name: Idea or request
+description: Something Twinlet could do for one desk, one person and tens of devices.
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Twinlet stays small on purpose (see "What Twinlet is not" in the README): one computer, one person, tens of
+        devices, local only, no accounts. Ideas that fit that are very welcome.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help

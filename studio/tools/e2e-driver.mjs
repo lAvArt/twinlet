@@ -36,10 +36,11 @@ const check = (name, ok, detail = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const profile = mkdtempSync(join(tmpdir(), 'twinlet-e2e-'));
-// No GPU flags are passed beyond --disable-gpu (software rendering, never the discrete GPU). The resolver rule makes
+// Rendering is forced onto SwiftShader (ANGLE's CPU renderer): WebGL works for the map, and the discrete GPU is never
+// requested. The resolver rule makes
 // every host name except 127.0.0.1 unresolvable, so even an attempted outside request cannot leave the machine.
 const browser = spawn(chromium, [
-  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+  '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
   '--disable-background-networking', '--disable-component-update', '--disable-sync', '--metrics-recording-only',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${profile}`,
   '--remote-debugging-port=0', '--window-size=1440,900', '--force-device-scale-factor=1', 'about:blank',
@@ -83,11 +84,13 @@ const page = (method, params) => send(method, params, sessionId);
 
 const requests = [];
 const consoleErrors = [];
+const consoleAll = [];
 handlers.push((m) => {
   if (m.sessionId !== sessionId) return;
   if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
   if (m.method === 'Network.webSocketCreated') requests.push(m.params.url);
   if (m.method === 'Runtime.exceptionThrown') consoleErrors.push(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
+  if (m.method === 'Runtime.consoleAPICalled') consoleAll.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description).join(' ')}`);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') consoleErrors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
 });
 await page('Network.enable');
@@ -217,6 +220,9 @@ try {
   const realErrors = consoleErrors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(String(e)));
   check('no uncaught errors in the page', realErrors.length === 0, realErrors.slice(0, 3).join(' / '));
   writeFileSync(join(out, 'requests.txt'), requests.join('\n') + '\n');
+  writeFileSync(join(out, 'console.txt'), consoleAll.join('\n') + '\n');
+  const mapKind = await evaluate(`window.__twinlet.ctx.mapIsReal ? '3D map (studio/map)' : 'plan view (studio/map not loaded)'`);
+  console.log(`info  map view: ${mapKind}`);
 
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (err) {

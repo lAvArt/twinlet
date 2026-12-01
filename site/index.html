@@ -1,0 +1,167 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Twinise and LAS Leicester Ltd · SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Twinlet · your devices, in place</title>
+  <meta name="description" content="Plug in a board or simulate one, watch it talk, see it on a 3D map of where it really is, and group devices into spaces. An MCP server and serial monitor your agent can drive. Free, open source, local.">
+  <link rel="icon" href="img/twinlet-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="mark" href="#top" aria-label="Twinlet"><span class="mark-box" aria-hidden="true"></span>twinlet</a>
+      <nav aria-label="Sections">
+        <a href="#idea">The idea</a>
+        <a href="#agent">Agents</a>
+        <a href="#private">Privacy</a>
+        <a href="https://github.com/lAvArt/twinlet">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <p class="kicker">Open source · local · no account</p>
+      <h1 id="hero-title">Your devices, in place.</h1>
+      <p class="sub">Plug in a board or simulate one, watch it talk, see it on a 3D map of where it really is, and group
+        devices into spaces. Free, open source, local.</p>
+      <p class="sub small">An MCP server and serial monitor your coding agent can drive: it lists ports, reads boot logs,
+        compiles a sketch, and asks you before it flashes anything.</p>
+      <div class="install frame" role="group" aria-label="Install on Omarchy">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <code id="install-cmd">omarchy plugin add https://github.com/lAvArt/twinlet --enable</code>
+        <button type="button" class="copy" data-copy="install-cmd">Copy</button>
+      </div>
+      <p class="note">On Omarchy, paste that line, then press <strong>Set up</strong> in the bar. On any other Linux,
+        download the single binary from the <a href="https://github.com/lAvArt/twinlet">GitHub</a> releases, check its
+        SHA-256, and run <code>twinlet studio</code>. Not released yet: the first release comes after its tests pass.</p>
+    </section>
+
+    <section class="shot wrap" aria-label="The studio">
+      <figure class="frame ghost">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <img src="img/preview.png" width="1280" height="800" alt="The Twinlet studio: a device list, a 3D map with sensors and a context, and the inspector">
+        <figcaption>The studio. Map data © OpenStreetMap contributors. Sensor data © Newcastle University, Urban
+          Observatory, CC BY 4.0, recorded 30 November 2026 and replayed. Not live.</figcaption>
+      </figure>
+    </section>
+
+    <section id="idea" class="wrap" aria-labelledby="idea-title">
+      <h2 id="idea-title">The idea</h2>
+      <div class="equation">
+        <article class="frame">
+          <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+          <h3>Devices</h3>
+          <p class="value"><span class="tech">temp</span> 21.4 C</p>
+          <p>A board on a cable, or a simulated one, reporting values and accepting commands.</p>
+        </article>
+        <span class="op" aria-hidden="true">+</span>
+        <article class="frame">
+          <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+          <h3>Space</h3>
+          <p class="value tech">buildings · roads · water</p>
+          <p>A 3D map of where the device really is, built from OpenStreetMap on your computer.</p>
+        </article>
+        <span class="op" aria-hidden="true">+</span>
+        <article class="frame">
+          <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+          <h3>Context</h3>
+          <p class="value tech">▣ studio · 2/2 online</p>
+          <p>A region you draw that holds both, with averages and one-sentence rules.</p>
+        </article>
+        <span class="op" aria-hidden="true">=</span>
+        <p class="result">a digital twin</p>
+      </div>
+    </section>
+
+    <section id="agent" class="wrap" aria-labelledby="agent-title">
+      <h2 id="agent-title">Ask your agent</h2>
+      <p>Add Twinlet to any MCP client, then ask in plain words.</p>
+      <div class="install frame">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <code id="mcp-cmd">claude mcp add twinlet -- twinlet mcp</code>
+        <button type="button" class="copy" data-copy="mcp-cmd">Copy</button>
+      </div>
+      <ol class="calls">
+        <li><span class="who">You</span> “Make this board report temperature and blink when I ask. Put it on my desk on the map.”</li>
+        <li><span class="who">Agent</span> <code>serial_ports</code> → <code>board_identify</code> → <code>sketch_create</code> → <code>sketch_compile</code></li>
+        <li><span class="who">Agent</span> <code>sketch_flash</code> → <em>approval required</em></li>
+        <li><span class="who">You</span> Approve, on the desktop. An agent cannot approve its own request.</li>
+        <li><span class="who">Agent</span> <code>serial_read</code> → <code>telemetry_wait</code> → <code>device_place</code> → <code>map_snapshot</code></li>
+      </ol>
+      <p class="note">The tools named here are the ones Twinlet's MCP server offers. Reading is free; anything that
+        changes a real device needs a person's approval. Simulated devices never do.</p>
+    </section>
+
+    <section class="wrap" aria-labelledby="nohw-title">
+      <h2 id="nohw-title">No hardware?</h2>
+      <p>The simulator makes devices that report values and accept commands like real boards, so you can build the whole
+        thing before you buy a part. The bundled demo replays four recorded air-quality sensors in Newcastle upon Tyne,
+        with no network.</p>
+    </section>
+
+    <section id="private" class="wrap" aria-labelledby="private-title">
+      <h2 id="private-title">Private by construction</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Twinlet connects to</th><th scope="col">When</th><th scope="col">Sends</th><th scope="col">Can be turned off</th></tr></thead>
+          <tbody>
+            <tr><td>The Overpass API (public OpenStreetMap data server; address configurable)</td><td>Only when you or your agent download a map area</td><td>The rectangle's coordinates</td><td>Yes: <code>map.network = false</code>, or import a file</td></tr>
+            <tr><td>Nominatim (public OpenStreetMap place search)</td><td>Only when you or your agent search for a place</td><td>The search text</td><td>Yes: <code>map.geocoder = "off"</code></td></tr>
+            <tr><td>This project's GitHub release page</td><td>When you press <em>Set up</em> or <em>Update</em> in the panel</td><td>A plain download request for the runtime (checked against a SHA-256 in the plugin before use)</td><td>It is the install; nothing is fetched without the click</td></tr>
+            <tr><td>The Arduino project's release page and the Arduino and board vendors' package servers, through <code>arduino-cli</code></td><td>Only when you first build for a board family, after you approve</td><td>What a download of <code>arduino-cli</code> and a board package sends</td><td>Yes: do not install; an existing <code>arduino-cli</code> and installed cores are used as they are</td></tr>
+            <tr><td>Devices on your own network or cable</td><td>When you connect them</td><td>The protocol in docs/design/02-protocols.md</td><td>Yes: LAN listening is off by default</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Nothing else. No account, no keys, no analytics, no automatic update check, no crash reports. The studio page is
+        sealed to this computer (its content policy allows no other host). Loading or enabling the plugin contacts
+        nothing. The "Discover Twinise" link opens your browser only if you click it; it carries a campaign tag in the
+        URL (<code>utm_source=twinlet</code>) so the website can count arrivals, and nothing about you or your devices.</p>
+      <p class="note">This page loads nothing from any other site either: fonts, images and its one small script are
+        served from here.</p>
+    </section>
+
+    <section class="wrap" aria-labelledby="limits-title">
+      <h2 id="limits-title">What Twinlet is not</h2>
+      <p>Twinlet is built for one desk: one computer, one person, tens of devices, a network you trust, and about a month
+        of history. It has no accounts, no remote access and no encryption on the local network. That is on purpose; it
+        keeps the whole thing understandable.</p>
+      <p>If what you are building has outgrown a desk, that is the kind of problem Twinise works on.</p>
+    </section>
+
+    <section class="wrap" aria-label="Powered by Twinise">
+      <div class="brand frame ghost">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <img class="lockup" src="img/powered-by-twinise-dark.svg" width="266" height="48" alt="Powered by Twinise">
+        <p class="owner">A Twinise open-source project</p>
+        <p>Twinlet is built and maintained with the support of Twinise. It runs entirely on your computer and does not
+          connect to Twinise or anyone else.</p>
+        <p><a class="cta" href="https://twinise.com/?utm_source=twinlet&amp;utm_medium=oss&amp;utm_campaign=powered-by&amp;utm_content=site" rel="noopener noreferrer">Discover what Twinise can do at full scale →</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <div class="foot-brand">
+        <img src="img/twinise-logo-white.svg" width="32" height="32" alt="Twinise">
+        <span>Powered by Twinise</span>
+      </div>
+      <ul>
+        <li>MIT licence · © 2026 Twinise and LAS Leicester Ltd</li>
+        <li><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></li>
+        <li>Sensor data © Newcastle University, Urban Observatory, CC BY 4.0. Twinlet and Twinise are not affiliated with or endorsed by Newcastle University or the Urban Observatory.</li>
+        <li><a href="https://github.com/lAvArt/twinlet">GitHub</a></li>
+      </ul>
+      <p class="small">The Twinise name and logo are trademarks of their owner and are not covered by the MIT licence.</p>
+    </div>
+  </footer>
+</body>
+</html>
