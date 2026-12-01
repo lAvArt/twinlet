@@ -1,0 +1,21 @@
+# Mock-host script shared by the device-library tests (Python library, simulator, bench boards):
+#   twinlet sim host --listen 127.0.0.1:4899 --script crates/twinlet-sim/tests/basic.script
+# The device must declare a command `led` with argument `on:bool` that sets a metric `led`,
+# reject unknown commands, answer ping and cfg, and ignore unknown message types and fields.
+handshake interval=500
+expect tel within 3000
+send {"t":"cmd","id":"c_0001","name":"led","args":{"on":true},"ttl_ms":10000}
+expect ack {"id":"c_0001","ok":true,"result":{"led":true}}
+expect tel {"m":{"led":true}} within 3000
+send {"t":"cmd","id":"c_0002","name":"no_such_command"}
+expect ack {"id":"c_0002","ok":false}
+send {"t":"ping"}
+expect pong
+send {"t":"cfg","id":"c_0003","interval_ms":1000}
+expect ack {"id":"c_0003","ok":true}
+send {"t":"from-the-future","x":1}
+send {"t":"ping","extra":{"ignored":true}}
+expect pong
+send {"t":"cmd","id":"c_0004","name":"led","args":{"on":false}}
+expect ack {"id":"c_0004","ok":true,"result":{"led":false}}
+expect tel {"m":{"led":false}} within 3000

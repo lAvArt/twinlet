@@ -1,0 +1,77 @@
+{
+  "id": "sim-climate",
+  "name": "Simulated climate sensor",
+  "firmware": {
+    "name": "twinlet-sim",
+    "ver": "0.1.0"
+  },
+  "interval_ms": 2000,
+  "metrics": [
+    {
+      "key": "temp",
+      "unit": "C",
+      "kind": "number",
+      "signal": {
+        "kind": "sum",
+        "of": [
+          {
+            "kind": "sine",
+            "min": 19,
+            "max": 25,
+            "period_s": 600
+          },
+          {
+            "kind": "noise",
+            "mean": 0,
+            "sd": 0.15
+          }
+        ],
+        "round": 1
+      }
+    },
+    {
+      "key": "hum",
+      "unit": "%",
+      "kind": "number",
+      "signal": {
+        "kind": "walk",
+        "start": 45,
+        "step": 0.4,
+        "min": 30,
+        "max": 70,
+        "round": 0
+      }
+    },
+    {
+      "key": "led",
+      "kind": "boolean",
+      "signal": {
+        "kind": "state",
+        "key": "led"
+      }
+    }
+  ],
+  "state": {
+    "led": false
+  },
+  "commands": [
+    {
+      "name": "led",
+      "args": {
+        "on": "bool"
+      },
+      "set": {
+        "led": "$args.on"
+      }
+    },
+    {
+      "name": "identify",
+      "delay_ms": 300
+    }
+  ],
+  "faults": {
+    "latency_ms": 0
+  },
+  "seed": 7,
+  "time_scale": 1
+}

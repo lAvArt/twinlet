@@ -1,0 +1,19 @@
+{
+  "id": "sim-door",
+  "name": "Simulated door sensor",
+  "firmware": { "name": "button-door", "ver": "0.1.0" },
+  "interval_ms": 2000,
+  "metrics": [
+    { "key": "door_open", "kind": "boolean",
+      "signal": { "kind": "steps", "values": [false, false, false, true, false, false, true, true, false, false], "dwell_s": 15 } },
+    { "key": "battery", "unit": "%", "kind": "number",
+      "signal": { "kind": "walk", "start": 87, "step": 0.05, "min": 80, "max": 90, "round": 1 } },
+    { "key": "alarm", "kind": "boolean", "signal": { "kind": "state", "key": "alarm" } }
+  ],
+  "state": { "alarm": false },
+  "commands": [
+    { "name": "alarm", "args": { "on": "bool" }, "set": { "alarm": "$args.on" } }
+  ],
+  "seed": 3,
+  "time_scale": 1
+}

@@ -1,0 +1,22 @@
+{
+  "id": "sim-power",
+  "name": "Simulated power meter",
+  "firmware": { "name": "twinlet-sim", "ver": "0.1.0" },
+  "interval_ms": 2000,
+  "metrics": [
+    { "key": "watts", "unit": "W", "kind": "number",
+      "signal": { "kind": "clamp", "of": { "kind": "sum", "of": [
+        { "kind": "sine", "min": 120, "max": 680, "period_s": 1800 },
+        { "kind": "square", "low": 0, "high": 1400, "period_s": 600, "duty": 0.1 },
+        { "kind": "noise", "mean": 0, "sd": 12 } ] }, "min": 0, "round": 0 } },
+    { "key": "volts", "unit": "V", "kind": "number",
+      "signal": { "kind": "sum", "of": [ { "kind": "const", "value": 230 }, { "kind": "noise", "mean": 0, "sd": 1.2 } ], "round": 1 } },
+    { "key": "relay", "kind": "boolean", "signal": { "kind": "state", "key": "relay" } }
+  ],
+  "state": { "relay": true },
+  "commands": [
+    { "name": "relay", "args": { "on": "bool" }, "set": { "relay": "$args.on" }, "delay_ms": 50 }
+  ],
+  "seed": 5,
+  "time_scale": 1
+}

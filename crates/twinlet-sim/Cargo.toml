@@ -31,5 +31,8 @@ hex.workspace = true
 rand.workspace = true
 
 [dev-dependencies]
+# `test-util` (a feature of the already pinned tokio, no new crate) gives tests a paused clock, so
+# timeouts, heartbeats and back-off are checked exactly and instantly.
+tokio = { workspace = true, features = ["test-util"] }
 jsonschema.workspace = true
 tempfile.workspace = true

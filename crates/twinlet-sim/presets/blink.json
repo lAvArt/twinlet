@@ -1,0 +1,20 @@
+{
+  "id": "sim-blink",
+  "name": "Simulated blink-report board",
+  "firmware": { "name": "blink-report", "ver": "0.1.0" },
+  "interval_ms": 2000,
+  "metrics": [
+    { "key": "led", "kind": "boolean", "signal": { "kind": "state", "key": "led" } },
+    { "key": "temp", "unit": "C", "kind": "number",
+      "signal": { "kind": "sum", "of": [ { "kind": "sine", "min": 38, "max": 44, "period_s": 900 }, { "kind": "noise", "mean": 0, "sd": 0.2 } ], "round": 1 } },
+    { "key": "uptime_s", "unit": "s", "kind": "number",
+      "signal": { "kind": "ramp", "from": 0, "to": 1000000000, "period_s": 1000000000, "round": 0 } }
+  ],
+  "state": { "led": false },
+  "commands": [
+    { "name": "led", "args": { "on": "bool" }, "set": { "led": "$args.on" } },
+    { "name": "identify", "delay_ms": 600 }
+  ],
+  "seed": 1,
+  "time_scale": 1
+}

@@ -1,0 +1,21 @@
+{
+  "id": "sim-motion",
+  "name": "Simulated motion and light sensor",
+  "firmware": { "name": "twinlet-sim", "ver": "0.1.0" },
+  "interval_ms": 2000,
+  "metrics": [
+    { "key": "motion", "kind": "boolean",
+      "signal": { "kind": "steps", "values": [false, true, false, false, true, true, false, false, false, true, false, false], "dwell_s": 10 } },
+    { "key": "lux", "unit": "lx", "kind": "number",
+      "signal": { "kind": "clamp", "of": { "kind": "sum", "of": [
+        { "kind": "sine", "min": -200, "max": 800, "period_s": 3600, "phase": 0.75 },
+        { "kind": "noise", "mean": 0, "sd": 8 } ] }, "min": 0, "round": 0 } },
+    { "key": "battery", "unit": "%", "kind": "number",
+      "signal": { "kind": "walk", "start": 74, "step": 0.05, "min": 70, "max": 78, "round": 1 } }
+  ],
+  "commands": [
+    { "name": "identify", "delay_ms": 300 }
+  ],
+  "seed": 9,
+  "time_scale": 1
+}
