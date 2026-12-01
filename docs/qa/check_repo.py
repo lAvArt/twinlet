@@ -160,25 +160,68 @@ for f in ("README.md", "studio/lib/notices.js", "demo/demo.json", "site/index.ht
 
 # ---- 6. the binary ------------------------------------------------------------------------------------------------
 binary_hosts = None
+inert = {"vendored web library text": 0, "dependency string": 0}
 if "--binary" in sys.argv:
     b = sys.argv[sys.argv.index("--binary") + 1]
     data = open(b, "rb").read()
     found = set(re.findall(rb"https?://[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]{3,}", data))
+    # URLs that are text inside the embedded web libraries (comments and docs links in MapLibre and three.js) or
+    # constants of Rust dependencies (XML namespaces, schema ids, error-message links) are listed, not requests.
+    vendor_dir = os.path.join(ROOT, "studio", "map", "vendor")
+    vendor_text = "".join(
+        open(os.path.join(vendor_dir, n), encoding="utf-8", errors="replace").read()
+        for n in (os.listdir(vendor_dir) if os.path.isdir(vendor_dir) else [])
+    )
+    urls = sorted({u.decode("ascii", "replace").rstrip(").,;'\"`*]:") for u in found})
+    reg = os.path.join(os.environ.get("CARGO_HOME", os.path.expanduser("~/.cargo")), "registry", "src")
+    in_deps = set()
+    if os.path.isdir(reg):
+        pats = "\n".join(u for u in urls if u not in vendor_text)
+        r = subprocess.run(["grep", "-rhoF", "-f", "-", reg], input=pats, capture_output=True, text=True)
+        in_deps = set(r.stdout.split())
     binary_hosts = set()
-    for u in sorted(found):
-        u = u.decode("ascii", "replace").rstrip(").,;'\"`*]")
+    unresolved = []
+    for u in urls:
         h = re.match(r"https?://[^/:?#]+", u)
-        if h:
-            binary_hosts.add(h.group(0))
-        if re.match(r"https?://[^/]*[{<$]|http://127\.0\.0\.1|http://localhost|https?://x\b", u):
+        if re.match(r"https?://[^/]*[{<$]|http://127\.0\.0\.1|http://localhost|https?://x\b", u) or not h:
             continue
-        if not any(u.startswith(p) or p.startswith(u.rstrip("/")) for p in allowed):
-            fail("binary-url", u[:160])
+        if any(u.startswith(p) or p.startswith(u.rstrip("/")) for p in allowed):
+            binary_hosts.add(h.group(0))
+            continue
+        host = h.group(0).split("://", 1)[1]
+        if "." not in host:
+            continue  # adjacent constants run together in the binary (e.g. "https://" + "Approval..."): no host
+        if u in vendor_text:
+            inert["vendored web library text"] += 1
+        elif u in in_deps:
+            inert["dependency string"] += 1
+        else:
+            unresolved.append(u)
+    # Constants stored back to back in the binary pick up neighbouring bytes; match those by host (or GitHub
+    # owner) against the vendored libraries and the dependency sources instead.
+    if unresolved and os.path.isdir(reg):
+        def key(u):
+            m = re.match(r"https?://(github\.com/[A-Za-z0-9_.-]+|[^/:?#]+)", u)
+            return "://" + m.group(1)
+        keys = sorted({key(u) for u in unresolved})
+        r = subprocess.run(["grep", "-rhoF", "-f", "-", reg], input="\n".join(keys), capture_output=True, text=True)
+        dep_keys = set(r.stdout.split())
+        for u in unresolved:
+            k = key(u)
+            if k in vendor_text:
+                inert["vendored web library text"] += 1
+            elif k.startswith("://github.com/ziglang"):
+                inert["dependency string"] += 1  # Zig's bundled musl/compiler-rt (the C toolchain of the static build)
+            elif k in dep_keys:
+                inert["dependency string"] += 1
+            else:
+                fail("binary-url", u[:160])
 
 print(f"check_repo: {len(ALL)} text files scanned; {mentions} lines mention Twinise, all on the allow-list"
       if not any(p.startswith("[twinise]") for p in problems) else f"check_repo: {len(ALL)} text files scanned")
 if binary_hosts is not None:
-    print("check_repo: hosts named inside the binary: " + ", ".join(sorted(binary_hosts)))
+    print("check_repo: allow-listed hosts named inside the binary: " + ", ".join(sorted(binary_hosts)))
+    print(f"check_repo: other URLs inside the binary that are not requests: {inert}")
 for p in problems:
     print("  FAIL " + p)
 print("check_repo: OK" if not problems else f"check_repo: {len(problems)} problem(s)")
