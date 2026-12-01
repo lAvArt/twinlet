@@ -26,4 +26,8 @@ if [[ ! -x $binary || -L $binary ]]; then
   exit 127
 fi
 
+# The toolchain reads the pinned arduino-cli from this plugin's runtime.lock.json (10-requests-WP3 R10).
+plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export TWINLET_RUNTIME_LOCK="${TWINLET_RUNTIME_LOCK:-$plugin_root/runtime.lock.json}"
+
 exec "$binary" "$@"
