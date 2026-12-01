@@ -478,7 +478,8 @@ test("runtime.lock.json: the shape contracts/project.json describes", () => {
       assert.ok(a, arch)
       assert.ok(/^https:\/\/github\.com\/(lAvArt\/twinlet|arduino\/arduino-cli)\/releases\/download\//.test(a.url), a.url)
       assert.ok(/^[0-9a-f]{64}$/.test(a.sha256))
-      assert.ok(Number.isInteger(a.bytes) && a.bytes > 0)
+      // arduino-cli's size may be left null: its SHA-256 (GitHub's published digest) is what pins it.
+      assert.ok((Number.isInteger(a.bytes) && a.bytes > 0) || (block === l.arduino_cli.artifacts && a.bytes === null), arch)
     }
   }
   assert.ok(/^[0-9.]+$/.test(l.arduino_cli.version))

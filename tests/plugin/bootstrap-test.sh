@@ -88,10 +88,14 @@ before="$(snapshot)"
 # ---- 1. Placeholder hashes (the committed lock): no ready-made build ----------
 new_home placeholder
 cp "$repo/runtime.lock.json" "$plugin/runtime.lock.json"
+"$plugin/bin/twinlet-bootstrap" --status >"$T/s0" 2>/dev/null
+check "committed lock parses and pins a ready-made x86_64 build (not unsupported)" \
+  test "$(jq -r .state "$T/s0")" != unsupported
+check "committed lock names version 0.1.0" test "$(jq -r .locked "$T/s0")" = 0.1.0
+# The same lock with a placeholder hash for this machine: nothing to download.
+jq '.artifacts |= with_entries(.value.sha256 = ("0" * 64))' "$repo/runtime.lock.json" >"$plugin/runtime.lock.json"
 "$plugin/bin/twinlet-bootstrap" --status >"$T/s1" 2>/dev/null
-check "committed lock parses and --status says unsupported (placeholder hashes)" \
-  test "$(jq -r .state "$T/s1")" = unsupported
-check "committed lock names version 0.1.0" test "$(jq -r .locked "$T/s1")" = 0.1.0
+check "placeholder hashes: --status says unsupported" test "$(jq -r .state "$T/s1")" = unsupported
 "$plugin/bin/twinlet-bootstrap" >"$T/o1" 2>/dev/null
 rc=$?
 check "install with placeholder hashes exits 1" test "$rc" = 1

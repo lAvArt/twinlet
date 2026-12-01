@@ -4,8 +4,8 @@
 # Release from a version tag (vX.Y.Z). Not run before publication.
 #
 # How the hashes get into runtime.lock.json: the lock is committed BEFORE the tag. On the release commit the maintainer
-# runs `dev/release --arch x86_64 --write-lock` (and the same for aarch64, or lets the `lock` job below print the
-# values), which writes artifacts.<arch>.url = https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>,
+# runs `dev/release --arch x86_64 --write-lock` (and the same for aarch64 on an aarch64 machine or with a cross toolchain), which
+# writes artifacts.<arch>.url = https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>,
 # sha256 and bytes. The build is reproducible (paths remapped, fixed archive time stamp, pinned toolchain
 # and Zig, checksum-verified web libraries), so this job rebuilds on the tag with `dev/release --verify-lock` and
 # refuses to upload anything whose SHA-256 differs from the committed lock. The plugin at that tag therefore pins

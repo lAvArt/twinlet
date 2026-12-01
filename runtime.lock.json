@@ -1,12 +1,12 @@
 {
-  "$comment": "Pins the runtime that bin/twinlet-bootstrap installs. Written by the release workflow (WP9) after the tagged build: url, sha256 and bytes per architecture. A sha256 of 64 zeros is a placeholder meaning 'no ready-made build yet'; the bootstrap then offers to build from source. URLs point only at this repository's GitHub release assets and arduino-cli's official release assets.",
+  "$comment": "Pins the runtime that bin/twinlet-bootstrap installs: url, sha256 and bytes per architecture, written by `dev/release --write-lock` from the reproducible build and checked again by the release workflow (`--verify-lock`) before it uploads anything. A sha256 of 64 zeros is a placeholder meaning 'no ready-made build yet' (the bootstrap then offers to build from source). URLs point only at this repository's GitHub release assets and arduino-cli's official release assets. arduino_cli sha256 values are GitHub's published digests of those assets; their sizes are not pinned (null), the checksum is.",
   "schema": 1,
   "version": "0.1.0",
   "artifacts": {
     "x86_64": {
       "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-x86_64-linux-musl.tar.gz",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "bytes": 9437184
+      "sha256": "da58681178e59f20192029bff4bb8b92fe0a58d2abe9c179e4b01a6282f69017",
+      "bytes": 9148289
     },
     "aarch64": {
       "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-aarch64-linux-musl.tar.gz",
@@ -19,13 +19,13 @@
     "artifacts": {
       "x86_64": {
         "url": "https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "bytes": 26214400
+        "sha256": "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250",
+        "bytes": null
       },
       "aarch64": {
         "url": "https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_ARM64.tar.gz",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "bytes": 26214400
+        "sha256": "2ed4e1436bb3be1265966af8eba95dd25e28f3a9f92d0a58d371ed14dbaf550f",
+        "bytes": null
       }
     }
   }
