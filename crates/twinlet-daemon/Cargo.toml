@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+[package]
+name = "twinlet-daemon"
+description = "Twinlet runtime: the daemon (control API, TLP host, registry, store, studio server). WP2."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# WP1 declares every dependency this crate is expected to need, so that Cargo.lock and the local
+# registry cache already hold them and the owning work package can build without network access.
+# Remove what turns out to be unused; add new crates only with a note in HANDOFF.md.
+[dependencies]
+twinlet-proto.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+mdns-sd.workspace = true
+nix.workspace = true
+zbus.workspace = true
+axum.workspace = true
+tokio-tungstenite.workspace = true
+include_dir.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+tempfile.workspace = true

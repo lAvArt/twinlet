@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+[package]
+name = "twinlet"
+description = "The Twinlet runtime: one multi-call binary (daemon, mcp, sim, cli, mock-control)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "twinlet"
+path = "src/main.rs"
+
+[dependencies]
+twinlet-proto.workspace = true
+twinlet-daemon.workspace = true
+twinlet-serial.workspace = true
+twinlet-forge.workspace = true
+twinlet-geo.workspace = true
+twinlet-cli.workspace = true
+twinlet-sim.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
