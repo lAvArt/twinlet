@@ -19,16 +19,19 @@ use futures_util::{SinkExt, StreamExt};
 use include_dir::{Dir, include_dir};
 use serde_json::{Value as Json, json};
 use tokio::sync::mpsc;
-use twinlet_proto::api::{MapSnapshotParams, MapSnapshotResult, StudioOpenParams, StudioOpenResult};
+use twinlet_proto::api::{
+    MapSnapshotParams, MapSnapshotResult, StudioOpenParams, StudioOpenResult, SystemOpenUrlParams, SystemOpenUrlResult,
+};
 use twinlet_proto::model::Camera;
 use twinlet_proto::{ApiError, ErrorCode};
 
 use crate::core::{Core, StudioInfo};
 
-#[cfg(twinlet_studio)]
-static STUDIO: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../studio");
-#[cfg(not(twinlet_studio))]
-static STUDIO: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/assets/fallback");
+/// The studio as staged by `build.rs` (developer-only files left out), or the placeholder page.
+static STUDIO: Dir<'static> = include_dir!("$OUT_DIR/studio");
+
+/// Whether the real studio (not the placeholder) is embedded.
+pub const STUDIO_EMBEDDED: bool = cfg!(twinlet_studio);
 
 /// The exact Content-Security-Policy of the contract.
 pub const CSP: &str = "default-src 'self'; connect-src 'self'";
@@ -369,16 +372,19 @@ pub fn launch_command(core: &Core, url: &str) -> Result<(PathBuf, Vec<String>), 
     if omarchy {
         let browser = find_browser(core).ok_or_else(|| ApiError::new(ErrorCode::BrowserMissing))?;
         let profile = core.env.paths.browser_profile();
-        return Ok((
-            browser,
-            vec![
-                format!("--app={url}"),
-                format!("--user-data-dir={}", profile.display()),
-                "--class=twinlet-studio".into(),
-                "--no-first-run".into(),
-                "--no-default-browser-check".into(),
-            ],
-        ));
+        let mut args = vec![
+            format!("--app={url}"),
+            format!("--user-data-dir={}", profile.display()),
+            "--class=twinlet-studio".into(),
+            "--no-first-run".into(),
+            "--no-default-browser-check".into(),
+        ];
+        // `studio.rendering = "software"`: CPU rendering for machines where the default path misbehaves.
+        // Nothing here ever selects a GPU.
+        if core.cfg().software_rendering() {
+            args.push("--use-angle=swiftshader".into());
+        }
+        return Ok((browser, args));
     }
     // Plain Linux (CR1): the default browser.
     if let Some(x) = crate::util::find_exe("xdg-open", &path) {
@@ -403,9 +409,43 @@ fn spawn_detached(exe: &Path, args: &[String]) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Whether `url` is one of Twinlet's own links (`project.json` `urls.open_allowed`, by prefix). Only plain
+/// https addresses without credentials or odd characters pass, so nothing else can be handed to a browser.
+pub fn url_allowed(url: &str) -> bool {
+    if !url.starts_with("https://")
+        || url.contains('@')
+        || url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+    {
+        return false;
+    }
+    twinlet_proto::contracts::project()["urls"]["open_allowed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .any(|p| {
+            url.starts_with(p)
+                && (p.ends_with('/') || url.len() == p.len() || matches!(url.as_bytes()[p.len()], b'/' | b'?' | b'#'))
+        })
+}
+
+/// `system.open_url`: one of Twinlet's own links in the user's default browser (not the studio's profile).
+pub async fn open_url(core: &Arc<Core>, q: SystemOpenUrlParams) -> Result<Json, ApiError> {
+    if !url_allowed(&q.url) {
+        return Err(ApiError::invalid_params(
+            "Twinlet only opens its own links (the project, its credits and licences).",
+        ));
+    }
+    let path = core.exec_path();
+    let exe = crate::util::find_exe("xdg-open", &path).ok_or_else(|| ApiError::new(ErrorCode::BrowserMissing))?;
+    spawn_detached(&exe, std::slice::from_ref(&q.url))?;
+    crate::methods::ok(SystemOpenUrlResult { opened: true })
+}
+
 /// `studio.open`.
 pub async fn open(core: &Arc<Core>, q: StudioOpenParams) -> Result<Json, ApiError> {
-    if core.presence.studios.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+    // An open studio is reused, except when a view is asked for (no notification can switch the page to it).
+    if core.presence.studios.load(std::sync::atomic::Ordering::SeqCst) > 0 && q.view.is_none() {
         if q.device_id.is_some() || q.context_id.is_some() {
             core.emit(twinlet_proto::api::Notification::MapFocus(
                 twinlet_proto::api::MapFocusNotification {
@@ -444,8 +484,10 @@ pub async fn open(core: &Arc<Core>, q: StudioOpenParams) -> Result<Json, ApiErro
     })
 }
 
-/// The command line of a headless snapshot (separate so tests can check it exactly).
-pub fn snapshot_command(browser: &Path, profile: &Path, out: &Path, width: i64, height: i64, url: &str) -> Vec<String> {
+/// The command line of a headless snapshot browser (separate so tests can check it exactly). The page is driven
+/// over the DevTools protocol on a loopback port the browser picks, so the picture is taken when the map view says
+/// it has loaded everything and painted (`window.__twinletSnapshot`), not after a guessed delay.
+pub fn snapshot_command(browser: &Path, profile: &Path, width: i64, height: i64) -> Vec<String> {
     let _ = browser;
     vec![
         "--headless=new".into(),
@@ -456,12 +498,134 @@ pub fn snapshot_command(browser: &Path, profile: &Path, out: &Path, width: i64, 
         "--mute-audio".into(),
         format!("--user-data-dir={}", profile.display()),
         format!("--window-size={width},{height}"),
-        "--virtual-time-budget=15000".into(),
-        // Nothing but the loopback studio can be reached from the page.
+        // Software WebGL: no GPU is used or selected, and the result does not depend on the machine's driver.
+        "--use-angle=swiftshader".into(),
+        "--enable-unsafe-swiftshader".into(),
+        // Nothing but the loopback studio can be reached from the page, and the browser itself calls no service.
         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1".into(),
-        format!("--screenshot={}", out.display()),
-        url.to_string(),
+        "--disable-background-networking".into(),
+        "--disable-component-update".into(),
+        "--disable-sync".into(),
+        "--remote-debugging-address=127.0.0.1".into(),
+        "--remote-debugging-port=0".into(),
+        "about:blank".into(),
     ]
+}
+
+/// Drive the headless browser: open `url` at `width`×`height`, wait for the studio's snapshot flag, write a PNG.
+async fn cdp_snapshot(
+    browser: &Path,
+    args: &[String],
+    url: &str,
+    width: i64,
+    height: i64,
+    out: &Path,
+) -> Result<(), String> {
+    use base64::Engine;
+    use tokio::io::AsyncBufReadExt;
+    use tokio_tungstenite::tungstenite::Message as TMsg;
+
+    let mut child = tokio::process::Command::new(browser)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("cannot start {}: {e}", browser.display()))?;
+    let stderr = child.stderr.take().ok_or("no stderr")?;
+    let mut lines = tokio::io::BufReader::new(stderr).lines();
+    let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
+        while let Ok(Some(l)) = lines.next_line().await {
+            if let Some(i) = l.find("ws://127.0.0.1:") {
+                return Some(l[i..].trim().to_string());
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or("the headless browser did not start (no DevTools address)")?;
+    // Keep draining stderr so the browser never blocks on a full pipe.
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_url.as_str())
+        .await
+        .map_err(|e| format!("cannot reach the headless browser: {e}"))?;
+    let mut next = 0u64;
+    let mut call = async |ws: &mut _, method: &str, params: Json, session: Option<&str>| -> Result<Json, String> {
+        let ws: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> = ws;
+        next += 1;
+        let id = next;
+        let mut msg = json!({"id": id, "method": method, "params": params});
+        if let Some(s) = session {
+            msg["sessionId"] = json!(s);
+        }
+        ws.send(TMsg::Text(msg.to_string().into()))
+            .await
+            .map_err(|e| e.to_string())?;
+        loop {
+            let m = tokio::time::timeout(Duration::from_secs(30), ws.next())
+                .await
+                .map_err(|_| format!("{method}: no answer"))?
+                .ok_or("the browser closed the connection")?
+                .map_err(|e| e.to_string())?;
+            if let TMsg::Text(t) = m
+                && let Ok(v) = serde_json::from_str::<Json>(&t)
+                && v["id"] == id
+            {
+                if let Some(e) = v.get("error") {
+                    return Err(format!("{method}: {e}"));
+                }
+                return Ok(v["result"].clone());
+            }
+        }
+    };
+    let target = call(&mut ws, "Target.createTarget", json!({"url": "about:blank"}), None).await?;
+    let tid = target["targetId"].as_str().ok_or("no target")?.to_string();
+    let att = call(
+        &mut ws,
+        "Target.attachToTarget",
+        json!({"targetId": tid, "flatten": true}),
+        None,
+    )
+    .await?;
+    let sid = att["sessionId"].as_str().ok_or("no session")?.to_string();
+    let s = Some(sid.as_str());
+    call(
+        &mut ws,
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}),
+        s,
+    )
+    .await?;
+    call(&mut ws, "Page.navigate", json!({"url": url}), s).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
+    loop {
+        let r = call(
+            &mut ws,
+            "Runtime.evaluate",
+            json!({"expression": "window.__twinletSnapshot === 'ready'", "returnByValue": true}),
+            s,
+        )
+        .await?;
+        if r["result"]["value"] == json!(true) {
+            break;
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err("the map did not finish drawing within 45 s".into());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let shot = call(&mut ws, "Page.captureScreenshot", json!({"format": "png"}), s).await?;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(shot["data"].as_str().ok_or("no picture")?)
+        .map_err(|e| e.to_string())?;
+    std::fs::write(out, png).map_err(|e| e.to_string())?;
+    let _ = call(&mut ws, "Browser.close", json!({}), None).await;
+    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
+    let _ = child.start_kill();
+    Ok(())
 }
 
 /// `map.snapshot`: headless browser against `/?snapshot=...`; no window, no focus change.
@@ -527,22 +691,10 @@ pub async fn snapshot(core: &Arc<Core>, q: MapSnapshotParams) -> Result<Json, Ap
     std::fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
     let out = dir.join(format!("{}.png", core.now()));
     let profile = core.env.paths.cache_dir.join("snapshot-profile");
-    let args = snapshot_command(&browser, &profile, &out, width, height, &url);
-    let mut child = tokio::process::Command::new(&browser)
-        .args(&args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| ApiError::internal(format!("cannot start {}: {e}", browser.display())))?;
-    match tokio::time::timeout(Duration::from_secs(60), child.wait()).await {
-        Ok(Ok(_)) => {}
-        _ => {
-            let _ = child.start_kill();
-            return Err(ApiError::internal("the headless browser did not finish within 60 s"));
-        }
-    }
+    let args = snapshot_command(&browser, &profile, width, height);
+    cdp_snapshot(&browser, &args, &url, width, height, &out)
+        .await
+        .map_err(ApiError::internal)?;
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
     if size == 0 {
         return Err(ApiError::internal("the headless browser wrote no picture"));

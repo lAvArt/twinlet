@@ -16,6 +16,10 @@ publish.workspace = true
 # Remove what turns out to be unused; add new crates only with a note in HANDOFF.md.
 [dependencies]
 twinlet-proto.workspace = true
+# The capability services the daemon routes to (wired in `main`).
+twinlet-serial.workspace = true
+twinlet-forge.workspace = true
+twinlet-geo.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 async-trait.workspace = true

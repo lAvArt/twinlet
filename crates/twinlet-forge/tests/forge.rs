@@ -172,7 +172,7 @@ async fn templates_and_sketch_lifecycle_with_if_sha256() {
         )
         .await
         .unwrap_err();
-    assert_eq!(e.code, ErrorCode::InvalidParams);
+    assert_eq!(e.code, ErrorCode::Conflict);
     assert_eq!(e.details["current_sha256"], w["sha256"]);
     let now = r.call("sketch.read", json!({"sketch_id": "blink"})).await.unwrap();
     assert_eq!(now["content"], "void setup(){}\nvoid loop(){}\n");

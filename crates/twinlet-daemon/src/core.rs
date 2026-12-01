@@ -58,6 +58,8 @@ pub struct Options {
     pub exec_path: Option<String>,
     /// The Omarchy theme file (default `~/.local/state/omarchy/current/theme/colors.toml`).
     pub theme_file: Option<PathBuf>,
+    /// The Omarchy language file (default `$XDG_CONFIG_HOME/omarchy/language`, or `OMARCHY_LANGUAGE_FILE`).
+    pub language_file: Option<PathBuf>,
     /// Ask the desktop for rounding and fonts (`hyprctl`, `fc-match`). Off in tests.
     pub desktop_queries: bool,
     /// File names of executables accepted as the shell plugin for `approval.decide`.
@@ -75,6 +77,9 @@ pub struct Options {
     pub studio_dir: Option<PathBuf>,
     /// Capability crates (serial, forge, geo). Their methods are routed to them.
     pub services: Vec<Arc<dyn Service>>,
+    /// Extra `system.doctor` checks from the services (the serial crate's ports, access, udev rule and catalogue),
+    /// each a `{id, ok, title, detail?, fix?}` object.
+    pub doctor_checks: Option<Arc<dyn Fn() -> Vec<serde_json::Value> + Send + Sync>>,
     /// Run the one-second rule/status ticker and the hourly maintenance in the background.
     pub background: bool,
     /// Take the one-daemon-per-user lock.
@@ -94,6 +99,7 @@ impl Default for Options {
             mdns: false,
             exec_path: None,
             theme_file: None,
+            language_file: None,
             desktop_queries: false,
             plugin_exe_names: vec!["quickshell".into()],
             approval_wait: Duration::from_secs(60),
@@ -102,6 +108,7 @@ impl Default for Options {
             sim_exe: None,
             studio_dir: None,
             services: Vec::new(),
+            doctor_checks: None,
             background: true,
             lock: true,
         }

@@ -37,7 +37,8 @@ use twinlet_proto::api::{
     SerialCloseParams, SerialCloseResult, SerialOpenParams, SerialOpenParamsLineEnding, SerialOpenResult,
     SerialPortsChangedNotification, SerialPortsParams, SerialPortsResult, SerialPortsResultAccess, SerialReadParams,
     SerialReadResult, SerialReadResultState, SerialRequestAccessDone, SerialRequestAccessDoneAccess,
-    SerialRequestAccessParams, SerialRequestAccessParamsMethod, SerialWriteDone, SerialWriteParams, method,
+    SerialRequestAccessParams, SerialRequestAccessParamsMethod, SerialSetBoardParams, SerialSetBoardResult,
+    SerialWriteDone, SerialWriteParams, method,
 };
 use twinlet_proto::model::{
     CommandDecl, Device, DeviceKind, DeviceStatus, Firmware, MetricDecl, MetricKind, SerialPort, SerialPortAccess,
@@ -155,6 +156,17 @@ pub struct Identification {
     pub candidates: Vec<Candidate>,
     /// Human-readable evidence.
     pub evidence: Vec<String>,
+}
+
+/// The key a board choice is kept under: vid:pid plus the USB serial number, or the physical USB position
+/// when the adapter has no serial number. `None` for a tty without a USB ancestor.
+fn board_key(raw: &RawPort) -> Option<String> {
+    let id = sysfs::Identity::of(raw)?;
+    Some(match (&id.serial, &id.usb_path) {
+        (Some(s), _) => format!("{}:{}:{}", id.vid, id.pid, s),
+        (None, Some(p)) => format!("{}:{}@{}", id.vid, id.pid, p),
+        (None, None) => format!("{}:{}", id.vid, id.pid),
+    })
 }
 
 fn port_err(code: ErrorCode, port: &str) -> ApiError {
@@ -359,7 +371,55 @@ impl SerialService {
             holder,
             baud,
             device_id,
+            board: board_key(raw).and_then(|k| self.board_choices().get(&k).cloned()),
         }
+    }
+
+    fn board_choices_path(&self) -> std::path::PathBuf {
+        self.env.paths.config_dir.join("serial-boards.json")
+    }
+
+    /// Boards a person chose per adapter (`serial.set_board`), keyed by [`board_key`].
+    fn board_choices(&self) -> std::collections::BTreeMap<String, String> {
+        std::fs::read(self.board_choices_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// `serial.set_board`: remember (or forget) the board a person named for the adapter on a port.
+    pub fn set_board(&self, p: SerialSetBoardParams) -> Result<SerialSetBoardResult, ApiError> {
+        let raws = sysfs::enumerate(&self.opts.root);
+        let raw = raws
+            .iter()
+            .find(|r| r.path == p.port || r.name == p.port.trim_start_matches("/dev/"))
+            .ok_or_else(|| port_err(ErrorCode::PortNotFound, &p.port))?;
+        let key = board_key(raw).ok_or_else(|| {
+            ApiError::invalid_params(format!(
+                "{} is not a USB adapter, so there is nothing to remember the board by",
+                p.port
+            ))
+        })?;
+        let mut all = self.board_choices();
+        match &p.fqbn {
+            Some(f) => {
+                all.insert(key, f.clone());
+            }
+            None => {
+                all.remove(&key);
+            }
+        }
+        let path = self.board_choices_path();
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&all).unwrap_or_default())
+            .and_then(|_| std::fs::rename(&tmp, &path))
+            .map_err(|e| ApiError::internal(format!("cannot save the board choice: {e}")))?;
+        let port = self.describe(raw, true);
+        self.emit_ports_changed();
+        Ok(SerialSetBoardResult { port })
     }
 
     /// Every port now, plus ports Twinlet holds that are momentarily off the bus (restarting or flashing).
@@ -1194,6 +1254,7 @@ impl Service for SerialService {
                     .await
             }
             "serial.adopt" => typed::<method::SerialAdopt, _, _>(params, |p| self.adopt(p)).await,
+            "serial.set_board" => typed::<method::SerialSetBoard, _, _>(params, |p| async { self.set_board(p) }).await,
             "serial.request_access" => {
                 typed::<method::SerialRequestAccess, _, _>(params, |p| async {
                     self.request_access(p).await.map(Approvable::Done)

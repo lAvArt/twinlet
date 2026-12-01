@@ -58,9 +58,8 @@ pub fn build_config(sketch_id: &str, build: &str, p: Option<&Provision>) -> Buil
 
 /// BOARD_AMBIGUOUS with candidates.
 pub fn ambiguous(port: &str, candidates: Vec<String>) -> ApiError {
-    ApiError::new(ErrorCode::BoardAmbiguous)
-        .with("port", port)
-        .with("candidates", serde_json::Value::from(candidates))
+    let e = ApiError::new(ErrorCode::BoardAmbiguous).with("candidates", serde_json::Value::from(candidates));
+    if port.is_empty() { e } else { e.with("port", port) }
 }
 
 /// Refuse a board that is not one exact board: nothing is built for a guessed target.
@@ -69,7 +68,7 @@ pub fn check_board(cat: &Catalog, board: Option<&str>, template_boards: &[String
         Some(b) if cat.is_exact(b) => Ok(b.to_string()),
         Some(b) => {
             let c = cat.family(b).map(|f| f.candidates.clone()).unwrap_or_default();
-            Err(ambiguous("(no port chosen)", c))
+            Err(ambiguous("", c))
         }
         None => {
             let mut c: Vec<String> = template_boards.iter().filter(|g| !g.contains('*')).cloned().collect();
@@ -87,7 +86,7 @@ pub fn check_board(cat: &Catalog, board: Option<&str>, template_boards: &[String
                 .map(|s| s.to_string())
                 .collect();
             }
-            Err(ambiguous("(no port chosen)", c))
+            Err(ambiguous("", c))
         }
     }
 }

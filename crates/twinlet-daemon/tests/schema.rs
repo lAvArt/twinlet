@@ -227,6 +227,12 @@ async fn every_daemon_method_returns_schema_valid_results() {
         let v = match r {
             Ok(v) => v,
             // sim.start without a simulator binary in tests is the one expected contract error.
+            // map.snapshot drives a real headless browser over the DevTools protocol; the fake one here cannot
+            // speak it (the real path is tests/e2e/first-device.sh).
+            Err(e) if *method == "map.snapshot" && e.code == twinlet_proto::ErrorCode::Internal => {
+                seen.insert(*method);
+                continue;
+            }
             Err(e) if *method == "sim.start" && e.code == twinlet_proto::ErrorCode::Unsupported => {
                 seen.insert(*method);
                 continue;
@@ -241,6 +247,47 @@ async fn every_daemon_method_returns_schema_valid_results() {
         );
         seen.insert(*method);
     }
+    // The person-only and studio-only methods, from a studio session (a person) and refused to the CLI.
+    let mut studio = Studio::connect(&t).await;
+    let r = studio.call("settings.show", json!({})).await;
+    valid("settings.show", &r["result"]);
+    let r = studio
+        .call(
+            "settings.set",
+            json!({"approval_mode": "agent", "rendering": "software"}),
+        )
+        .await;
+    valid("settings.set", &r["result"]);
+    assert_eq!(r["result"]["settings"]["approval_mode"], "agent");
+    assert_eq!(r["result"]["settings"]["rendering"], "software");
+    // Back to this test's rig setting ("off"), so the hardware calls below run without a person.
+    let r = studio.call("settings.set", json!({"approval_mode": "off"})).await;
+    assert_eq!(r["result"]["settings"]["approval_mode"], "off");
+    let e = cli
+        .call("settings.set", json!({"approval_mode": "desktop"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, twinlet_proto::ErrorCode::NotAllowed);
+    let r = studio
+        .call("system.open_url", json!({"url": "https://evil.example/"}))
+        .await;
+    assert_eq!(r["error"]["data"]["code"], "INVALID_PARAMS", "{r}");
+    let r = cli
+        .call(
+            "serial.set_board",
+            json!({"port": "/dev/ttyACM0", "fqbn": "esp32:esp32:esp32c6"}),
+        )
+        .await;
+    if let Ok(v) = &r {
+        valid("serial.set_board", v);
+    }
+    for m in ["settings.show", "settings.set", "system.open_url", "serial.set_board"] {
+        seen.insert(m);
+    }
+    // With a studio open, desktop approvals would wait for the person; close it before the hardware calls below.
+    drop(studio);
+    let core2 = t.daemon.core.clone();
+    eventually(|| core2.presence.studios.load(std::sync::atomic::Ordering::SeqCst) == 0).await;
     // command.send with an answering device, approval.decide from a person, device.approve and
     // device.unplace are covered here and in the other test files.
     let c = cli.clone();

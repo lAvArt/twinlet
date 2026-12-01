@@ -302,11 +302,9 @@ impl Store {
         if let Some(want) = if_sha256 {
             let current = std::fs::read(&p).map(|b| sha256(&b)).unwrap_or_default();
             if !current.eq_ignore_ascii_case(want) {
-                return Err(ApiError::invalid_params(format!(
-                    "{name} changed since it was read (someone edited it). Nothing was written. Read it again with \
-                     sketch_read, merge your change, and write with the new sha256."
-                ))
-                .with("current_sha256", current));
+                return Err(ApiError::new(ErrorCode::Conflict)
+                    .with("path", name.to_string())
+                    .with("current_sha256", current));
             }
         }
         write_atomic(&p, content.as_bytes()).map_err(|e| ApiError::internal(e.to_string()))?;

@@ -22,9 +22,8 @@ tracing.workspace = true
 nix.workspace = true
 sha2.workspace = true
 hex.workspace = true
-# `Bridge.ignore` is a regular expression (contract). `regex` is already in Cargo.lock and the local registry
-# (through jsonschema); not yet in [workspace.dependencies]: see HANDOFF.md.
-regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-perl"] }
+# `Bridge.ignore` is a regular expression (contract).
+regex.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true

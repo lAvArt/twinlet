@@ -64,7 +64,8 @@ struct RunArgs {
     /// Speak TLP on a serial device or pseudo-terminal instead of TCP.
     #[arg(long)]
     serial: Option<PathBuf>,
-    /// Pairing key (base64url or 64 hex digits).
+    /// Pairing key (base64url or 64 hex digits). Also read from TWINLET_SIM_KEY, which (unlike the command
+    /// line) other local users cannot see; the daemon passes it that way.
     #[arg(long)]
     key: Option<String>,
     /// Override the spec's id.
@@ -226,7 +227,8 @@ async fn run(a: RunArgs) -> Result<ExitCode, String> {
         println!("{}", serde_json::to_string_pretty(&sp).unwrap_or_default());
         return Ok(ExitCode::SUCCESS);
     }
-    let key = a.key.as_deref().map(parse_key).transpose()?;
+    let env_key = std::env::var("TWINLET_SIM_KEY").ok().filter(|k| !k.is_empty());
+    let key = a.key.as_deref().or(env_key.as_deref()).map(parse_key).transpose()?;
     let events = a.events;
     let opts = DeviceOptions {
         key,

@@ -52,9 +52,7 @@ fn upstream_busy(retry_after_s: u64) -> ApiError {
 }
 
 fn upstream_failed(detail: impl Into<String>) -> ApiError {
-    // No dedicated code for "the server answered with an error"; INTERNAL is retryable and its hint
-    // points at `doctor`. The detail says plainly what the server did.
-    ApiError::internal(detail.into())
+    ApiError::new(ErrorCode::UpstreamFailed).with("detail", detail.into())
 }
 
 /// HTTP plumbing shared by both services.

@@ -368,20 +368,29 @@ async fn case_command(o: &Options) -> R<String> {
         .map_err(|e| format!("control socket: {}", e.message()))?;
     let id = w.id.clone();
     let call = tokio::spawn(async move {
-        client
-            .call(
-                "command.send",
-                json!({"device_id": id, "name": "led", "args": {"on": true}, "timeout_s": 5}),
-            )
-            .await
+        let params = json!({"device_id": id, "name": "led", "args": {"on": true}, "timeout_s": 5});
+        let first = client.call("command.send", params.clone()).await?;
+        // A host may guard commands to real devices with an approval. In agent mode (also the daemon's fallback
+        // when no person can be asked) the repeated call with the approval id is the confirmation; in desktop
+        // mode a person must decide, which a conformance run cannot do.
+        if first.get("status").and_then(|s| s.as_str()) == Some("approval_required") {
+            if first["approval"]["mode"] == "agent" {
+                let mut again = params;
+                again["approval"] = first["approval"]["id"].clone();
+                return client.call("command.send", again).await;
+            }
+            return Ok(json!({"needs_person": true}));
+        }
+        Ok(first)
     });
     let (m, _) = match p.want("cmd", Duration::from_secs(5)).await {
         Ok(x) => x,
         Err(e) => {
-            if let Ok(Ok(Ok(v))) = timeout(Duration::from_millis(500), call).await
-                && v.get("approval_required").is_some()
+            if call.is_finished()
+                && let Ok(Ok(Ok(v))) = timeout(Duration::from_millis(500), call).await
+                && v.get("needs_person").is_some()
             {
-                return Err("skip: the host requires approval for commands to this device".into());
+                return Err("skip: the host requires a person's approval for commands to this device".into());
             }
             return Err(e);
         }

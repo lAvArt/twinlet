@@ -150,6 +150,48 @@ pub fn device_from_spec(spec: &SimSpec, now: i64) -> DeviceRec {
     }
 }
 
+/// Copy every replay file a spec names (relative to `base`, the folder it came from) into
+/// `<data>/sims/files/<id>/` and point the spec at the copy, so the stored spec stands on its own.
+pub fn localise_files(core: &Core, spec: &SimSpec, base: &std::path::Path) -> Result<SimSpec, String> {
+    let mut v = serde_json::to_value(spec).map_err(|e| e.to_string())?;
+    let dir = core.env.paths.sims_dir().join("files").join(&spec.id);
+    fn walk(v: &mut serde_json::Value, base: &std::path::Path, dir: &std::path::Path) -> Result<(), String> {
+        match v {
+            serde_json::Value::Object(o) => {
+                if o.get("kind").and_then(|k| k.as_str()) == Some("replay")
+                    && let Some(f) = o.get("file").and_then(|f| f.as_str()).map(str::to_string)
+                {
+                    let src = if std::path::Path::new(&f).is_absolute() {
+                        PathBuf::from(&f)
+                    } else {
+                        base.join(&f)
+                    };
+                    let name = src
+                        .file_name()
+                        .ok_or_else(|| format!("replay file {f} has no name"))?
+                        .to_owned();
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                    let dest = dir.join(name);
+                    std::fs::copy(&src, &dest).map_err(|e| format!("{}: {e}", src.display()))?;
+                    o.insert("file".into(), serde_json::Value::String(dest.display().to_string()));
+                }
+                for (_, x) in o.iter_mut() {
+                    walk(x, base, dir)?;
+                }
+            }
+            serde_json::Value::Array(a) => {
+                for x in a {
+                    walk(x, base, dir)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    walk(&mut v, base, &dir)?;
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}
+
 /// Read one spec file.
 pub fn load_spec(core: &Core, id: &str) -> Result<SimSpec, ApiError> {
     let path = core.env.paths.sim_file(id);
@@ -205,7 +247,12 @@ fn sim_exe(core: &Core) -> Option<PathBuf> {
     (exe.file_name()? == "twinlet").then_some(exe)
 }
 
-/// Start a simulator child. Errors: NOT_FOUND, UNSUPPORTED (no simulator binary).
+/// Start a simulator child and supervise it. Errors: NOT_FOUND, UNSUPPORTED (no simulator binary).
+///
+/// The child is `twinlet sim run <spec> --host 127.0.0.1:<port> --control-stdin --exit-on-stdin-eof`: its stdin is
+/// a pipe the daemon holds, so the child stops by itself if the daemon dies in any way. A pairing key travels in the
+/// environment (`TWINLET_SIM_KEY`), never on the command line, which other local users can read. A child that exits
+/// on its own (a crash, a killed process) is started again after a short pause, at most five times a minute.
 pub fn start(core: &Arc<Core>, id: &str) -> Result<(), ApiError> {
     load_spec(core, id)?;
     if core.sims.pid(id).is_some() {
@@ -214,17 +261,91 @@ pub fn start(core: &Arc<Core>, id: &str) -> Result<(), ApiError> {
     let exe = sim_exe(core).ok_or_else(|| {
         ApiError::unsupported("The simulator program is not available in this build (run the twinlet binary).")
     })?;
+    let child = spawn_child(core, &exe, id)?;
+    let cancel = core.cancel.child_token();
+    core.sims.running.lock().unwrap().insert(
+        id.to_string(),
+        Running {
+            cancel: cancel.clone(),
+            pid: child.0.id().map(|p| p as i64),
+        },
+    );
+    let core2 = core.clone();
+    let id2 = id.to_string();
+    tokio::spawn(async move {
+        let (mut child, mut stdin) = child;
+        let mut restarts: Vec<std::time::Instant> = Vec::new();
+        loop {
+            tokio::select! {
+                _ = child.wait() => {}
+                _ = cancel.cancelled() => {
+                    drop(stdin.take());
+                    if tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await.is_err() {
+                        let _ = child.start_kill();
+                        let _ = child.wait().await;
+                    }
+                    break;
+                }
+            }
+            // Exited by itself: restart unless that keeps happening or the spec is gone.
+            let now = std::time::Instant::now();
+            restarts.retain(|t| now.duration_since(*t) < std::time::Duration::from_secs(60));
+            if restarts.len() >= 5 || load_spec(&core2, &id2).is_err() {
+                tracing::warn!("simulator {id2} keeps stopping; not restarting it");
+                break;
+            }
+            restarts.push(now);
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                _ = cancel.cancelled() => break,
+            }
+            match spawn_child(&core2, &exe, &id2) {
+                Ok((c, i)) => {
+                    if let Some(r) = core2.sims.running.lock().unwrap().get_mut(&id2) {
+                        r.pid = c.id().map(|p| p as i64);
+                    }
+                    child = c;
+                    stdin = i;
+                    announce(&core2, &id2);
+                }
+                Err(e) => {
+                    tracing::warn!("simulator {id2} could not be restarted: {}", e.message());
+                    break;
+                }
+            }
+        }
+        core2.sims.running.lock().unwrap().remove(&id2);
+        announce(&core2, &id2);
+    });
+    announce(core, id);
+    Ok(())
+}
+
+fn spawn_child(
+    core: &Core,
+    exe: &std::path::Path,
+    id: &str,
+) -> Result<(tokio::process::Child, Option<tokio::process::ChildStdin>), ApiError> {
     let port = core
         .link
         .tcp_port()
         .ok_or_else(|| ApiError::internal("the device listener is not running"))?;
-    let mut args: Vec<String> = vec![
+    let args: Vec<String> = vec![
         "sim".into(),
         "run".into(),
         core.env.paths.sim_file(id).display().to_string(),
         "--host".into(),
         format!("127.0.0.1:{port}"),
+        "--control-stdin".into(),
+        "--exit-on-stdin-eof".into(),
     ];
+    let mut cmd = tokio::process::Command::new(exe);
+    cmd.args(&args)
+        .env_remove("TWINLET_SIM_KEY")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
     // A pairing key is only needed when loopback connections must authenticate.
     if !core.cfg().allow_loopback_unauthenticated() {
         let key = core
@@ -233,37 +354,13 @@ pub fn start(core: &Arc<Core>, id: &str) -> Result<(), ApiError> {
             .unwrap()
             .key_b64(id)
             .ok_or_else(|| ApiError::internal("simulator has no pairing key"))?;
-        args.push("--key".into());
-        args.push(key);
+        cmd.env("TWINLET_SIM_KEY", key);
     }
-    let mut child = tokio::process::Command::new(&exe)
-        .args(&args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
+    let mut child = cmd
         .spawn()
         .map_err(|e| ApiError::internal(format!("cannot start the simulator: {e}")))?;
-    let cancel = core.cancel.child_token();
-    core.sims.running.lock().unwrap().insert(
-        id.to_string(),
-        Running {
-            cancel: cancel.clone(),
-            pid: child.id().map(|p| p as i64),
-        },
-    );
-    let core2 = core.clone();
-    let id2 = id.to_string();
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = child.wait() => {}
-            _ = cancel.cancelled() => { let _ = child.start_kill(); let _ = child.wait().await; }
-        }
-        core2.sims.running.lock().unwrap().remove(&id2);
-        announce(&core2, &id2);
-    });
-    announce(core, id);
-    Ok(())
+    let stdin = child.stdin.take();
+    Ok((child, stdin))
 }
 
 /// Stop a simulator child (its device goes offline).

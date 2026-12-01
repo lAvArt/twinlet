@@ -54,9 +54,7 @@ pub async fn handle(core: &Arc<Core>, caller: &Caller, method: &str, params: Jso
     if info.safety == Safety::Human {
         let allowed = caller.person || (method == "wifi.set" && caller.client == ClientKind::Cli);
         if !allowed {
-            return Err(Reply::Api(ApiError::unsupported(format!(
-                "{method} can only be done by a person in the Twinlet panel or studio; agents and tools cannot do it."
-            ))));
+            return Err(Reply::Api(ApiError::new(ErrorCode::NotAllowed).with("method", method)));
         }
     }
     let r = dispatch(core, caller, method, params).await?;
@@ -93,6 +91,29 @@ async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: Json)
             theme: core.theme.read().unwrap().clone(),
         }),
         "studio.open" => crate::studio::open(core, p(params)?).await,
+        "system.open_url" => crate::studio::open_url(core, p(params)?).await,
+        "settings.show" => ok(SettingsShowResult {
+            settings: settings_view(core),
+        }),
+        "settings.set" => {
+            let q: SettingsSetParams = p(params)?;
+            {
+                let mut s = core.settings.write().unwrap();
+                if let Some(m) = q.approval_mode {
+                    s.set_approval_mode(m).map_err(ApiError::internal)?;
+                }
+                if let Some(n) = q.network {
+                    s.set_map_network(n).map_err(ApiError::internal)?;
+                }
+                if let Some(r) = q.rendering {
+                    s.set_rendering(r == SettingsSetParamsRendering::Software)
+                        .map_err(ApiError::internal)?;
+                }
+            }
+            ok(SettingsSetResult {
+                settings: settings_view(core),
+            })
+        }
         "wifi.list" => {
             let s = core.secrets.lock().unwrap();
             ok(WifiListResult {
@@ -177,6 +198,33 @@ async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: Json)
             })
         }
         "sketch.flash" => sketch_flash(core, params, person).await,
+        "sketch.compile" => {
+            // Forge cannot read the registry: a compile for a device gets that device's board.
+            let mut params = params;
+            if params.get("board").is_none()
+                && let Some(id) = params.get("device_id").and_then(Json::as_str)
+            {
+                let rec = core.device_rec(id)?;
+                if let Some(b) = rec.board {
+                    params["board"] = json!(b);
+                }
+            }
+            if let Some(o) = params.as_object_mut() {
+                o.remove("device_id");
+            }
+            core.call_service(method, params).await
+        }
+        "serial.open" => {
+            // config.toml decides the defaults the caller did not choose.
+            let mut params = params;
+            if params.get("adopt").is_none() {
+                params["adopt"] = json!(core.cfg().serial_auto_adopt());
+            }
+            if params.get("reset").is_none() && core.cfg().serial_reset_on_open() {
+                params["reset"] = json!(true);
+            }
+            core.call_service(method, params).await
+        }
         "board.identify" => {
             let reset = params.get("probe").and_then(Json::as_str) == Some("reset");
             if reset {
@@ -236,6 +284,10 @@ async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: Json)
 /// Route to a service, applying the approval gate for guarded and hardware methods first.
 async fn route_guarded(core: &Arc<Core>, method: &str, params: Json, person: bool) -> Result<Json, ApiError> {
     let info = twinlet_proto::method_info(method).expect("known method");
+    // The person's "internet features" switch covers every network-class method, not only map downloads.
+    if info.safety == Safety::Network && !(core.env.network && core.cfg().map_network()) {
+        return Err(ApiError::new(ErrorCode::NetworkDisabled));
+    }
     let needs = matches!(info.safety, Safety::Guarded | Safety::Hardware) && method != "serial.request_access";
     if needs {
         let ask = Ask {
@@ -260,6 +312,20 @@ fn short_args(params: &Json) -> String {
 }
 
 // ---- system ----------------------------------------------------------------------------------------------
+
+fn settings_view(core: &Core) -> twinlet_proto::model::Settings {
+    let cfg = core.cfg();
+    twinlet_proto::model::Settings {
+        approval_mode: cfg.approval_mode(),
+        network: cfg.map_network(),
+        rendering: if cfg.software_rendering() {
+            twinlet_proto::model::SettingsRendering::Software
+        } else {
+            twinlet_proto::model::SettingsRendering::Auto
+        },
+        lan: cfg.lan(),
+    }
+}
 
 async fn call_quick(core: &Core, method: &str, params: Json) -> Option<Json> {
     core.service_for(method)?;
@@ -483,6 +549,13 @@ async fn system_doctor(core: &Arc<Core>) -> Result<Json, ApiError> {
             denied
                 .then(|| "Press \"Allow USB access\" in the Twinlet panel, or call serial_request_access.".to_string()),
         );
+    }
+    if let Some(extra) = &core.opts.doctor_checks {
+        for c in extra() {
+            if let Ok(i) = serde_json::from_value::<SystemDoctorResultChecksItem>(c) {
+                add(&i.id, i.ok, &i.title, i.detail, i.fix);
+            }
+        }
     }
     if let Some(v) = call_quick(core, "toolchain.status", json!({})).await {
         let found = !v["arduino_cli"].is_null();

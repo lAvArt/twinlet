@@ -873,7 +873,16 @@ fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams) -> Result<Json, 
 async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Result<Json, ApiError> {
     let q: WorkspaceImportParams = p(params.clone())?;
     let mode = q.mode.unwrap_or(WorkspaceImportParamsMode::Merge);
-    let path = PathBuf::from(&q.path);
+    // `demo` names the bundled workspace (written to the data directory first, since it is embedded).
+    let path = if q.path == crate::demo::ALIAS {
+        crate::demo::materialise(&core.env).map_err(|e| {
+            ApiError::new(ErrorCode::FileUnreadable)
+                .with("path", "demo")
+                .with("detail", format!("the bundled demo could not be prepared: {e}"))
+        })?
+    } else {
+        PathBuf::from(&q.path)
+    };
     let unreadable = |d: String| {
         ApiError::new(ErrorCode::FileUnreadable)
             .with("path", q.path.clone())
@@ -931,11 +940,15 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             skipped.push(format!("simulator {} (invalid spec)", spec.id));
             continue;
         }
+        // Replay files are relative to the workspace folder: copy them next to the stored specs so the
+        // simulator keeps working when the imported folder goes away.
+        let spec = &crate::sims::localise_files(core, spec, &base).map_err(unreadable)?;
         crate::sims::save_spec(core, spec)?;
         let mut rec = crate::sims::device_from_spec(spec, now);
         if let Some(d) = ws.devices.iter().find(|d| d.id == spec.id) {
             rec.position = d.position.clone();
             rec.tags = d.tags.clone().unwrap_or_default();
+            rec.notes = d.notes.clone().unwrap_or_default();
         }
         core.store.device_insert(&rec).map_err(ApiError::internal)?;
         let _ = core.secrets.lock().unwrap().set_key(&spec.id, &core.entropy().key());

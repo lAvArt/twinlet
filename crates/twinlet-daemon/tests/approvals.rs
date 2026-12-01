@@ -52,7 +52,7 @@ async fn desktop_mode_only_a_person_decides() {
             .call("approval.decide", json!({"id": id, "decision": "approve"}))
             .await
             .unwrap_err();
-        assert_eq!(e.code, ErrorCode::Unsupported, "{kind:?}");
+        assert_eq!(e.code, ErrorCode::NotAllowed, "{kind:?}");
     }
     // The pending list shows it to the person.
     let list = studio.call("approval.list", json!({})).await;

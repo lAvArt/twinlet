@@ -110,17 +110,22 @@ async fn mock_control_over_unix_socket_and_websocket() {
 }
 
 #[test]
-fn version_and_stubs() {
+fn version_and_no_stubs_left() {
     let out = Command::new(BIN).arg("--version").output().unwrap();
     assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).trim(),
-        format!("twinlet {}", twinlet_proto::VERSION)
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .starts_with(&format!("twinlet {}", twinlet_proto::VERSION)),
+        "{text}"
     );
+    // Every crate behind the dispatcher is real now (WP9): none answers "not implemented yet".
     for words in [
-        &["daemon"][..],
-        &["sim", "run", "x.json"],
-        &["serial", "call", "serial.ports", "{}"],
+        &["daemon", "--help"][..],
+        &["sim", "run", "/nonexistent.json"],
+        &["serial", "call", "serial.write", "{}"],
         &["forge"],
         &["geo"],
     ] {
@@ -131,10 +136,11 @@ fn version_and_stubs() {
             .env("TWINLET_NO_NETWORK", "1")
             .output()
             .unwrap();
-        assert!(!out.status.success(), "{words:?} is a stub and must fail");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("not implemented yet"),
-            "{words:?}"
+        let all = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
+        assert!(!all.contains("not implemented yet"), "{words:?}: {all}");
     }
 }

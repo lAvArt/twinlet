@@ -54,6 +54,10 @@ fn gen_value(s: &Value, depth: usize) -> Value {
     if let Some(d) = o.get("default") {
         return d.clone();
     }
+    // A schema's own example (JSON Schema `examples`) beats a made-up value, e.g. for patterned strings.
+    if let Some(e) = o.get("examples").and_then(Value::as_array).and_then(|a| a.first()) {
+        return e.clone();
+    }
     if let Some(c) = o.get("const") {
         return c.clone();
     }

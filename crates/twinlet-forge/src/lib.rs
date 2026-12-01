@@ -30,13 +30,13 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use twinlet_proto::api::{
-    BoardIdentifyDone, BoardIdentifyDoneCandidatesItem, BoardIdentifyParams, BoardIdentifyParamsProbe, BoardListResult,
-    BoardListResultPlatformsItem, FORGE_SERVICE_METHODS, JobKind, Notification, SketchCompileParams,
-    SketchCompileResult, SketchCreateParams, SketchCreateParamsKind, SketchCreateResult, SketchFlashDone,
-    SketchFlashDoneVia, SketchFlashParams, SketchListResult, SketchReadParams, SketchReadResult, SketchRemoveDone,
-    SketchRemoveParams, SketchWriteParams, SketchWriteResult, TemplateListParams, TemplateListParamsKind,
-    TemplateListResult, ToolchainInstallCoreDone, ToolchainInstallCoreParams, ToolchainStatusResult,
-    ToolchainStatusResultArduinoCli, ToolchainStatusResultPlatformsItem, method,
+    BoardCatalogUpdateResult, BoardIdentifyDone, BoardIdentifyDoneCandidatesItem, BoardIdentifyParams,
+    BoardIdentifyParamsProbe, BoardListResult, BoardListResultPlatformsItem, FORGE_SERVICE_METHODS, JobKind,
+    Notification, SketchCompileParams, SketchCompileResult, SketchCreateParams, SketchCreateParamsKind,
+    SketchCreateResult, SketchFlashDone, SketchFlashDoneVia, SketchFlashParams, SketchListResult, SketchReadParams,
+    SketchReadResult, SketchRemoveDone, SketchRemoveParams, SketchWriteParams, SketchWriteResult, TemplateListParams,
+    TemplateListParamsKind, TemplateListResult, ToolchainInstallCoreDone, ToolchainInstallCoreParams,
+    ToolchainStatusResult, ToolchainStatusResultArduinoCli, ToolchainStatusResultPlatformsItem, method,
 };
 use twinlet_proto::model::{
     Board, BoardCandidatesItem, BoardProtocol, FlashTarget, Provision, SketchKind, TemplateKind,
@@ -771,6 +771,24 @@ impl Service for ForgeService {
             "board.identify" => {
                 typed::<method::BoardIdentify, _, _>(params, |p| async { self.identify(p).await.map(Approvable::Done) })
                     .await
+            }
+            "board.catalog_update" => {
+                typed::<method::BoardCatalogUpdate, _, _>(params, |p| async move {
+                    let u = fetch::catalog_update(&self.env, p.url.as_deref(), p.sha256.as_deref()).await?;
+                    if u.updated {
+                        // The serial broker holds the catalogue in use; it re-reads the layers now.
+                        self.broker().reload_catalog();
+                    }
+                    Ok(BoardCatalogUpdateResult {
+                        revision_before: u.revision_before,
+                        revision_fetched: u.revision_fetched,
+                        updated: u.updated,
+                        boards: u.boards as i64,
+                        sha256: u.sha256,
+                        message: u.message,
+                    })
+                })
+                .await
             }
             "toolchain.status" => typed::<method::ToolchainStatus, _, _>(params, |_| self.toolchain_status()).await,
             "toolchain.install_core" => {

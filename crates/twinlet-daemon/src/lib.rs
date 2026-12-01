@@ -14,6 +14,7 @@ pub mod approval;
 pub mod config;
 pub mod control;
 pub mod core;
+pub mod demo;
 pub mod link;
 pub mod methods;
 pub mod methods_space;
@@ -287,15 +288,24 @@ pub async fn main(args: Vec<String>) -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .try_init();
+    // The capability services: the serial broker (also the port lease the toolchain takes to flash), the
+    // toolchain, and the map data service.
+    let shared = Arc::new(env.clone());
+    let serial = twinlet_serial::service(shared.clone());
+    let lease: Arc<dyn twinlet_proto::PortLease> = serial.clone();
+    let forge: Arc<dyn twinlet_proto::Service> = Arc::new(twinlet_forge::service(shared.clone(), lease));
+    let geo: Arc<dyn twinlet_proto::Service> = Arc::new(twinlet_geo::service(shared));
+    let serial_doctor = serial.clone();
     let opts = DaemonOptions {
         challenge_host: Some(link::hostname()),
         desktop_notifications: true,
         mdns: true,
         desktop_queries: true,
         studio_dir: std::env::var_os("TWINLET_STUDIO_DIR").map(PathBuf::from),
+        services: vec![serial.clone() as Arc<dyn twinlet_proto::Service>, forge, geo],
+        doctor_checks: Some(Arc::new(move || serial_doctor.doctor_checks())),
         ..Default::default()
     };
-    // WP9 wires the real serial, forge and geo services here (see HANDOFF.md).
     let daemon = match Daemon::start(env, opts).await {
         Ok(d) => d,
         Err(e) => {

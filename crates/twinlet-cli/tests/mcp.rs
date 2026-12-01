@@ -64,8 +64,8 @@ async fn tools_list_matches_the_catalogue_per_toolset() {
     let r = c.request("tools/list", json!({})).await;
     let tools = r["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<String> = tools.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    assert_eq!(names, catalogue_names(), "all 76 tools, in catalogue order");
-    assert_eq!(names.len(), 76);
+    assert_eq!(names, catalogue_names(), "all 78 tools, in catalogue order");
+    assert_eq!(names.len(), 78);
 
     // Each toolset advertises exactly the catalogue tools whose noun belongs to it (03-mcp.md § Shape).
     let mut union = BTreeSet::new();
@@ -86,13 +86,13 @@ async fn tools_list_matches_the_catalogue_per_toolset() {
         assert!(!got.is_empty());
         union.extend(got);
     }
-    assert_eq!(union.len(), 76, "the toolsets cover every tool exactly");
+    assert_eq!(union.len(), 78, "the toolsets cover every tool exactly");
     let mut c = client(&mock, "core,serial").await;
     let r = c.request("tools/list", json!({})).await;
     let n = r["result"]["tools"].as_array().unwrap().len();
     assert_eq!(
         n,
-        1 + 2 + 10 + 3 + 3 + 1 + 7,
+        1 + 2 + 10 + 3 + 3 + 1 + 8,
         "guide, system, device, telemetry, command, event + serial"
     );
 
@@ -168,7 +168,7 @@ async fn conformance_every_tool_against_mock_control() {
         }
         called.insert(tool.name.clone());
     }
-    assert_eq!(called.len(), 76);
+    assert_eq!(called.len(), 78);
 }
 
 #[tokio::test]

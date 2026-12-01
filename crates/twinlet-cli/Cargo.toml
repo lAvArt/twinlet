@@ -12,19 +12,14 @@ repository.workspace = true
 publish.workspace = true
 build = "build.rs"
 
-# The dependency list is exactly the one WP1 declared, so Cargo.lock does not change while the work
-# packages run in parallel. `async-trait`, `thiserror` and `clap` are unused by WP5 (the command line
-# is generated from methods.json at run time); WP9 may drop them when it regenerates the lock.
+# The command line is generated from methods.json at run time, so no argument-parser crate is needed.
 [dependencies]
 twinlet-proto.workspace = true
 tokio.workspace = true
-async-trait.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
-clap.workspace = true
 rmcp.workspace = true
 
 [dev-dependencies]

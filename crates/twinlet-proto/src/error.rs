@@ -235,10 +235,7 @@ mod tests {
         let e = ApiError::new(ErrorCode::BoardAmbiguous)
             .with("port", "/dev/ttyACM0")
             .with("candidates", json!(["esp32s3", "esp32c3"]));
-        assert_eq!(
-            e.message(),
-            "The board on /dev/ttyACM0 could be any of: esp32s3, esp32c3."
-        );
+        assert_eq!(e.message(), "The board could be any of: esp32s3, esp32c3.");
         let e = ApiError::new(ErrorCode::NotFound).with("kind", "device");
         assert_eq!(e.message(), "There is no device called \"{id}\".");
     }

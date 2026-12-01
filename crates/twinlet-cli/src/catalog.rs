@@ -86,7 +86,11 @@ pub fn tools() -> &'static [ToolDef] {
                     wire.insert("annotations".into(), a.clone());
                 }
                 ToolDef {
-                    toolset: toolset_of(&name),
+                    // The catalogue names the set (`x-toolset`); the noun table is the fallback.
+                    toolset: t["x-toolset"]
+                        .as_str()
+                        .and_then(|w| TOOLSETS.iter().find(|(s, _)| *s == w).map(|(s, _)| *s))
+                        .unwrap_or_else(|| toolset_of(&name)),
                     method: t["x-control-method"].as_str().map(str::to_string),
                     safety: t["x-safety"].as_str().unwrap_or("read").to_string(),
                     name,
@@ -260,7 +264,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_set_and_no_external_ref() {
-        assert_eq!(tools().len(), 76);
+        assert_eq!(tools().len(), 78);
         for t in tools() {
             let text = t.wire.to_string();
             assert!(
@@ -286,7 +290,7 @@ mod tests {
 
     #[test]
     fn toolset_parsing() {
-        assert_eq!(parse_toolsets("all").unwrap().len(), 76);
+        assert_eq!(parse_toolsets("all").unwrap().len(), 78);
         let s = parse_toolsets("serial").unwrap();
         assert!(s.contains("serial_ports") && !s.contains("guide"));
         assert!(parse_toolsets("core,nope").is_err());

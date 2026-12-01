@@ -136,6 +136,40 @@ impl Settings {
         self.cfg.serial.as_ref().and_then(|s| s.default_baud).unwrap_or(115_200)
     }
 
+    /// `studio.rendering` (default auto).
+    pub fn software_rendering(&self) -> bool {
+        self.cfg
+            .studio
+            .as_ref()
+            .and_then(|s| s.rendering)
+            .is_some_and(|r| r == twinlet_proto::model::ConfigStudioRendering::Software)
+    }
+    /// `serial.reset_on_open` (default false).
+    pub fn serial_reset_on_open(&self) -> bool {
+        self.cfg.serial.as_ref().and_then(|s| s.reset_on_open).unwrap_or(false)
+    }
+
+    /// Set `safety.approval` and write the file.
+    pub fn set_approval_mode(&mut self, mode: ApprovalModeSetting) -> Result<(), String> {
+        self.edit(|doc| {
+            doc["safety"]["approval"] = toml_edit::value(mode.as_str());
+        })
+    }
+
+    /// Set `map.network` and write the file.
+    pub fn set_map_network(&mut self, on: bool) -> Result<(), String> {
+        self.edit(|doc| {
+            doc["map"]["network"] = toml_edit::value(on);
+        })
+    }
+
+    /// Set `studio.rendering` and write the file.
+    pub fn set_rendering(&mut self, software: bool) -> Result<(), String> {
+        self.edit(|doc| {
+            doc["studio"]["rendering"] = toml_edit::value(if software { "software" } else { "auto" });
+        })
+    }
+
     /// Set `link.lan` and write the file.
     pub fn set_lan(&mut self, on: bool) -> Result<(), String> {
         self.edit(|doc| {

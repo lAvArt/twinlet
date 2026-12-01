@@ -3228,15 +3228,12 @@ dependencies = [
 name = "twinlet-cli"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "clap",
  "futures-util",
  "jsonschema",
  "rmcp",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tracing",
  "twinlet-proto",
@@ -3269,7 +3266,10 @@ dependencies = [
  "toml_edit",
  "tracing",
  "tracing-subscriber",
+ "twinlet-forge",
+ "twinlet-geo",
  "twinlet-proto",
+ "twinlet-serial",
  "zbus",
 ]
 

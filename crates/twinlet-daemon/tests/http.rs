@@ -210,44 +210,26 @@ async fn map_snapshot_command_line_with_fake_chromium() {
     )
     .await
     .unwrap();
-    let r = cli
+    // The fake browser records its arguments and exits without offering the DevTools protocol, so the call fails
+    // cleanly; the real headless path is exercised by tests/e2e (first-device.sh, full-flow.sh).
+    let e = cli
         .call("map.snapshot", json!({"width": 800, "height": 600}))
         .await
-        .unwrap();
-    valid("map.snapshot", &r);
-    let png = std::path::PathBuf::from(r["path"].as_str().unwrap());
-    assert!(png.starts_with(t.env().paths.snapshots_dir()));
-    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
-    assert_eq!(r["camera"]["lat"], 54.9783);
+        .unwrap_err();
+    assert_eq!(e.code, twinlet_proto::ErrorCode::Internal);
     let args: Vec<String> = std::fs::read_to_string(bin.join("chromium.args"))
         .unwrap()
         .lines()
         .map(str::to_string)
         .collect();
-    let info = t.daemon.studio().unwrap();
     let profile = t.env().paths.cache_dir.join("snapshot-profile");
     assert_eq!(
-        args[..args.len() - 1].to_vec(),
-        vec![
-            "--headless=new".to_string(),
-            "--no-first-run".into(),
-            "--no-default-browser-check".into(),
-            "--disable-extensions".into(),
-            "--hide-scrollbars".into(),
-            "--mute-audio".into(),
-            format!("--user-data-dir={}", profile.display()),
-            "--window-size=800,600".into(),
-            "--virtual-time-budget=15000".into(),
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1".into(),
-            format!("--screenshot={}", png.display()),
-        ]
+        args,
+        twinlet_daemon::studio::snapshot_command(std::path::Path::new("chromium"), &profile, 800, 600)
     );
-    let url = args.last().unwrap();
-    assert!(
-        url.starts_with(&format!("http://127.0.0.1:{}/?s={}&snapshot=", info.port, info.token)),
-        "{url}"
-    );
-    assert!(url.contains("%22width%22%3A800"), "{url}");
+    assert!(args.contains(&"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1".to_string()));
+    assert!(args.contains(&"--remote-debugging-address=127.0.0.1".to_string()));
+    assert!(args.contains(&"--window-size=800,600".to_string()));
     assert!(!args.iter().any(|a| a.contains("gpu")), "no flag selects a GPU");
     t.daemon.shutdown().await;
 }

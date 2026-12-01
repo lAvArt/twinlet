@@ -26,8 +26,8 @@ hex.workspace = true
 reqwest.workspace = true
 include_dir.workspace = true
 toml_edit.workspace = true
-# Compiler-output patterns. Already in Cargo.lock and the local registry; see twinlet-serial/HANDOFF.md.
-regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-perl"] }
+# Compiler-output patterns.
+regex.workspace = true
 
 [dev-dependencies]
 nix.workspace = true

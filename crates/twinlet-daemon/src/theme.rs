@@ -203,6 +203,7 @@ pub fn derive(colors: &BTreeMap<String, String>) -> Theme {
         radius: Some(0.0),
         font: None,
         mono: None,
+        language: None,
     }
 }
 
@@ -223,6 +224,40 @@ pub fn theme_path(opts: &Options) -> Option<PathBuf> {
     })
 }
 
+/// Where Omarchy keeps the display language (`omarchy-language` owns the file; the shell reads the same path,
+/// and `OMARCHY_LANGUAGE_FILE` overrides it as it does for the shell).
+pub fn language_path(opts: &Options) -> Option<PathBuf> {
+    if let Some(p) = &opts.language_file {
+        return Some(p.clone());
+    }
+    if let Some(p) = std::env::var_os("OMARCHY_LANGUAGE_FILE").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|d| d.join("omarchy/language"))
+}
+
+/// The display language code, validated like the shell does (`en` when missing or malformed).
+pub fn current_language(opts: &Options) -> String {
+    let raw = language_path(opts)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let code = raw.trim();
+    let valid = {
+        let (base, region) = match code.split_once('-') {
+            Some((b, r)) => (b, Some(r)),
+            None => (code, None),
+        };
+        (2..=3).contains(&base.len())
+            && base.bytes().all(|b| b.is_ascii_lowercase())
+            && region.is_none_or(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic()))
+    };
+    if valid { code.to_string() } else { "en".to_string() }
+}
+
 /// The theme now: from the file, else the built-in default.
 pub fn current(opts: &Options) -> Theme {
     let colors = theme_path(opts)
@@ -230,6 +265,7 @@ pub fn current(opts: &Options) -> Theme {
         .and_then(|t| parse_colors(&t))
         .unwrap_or_default();
     let mut t = derive(&colors);
+    t.language = Some(current_language(opts));
     if opts.desktop_queries {
         desktop_extras(opts, &mut t);
     }
@@ -264,7 +300,14 @@ pub fn spawn_watcher(core: &Arc<Core>) {
     let core = core.clone();
     tokio::spawn(async move {
         let path = theme_path(&core.opts);
-        let read = || path.as_ref().and_then(|p| std::fs::read(p).ok());
+        let lang = language_path(&core.opts);
+        // The language file is watched with the theme: both restyle the studio live.
+        let read = || {
+            (
+                path.as_ref().and_then(|p| std::fs::read(p).ok()),
+                lang.as_ref().and_then(|p| std::fs::read(p).ok()),
+            )
+        };
         let mut last = read();
         let mut tick = tokio::time::interval(Duration::from_millis(500));
         loop {

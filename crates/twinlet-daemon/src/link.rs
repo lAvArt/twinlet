@@ -763,6 +763,14 @@ fn authorize(core: &Arc<Core>, meta: &TransportMeta, hello: &Hello, nonce: &str)
             }
             let err = ApiError::new(ErrorCode::AuthFailed).with("peer", peer_text(&meta.transport));
             core.log(&rec.id, LogEntrySource::Link, LogLevel::Warn, &err.message(), None);
+            core.event(
+                EventType::AuthFailed,
+                Some(&rec.id),
+                None,
+                None,
+                &err.message(),
+                json_obj(json!({"peer": peer_text(&meta.transport)})),
+            );
             tracing::warn!("{}", err.message());
             Decision::Reject {
                 bye: Some(ByeReason::Auth),
