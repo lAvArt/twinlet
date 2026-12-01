@@ -85,3 +85,34 @@ async fn real_compile_of_the_fixture_sketch_for_esp32() {
     assert!(!built.src_dir.join("twinlet_config.h").exists());
     assert!(built.out_dir.join("sketch-fixture.ino.bin").exists());
 }
+
+#[tokio::test]
+#[ignore = "needs arduino-cli and the esp32:esp32 core (set TWINLET_ARDUINO_CLI)"]
+async fn real_compile_of_the_blink_report_template_for_esp32s3() {
+    let home = tempfile::tempdir().unwrap();
+    let env = Arc::new(Env::for_test(home.path()));
+    let serial = twinlet_serial::service(env.clone());
+    let ports: Arc<dyn PortLease> = serial;
+    let forge = twinlet_forge::service(env.clone(), ports);
+    let ctx = CallCtx::for_test(Env::for_test(home.path()));
+    let s = forge
+        .call(
+            "sketch.create",
+            json!({"id": "blink", "template": "blink-report"}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    println!("files: {}", s["sketch"]["files"]);
+    let r = forge
+        .call(
+            "sketch.compile",
+            json!({"sketch_id": "blink", "board": "esp32:esp32:esp32s3"}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    println!("{}", serde_json::to_string_pretty(&r).unwrap());
+    twinlet_proto::schema::validate_result("sketch.compile", &r).unwrap();
+    assert_eq!(r["ok"], true, "{r:#}");
+}

@@ -1319,6 +1319,13 @@ pub async fn main(args: Vec<String>) -> ExitCode {
     let env = Arc::new(Env::from_env());
     let svc = service(env.clone());
     match rest.as_slice() {
+        ["call", method, ..] if *method == "serial.write" => {
+            eprintln!(
+                "twinlet serial: serial.write changes what a real board receives, so it needs a person's approval. \
+                 Use the Twinlet service (twinlet serial write or the MCP tool), which asks for it."
+            );
+            ExitCode::from(2)
+        }
         ["call", method, more @ ..] => {
             let params: Value = match more.first() {
                 Some(p) => match serde_json::from_str(p) {

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-//! Sketches on disk (`<data>/sketches/<id>/`): `<id>.ino` or `main.py`, extra files, and `sketch.json` with the
+//! Sketches on disk (`<data>/sketches/<id>/`): `<id>.ino` or `agent.py`, extra files, and `sketch.json` with the
 //! default board, template and last build. Writes are atomic; `if_sha256` protects the user's own edits; the
 //! generated `twinlet_config.h` (which can hold secrets) is never written into a sketch folder.
 
@@ -109,7 +109,7 @@ impl Store {
             .and_then(|b| serde_json::from_slice::<Meta>(&b).ok())
             .unwrap_or_else(|| Meta {
                 id: id.to_string(),
-                kind: if dir.join("main.py").exists() {
+                kind: if dir.join("agent.py").exists() || dir.join("main.py").exists() {
                     "python".into()
                 } else {
                     "arduino".into()
@@ -127,7 +127,8 @@ impl Store {
     /// The main file name.
     pub fn main_file(id: &str, kind: SketchKind) -> String {
         match kind {
-            SketchKind::Python => "main.py".into(),
+            // The SSH transport's default command runs `~/.twinlet/agent.py`, and the Python templates use that name.
+            SketchKind::Python => "agent.py".into(),
             SketchKind::Arduino => format!("{id}.ino"),
         }
     }

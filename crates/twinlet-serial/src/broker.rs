@@ -270,6 +270,9 @@ enum Session {
     Tlp {
         end: LinkEnd,
         last_challenge: Option<String>,
+        /// Challenges the hub sent in this session. From the second one on the hub repeats by itself (the daemon
+        /// does), so the broker stops repeating and the board does not get each challenge twice.
+        host_challenges: u32,
     },
     Bridge {
         end: LinkEnd,
@@ -466,6 +469,7 @@ impl Actor {
         self.session = Some(Session::Tlp {
             end,
             last_challenge: None,
+            host_challenges: 0,
         });
         {
             let mut d = self.shared.lock();
@@ -650,9 +654,16 @@ impl Actor {
 
     async fn on_host(&mut self, line: String) {
         match &mut self.session {
-            Some(Session::Tlp { last_challenge, .. }) => {
+            Some(Session::Tlp {
+                last_challenge,
+                host_challenges,
+                ..
+            }) => {
                 match tlp::decode_line(&line) {
-                    Ok(Message::Challenge(_)) => *last_challenge = Some(line.clone()),
+                    Ok(Message::Challenge(_)) => {
+                        *last_challenge = Some(line.clone());
+                        *host_challenges += 1;
+                    }
                     Ok(Message::Welcome(w)) => {
                         let mut d = self.shared.lock();
                         d.welcomed = true;
@@ -719,8 +730,9 @@ impl Actor {
             match &self.session {
                 Some(Session::Tlp {
                     last_challenge: Some(c),
+                    host_challenges,
                     ..
-                }) => {
+                }) if *host_challenges < 2 => {
                     let c = c.clone();
                     let mut bytes = c.clone().into_bytes();
                     bytes.push(b'\n');
@@ -740,6 +752,7 @@ impl Actor {
                         self.session = Some(Session::Tlp {
                             end,
                             last_challenge: None,
+                            host_challenges: 0,
                         });
                         self.shared.lock().mode = Mode::Tlp;
                     } else {
