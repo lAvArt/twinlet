@@ -90,7 +90,7 @@ say "committed lock: $lurl sha256 $lsha bytes $lbytes"
 say "local artifact: $(basename "$asset") sha256 $asha bytes $abytes"
 [[ $asha == "$lsha" && $abytes == "$lbytes" ]] && pass "the committed runtime.lock.json pins exactly this artifact" \
   || fail "the committed lock does not match the local artifact"
-# The stand-in for GitHub: same checksum and size, file:// instead of https://github.com/... (the one deviation).
+# The stand-in for GitHub: same checksum and size, file:// instead of the GitHub release URL (the one deviation).
 jq --arg u "file://$asset" ".artifacts[\"$(uname -m)\"].url = \$u" "$plugin/runtime.lock.json" >"$SANDBOX/lock.tmp"
 cp "$SANDBOX/lock.tmp" "$plugin/runtime.lock.json"
 say "test only: artifacts.$(uname -m).url -> file://\$DIST/$(basename "$asset") (sha256 and bytes unchanged)"
