@@ -6,3 +6,4 @@ HANDOFF.local.md
 __pycache__/
 *.pyc
 /dist/
+/docs/qa/out/

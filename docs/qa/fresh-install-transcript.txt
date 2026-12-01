@@ -1,27 +1,27 @@
-# Twinlet fresh-install simulation (2026-12-01T19:07:20Z, commit 0d9bb7a)
+# Twinlet fresh-install simulation (2026-12-01T19:22:34Z, commit e4a0972)
 # Sandbox: HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, XDG_RUNTIME_DIR all empty under $SANDBOX
 
 ## 1. The marketplace's view: a git-archive export validates
 $ /usr/share/omarchy/bin/omarchy plugin validate $SANDBOX/export
 PASS  omarchy plugin validate on the git-archive export
-export: 412 files, 0 symlinks, files over 512 KiB: none
+export: 414 files, 0 symlinks, files over 512 KiB: none
 PASS  no symlinks in the export
 
 ## 2. 'omarchy plugin add <url>' reproduced (local bare repository instead of GitHub)
-$ git clone -q -- file://$SANDBOX/remote/twinlet.git $SANDBOX/home/.config/omarchy/plugins/.add.tmp.715793
-$ /usr/share/omarchy/bin/omarchy plugin validate $SANDBOX/home/.config/omarchy/plugins/.add.tmp.715793
+$ git clone -q -- file://$SANDBOX/remote/twinlet.git $SANDBOX/home/.config/omarchy/plugins/.add.tmp.770741
+$ /usr/share/omarchy/bin/omarchy plugin validate $SANDBOX/home/.config/omarchy/plugins/.add.tmp.770741
 PASS  omarchy plugin validate on the clone
 PASS  plugin id io.github.lavart.twinlet
 
 ## 3. Set up = bin/twinlet-bootstrap (download, verify, install)
-committed lock: https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-x86_64-linux-musl.tar.gz sha256 da58681178e59f20192029bff4bb8b92fe0a58d2abe9c179e4b01a6282f69017 bytes 9148289
-local artifact: twinlet-0.1.0-x86_64-linux-musl.tar.gz sha256 da58681178e59f20192029bff4bb8b92fe0a58d2abe9c179e4b01a6282f69017 bytes 9148289
+committed lock: https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-x86_64-linux-musl.tar.gz sha256 5c8a2d9de005389f6a58f308a39a0d3f66c311f6e1dd39b4454e0e1cd0624399 bytes 9146741
+local artifact: twinlet-0.1.0-x86_64-linux-musl.tar.gz sha256 5c8a2d9de005389f6a58f308a39a0d3f66c311f6e1dd39b4454e0e1cd0624399 bytes 9146741
 PASS  the committed runtime.lock.json pins exactly this artifact
 test only: artifacts.x86_64.url -> file://$DIST/twinlet-0.1.0-x86_64-linux-musl.tar.gz (sha256 and bytes unchanged)
 $ bash $SANDBOX/home/.config/omarchy/plugins/io.github.lavart.twinlet/bin/twinlet-bootstrap
-{"step":"start","mode":"download","version":"0.1.0","arch":"x86_64","bytes":9148289,"url":"file://$DIST/twinlet-0.1.0-x86_64-linux-musl.tar.gz"}
-{"step":"download","done":0,"total":9148289,"percent":0}
-{"step":"download","done":9148289,"total":9148289,"percent":100}
+{"step":"start","mode":"download","version":"0.1.0","arch":"x86_64","bytes":9146741,"url":"file://$DIST/twinlet-0.1.0-x86_64-linux-musl.tar.gz"}
+{"step":"download","done":0,"total":9146741,"percent":0}
+{"step":"download","done":9146741,"total":9146741,"percent":100}
 {"step":"verify"}
 {"step":"unpack"}
 {"step":"install"}
@@ -151,7 +151,7 @@ $ $SANDBOX/home/.local/bin/twinlet sim create --preset climate --id desk-climate
     },
     "running": true,
     "device_id": "desk-climate",
-    "pid": 716351
+    "pid": 774056
   },
   "device": {
     "id": "desk-climate",
@@ -202,7 +202,7 @@ $ $SANDBOX/home/.local/bin/twinlet sim create --preset climate --id desk-climate
     "interval_ms": 2000,
     "tags": [],
     "notes": "",
-    "created_at": 1796152046087
+    "created_at": 1796152961555
   }
 }
 $ $SANDBOX/home/.local/bin/twinlet workspace import --path demo --mode merge --json
@@ -243,14 +243,14 @@ PASS  initialize: serverInfo.name is twinlet
 PASS  tools/list advertises 78 tools  — 78
 PASS  every outputSchema is an object schema
 PASS  system_status answers from the real daemon  — version 0.1.0, approval_mode desktop
-PASS  telemetry_wait sees a temp reading  — {"matched": true, "sample": {"device_id": "sim-climate", "metric": "temp", "ts": 1796152066553, "value": 22.1}, "waited_s": 0.007994884}
-PASS  command_send to a simulated device needs no approval  — {"command_id": "c_0001", "ok": true, "result": {"led": true}, "elapsed_ms": 1}
-PASS  the led state follows the command  — {"matched": true, "sample": {"device_id": "sim-climate", "metric": "led", "ts": 1796152068552, "value": true}, "waited_s": 1.995674434}
+PASS  telemetry_wait sees a temp reading  — {"matched": true, "sample": {"device_id": "sim-climate", "metric": "temp", "ts": 1796152990297, "value": 22.1}, "waited_s": 0.014750828}
+PASS  command_send to a simulated device needs no approval  — {"command_id": "c_0001", "ok": true, "result": {"led": true}, "elapsed_ms": 2}
+PASS  the led state follows the command  — {"matched": true, "sample": {"device_id": "sim-climate", "metric": "led", "ts": 1796152992296, "value": true}, "waited_s": 1.992034505}
 FAIL  workspace_import demo adds the Newcastle workspace  — {"devices": 0, "contexts": 0, "rules": 0, "sims": 0, "areas": 0, "models": 0}
 PASS  agent journey through the launcher's twinlet mcp (daemon autostarted)
 
 ## 5. Nothing written inside the plugin folder; the owner's real paths untouched
-PASS  plugin folder unchanged after setup and use (content hash 3263b710f06eb530038a6bde93c85321d943c3cbd9a7676140b5e529cc6f51cd)
+PASS  plugin folder unchanged after setup and use (content hash b797fed116e7dab9b990eba759526b1f6f095fc37a2faa129d3b2d62f614c6db)
 PASS  the owner's real Twinlet and Omarchy plugin paths are untouched
 installed under the sandbox:
   ~/.local/share/twinlet/runtime
