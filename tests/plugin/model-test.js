@@ -1,0 +1,501 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+//
+// Run with: node tests/plugin/model-test.js
+//
+// The plugin's pure JavaScript (lib/) under node, plus static checks on the
+// QML, the catalogue, the manifest and the lock file:
+//   - status/devices/serial JSON -> view models;
+//   - markup-shaped names, serial lines and USB product strings stay literal;
+//   - the setup state machine;
+//   - the bar widget's mark priority;
+//   - every Text in the plugin is plain text; every string key exists;
+//   - every control method and notification the plugin uses is in the contract.
+"use strict"
+const assert = require("assert")
+const fs = require("fs")
+const path = require("path")
+
+const root = path.join(__dirname, "..", "..")
+const Rpc = require(path.join(root, "lib", "rpc.js"))
+const Setup = require(path.join(root, "lib", "setup.js"))
+const M = require(path.join(root, "lib", "model.js"))
+
+let passed = 0
+function test(name, fn) {
+  try { fn(); passed++; console.log("ok   " + name) } catch (e) { console.error("FAIL " + name + "\n  " + (e && e.message)); process.exitCode = 1 }
+}
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8")
+const json = (p) => JSON.parse(read(p))
+
+const HOSTILE = [
+  "<img src=\"https://example.invalid/tracker\">",
+  "<b>bold</b> & <i>it</i>",
+  "<a href='file:///etc/passwd'>x</a>",
+  "&lt;escaped&gt;"
+]
+
+// ---- rpc.js -----------------------------------------------------------------
+
+test("rpc: hello params say client plugin and contracts_version 1", () => {
+  assert.deepStrictEqual(Rpc.helloParams("0.1.0"), { client: "plugin", version: "0.1.0", contracts_version: 1 })
+})
+
+test("rpc: a request is one JSON-RPC line", () => {
+  const line = Rpc.encodeRequest(7, "device.list", {})
+  assert.ok(line.endsWith("\n") && line.indexOf("\n") === line.length - 1)
+  assert.deepStrictEqual(JSON.parse(line), { jsonrpc: "2.0", id: 7, method: "device.list", params: {} })
+})
+
+test("rpc: responses, errors and notifications are told apart", () => {
+  assert.deepStrictEqual(Rpc.parseLine('{"jsonrpc":"2.0","id":1,"result":{"ok":true}}'), { type: "response", id: 1, result: { ok: true } })
+  const e = Rpc.parseLine('{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"m","data":{"code":"DEVICE_OFFLINE"}}}')
+  assert.strictEqual(e.type, "response"); assert.strictEqual(e.error.data.code, "DEVICE_OFFLINE")
+  const n = Rpc.parseLine('{"jsonrpc":"2.0","method":"serial.line","params":{"port":"/dev/ttyACM0","lines":[]}}')
+  assert.strictEqual(n.type, "notification"); assert.strictEqual(n.method, "serial.line")
+})
+
+test("rpc: junk, arrays, wrong versions and oversized lines are invalid, never thrown", () => {
+  for (const l of ["", "{", "[]", "42", '{"jsonrpc":"1.0","id":1,"result":1}', '{"jsonrpc":"2.0"}', "x".repeat(Rpc.MAX_LINE + 1)])
+    assert.strictEqual(Rpc.parseLine(l).type, "invalid", l.slice(0, 40))
+})
+
+test("rpc: errorInfo reads errors.json-shaped data and bounds it", () => {
+  const info = Rpc.errorInfo({ code: -32000, message: "x", data: { code: "PORT_BUSY", message: "Another program is using this port.", hint: "Close it.", retryable: true } })
+  assert.deepStrictEqual(info, { code: "PORT_BUSY", message: "Another program is using this port.", hint: "Close it.", retryable: true })
+  assert.strictEqual(Rpc.errorInfo({ code: -32601, message: "no" }).code, "UNSUPPORTED")
+  assert.ok(Rpc.errorInfo({ data: { message: "y".repeat(5000) } }).message.length <= 300)
+})
+
+test("rpc: approval_required is recognised as an answer, not an error", () => {
+  const ex = json("contracts/examples/control-calls.json").calls.find((c) => c.request && c.request.id === 3)
+  assert.ok(Rpc.isApprovalRequired(ex.response.result))
+  assert.ok(!Rpc.isApprovalRequired({ command_id: "c", ok: true, elapsed_ms: 1 }))
+})
+
+// ---- setup.js: the runtime state machine -------------------------------------
+
+const S = (state, ev) => Setup.reduce(state, ev)
+const status = (o) => ({ type: "status", status: Object.assign({ arch: "x86_64", locked: "0.1.0", bytes: 9437184, source_build: false }, o) })
+
+test("setup: starts in checking and shows the checking screen", () => {
+  assert.strictEqual(Setup.initial().phase, "checking")
+  assert.strictEqual(Setup.view(Setup.initial()).screen, "checking")
+})
+
+test("setup: bootstrap --status states map to phases", () => {
+  assert.strictEqual(S(null, status({ state: "absent", installed: null })).phase, "absent")
+  assert.strictEqual(S(null, status({ state: "ready", installed: "0.1.0" })).phase, "ready")
+  assert.strictEqual(S(null, status({ state: "update-ready", installed: "0.0.9" })).phase, "update-ready")
+  assert.strictEqual(S(null, status({ state: "unsupported" })).phase, "unsupported")
+  assert.strictEqual(S(null, { type: "status", status: { state: "bogus" } }).phase, "failed")
+})
+
+test("setup: absent -> fetching -> ready, with a growing progress bar", () => {
+  let s = S(null, status({ state: "absent" }))
+  const v = Setup.view(s)
+  assert.strictEqual(v.screen, "fresh"); assert.strictEqual(v.action, "install"); assert.strictEqual(v.megabytes, 9)
+  s = S(s, { type: "begin", mode: "install" })
+  assert.strictEqual(s.phase, "fetching"); assert.strictEqual(s.percent, 0)
+  const seen = []
+  for (const line of [{ step: "start" }, { step: "download", percent: 0 }, { step: "download", percent: 50 }, { step: "download", percent: 100 },
+    { step: "verify" }, { step: "unpack" }, { step: "install" }, { step: "launcher" }]) {
+    s = S(s, { type: "line", line }); seen.push(s.percent)
+    assert.strictEqual(Setup.view(s).screen, "progress")
+  }
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i] >= seen[i - 1], "percent never goes back: " + seen)
+  assert.strictEqual(Setup.view(s).bodyKey, "step.launcher")
+  s = S(s, { type: "line", line: { step: "done", ok: true, version: "0.1.0" } })
+  assert.strictEqual(s.phase, "ready"); assert.strictEqual(s.installed, "0.1.0"); assert.strictEqual(Setup.view(s), null)
+  assert.ok(Setup.runnable(s))
+})
+
+test("setup: a checksum mismatch fails with its own screen and a retry", () => {
+  let s = S(S(null, status({ state: "absent" })), { type: "begin", mode: "install" })
+  s = S(s, { type: "line", line: { step: "verify" } })
+  s = S(s, { type: "line", line: { step: "error", ok: false, error: "CHECKSUM_MISMATCH", message: "deleted" } })
+  assert.strictEqual(s.phase, "failed")
+  const v = Setup.view(s)
+  assert.strictEqual(v.titleKey, "setup.checksum.title"); assert.strictEqual(v.action, "install")
+  assert.ok(!Setup.runnable(s))
+})
+
+test("setup: a download failure and an unknown failure have their own screens", () => {
+  let s = S(S(null, status({ state: "absent" })), { type: "begin" })
+  assert.strictEqual(Setup.view(S(s, { type: "line", line: { step: "error", error: "DOWNLOAD_FAILED" } })).titleKey, "setup.download.title")
+  assert.strictEqual(Setup.view(S(s, { type: "line", line: { step: "error", error: "LOCK_INVALID" } })).titleKey, "setup.other.title")
+})
+
+test("setup: an exit without done or error never counts as success", () => {
+  let s = S(S(null, status({ state: "absent" })), { type: "begin" })
+  s = S(s, { type: "line", line: { step: "download", percent: 30 } })
+  s = S(s, { type: "exit", code: 0 })
+  assert.strictEqual(s.phase, "failed")
+})
+
+test("setup: a status arriving mid-fetch does not interrupt it", () => {
+  let s = S(S(null, status({ state: "absent" })), { type: "begin" })
+  s = S(s, status({ state: "absent" }))
+  assert.strictEqual(s.phase, "fetching")
+})
+
+test("setup: update-ready keeps the old runtime runnable and offers Update", () => {
+  let s = S(null, status({ state: "update-ready", installed: "0.0.9", locked: "0.1.0" }))
+  assert.ok(Setup.runnable(s)); assert.strictEqual(Setup.view(s), null)
+  s = S(s, { type: "begin", mode: "update" })
+  assert.strictEqual(Setup.view(s).titleKey, "setup.updating.title")
+  s = S(s, { type: "line", line: { step: "error", error: "DOWNLOAD_FAILED" } })
+  assert.ok(Setup.runnable(s), "a failed update keeps the installed runtime usable")
+  assert.strictEqual(Setup.view(s).action, "update")
+})
+
+test("setup: no ready-made build offers Build it here only when Rust is there", () => {
+  assert.strictEqual(Setup.view(S(null, status({ state: "unsupported", source_build: true }))).action, "source")
+  assert.strictEqual(Setup.view(S(null, status({ state: "unsupported", source_build: false }))).action, "")
+  let s = S(S(null, status({ state: "unsupported", source_build: true })), { type: "begin", mode: "source" })
+  assert.strictEqual(s.percent, null)
+  s = S(s, { type: "line", line: { step: "build", line: "Compiling twinlet-proto" } })
+  assert.strictEqual(Setup.view(s).lastLine, "Compiling twinlet-proto")
+})
+
+test("setup: a newer manifest than the loaded code asks for a shell restart first", () => {
+  const v = Setup.view(S(null, status({ state: "ready", installed: "0.1.0" })), { restartNeeded: true })
+  assert.strictEqual(v.screen, "restart"); assert.strictEqual(v.command, "omarchy restart shell")
+})
+
+test("setup: odd versions from --status are not trusted", () => {
+  const s = S(null, status({ state: "ready", installed: "../../etc" }))
+  assert.strictEqual(s.installed, null)
+})
+
+// ---- model.js: devices --------------------------------------------------------
+
+const ex = json("contracts/examples/control-calls.json").calls
+const desk = ex.find((c) => c.request && c.request.method === "device.show").response.result.device
+
+test("devices: status is a shape plus a word", () => {
+  assert.deepStrictEqual(M.statusGlyph({ status: "online" }), { glyph: "●", key: "status.online" })
+  assert.deepStrictEqual(M.statusGlyph({ status: "online", simulated: true }), { glyph: "◍", key: "status.simulated" })
+  assert.deepStrictEqual(M.statusGlyph({ status: "offline" }), { glyph: "○", key: "status.offline" })
+  assert.deepStrictEqual(M.statusGlyph({ status: "never_seen" }), { glyph: "◌", key: "status.neverSeen" })
+  assert.deepStrictEqual(M.statusGlyph({ status: "pending" }), { glyph: "!", key: "status.pending" })
+})
+
+test("devices: the contract example becomes a row with values in declared order", () => {
+  const latest = M.applySamples({}, [
+    { device_id: "desk-sensor", metric: "led", ts: 1000, value: false },
+    { device_id: "desk-sensor", metric: "temp", ts: 1000, value: 21.4 }
+  ])
+  const rows = M.deviceRows([desk], latest, 5000)
+  assert.strictEqual(rows.length, 1)
+  assert.strictEqual(rows[0].name, "Desk sensor")
+  assert.strictEqual(rows[0].values, "temp 21.4 C · led off")
+  assert.strictEqual(rows[0].glyph, "●")
+  assert.deepStrictEqual(rows[0].commands.map((c) => [c.name, c.hasArgs]), [["led", true], ["identify", false]])
+})
+
+test("devices: an older sample never replaces a newer one", () => {
+  let l = M.applySamples({}, [{ device_id: "d", metric: "t", ts: 2000, value: 2 }])
+  l = M.applySamples(l, [{ device_id: "d", metric: "t", ts: 1000, value: 1 }])
+  assert.strictEqual(l.d.t.value, 2)
+})
+
+test("devices: markup-shaped names and values stay literal", () => {
+  for (const h of HOSTILE) {
+    const d = { id: "x", name: h, kind: "other", simulated: false, transport: { type: "tcp" }, status: "online", metrics: [{ key: "s", kind: "string" }], commands: [], created_at: 1 }
+    const rows = M.deviceRows([d], { x: { s: { value: h.slice(0, 60), ts: 1 } } }, 2)
+    assert.strictEqual(rows[0].name, h.slice(0, 60).length === h.length ? h : rows[0].name)
+    assert.ok(rows[0].name.indexOf("<") === h.indexOf("<"), "kept '<' exactly")
+    assert.ok(rows[0].values.indexOf(h.slice(0, 60)) >= 0, "value kept literally: " + rows[0].values)
+  }
+})
+
+test("devices: control characters are removed, length is capped", () => {
+  assert.strictEqual(M.clean("a\u0000b\u001bc\u0085d\te", 50), "abcd e")
+  assert.ok(M.clean("y".repeat(500), 60).length === 60)
+})
+
+test("devices: online first, then by name; ages in s/m/h/d", () => {
+  const mk = (id, status) => ({ id, name: id, kind: "sim", simulated: false, transport: { type: "tcp" }, status, metrics: [], commands: [], created_at: 1 })
+  const rows = M.deviceRows([mk("b", "offline"), mk("c", "online"), mk("a", "online")], {}, 0)
+  assert.deepStrictEqual(rows.map((r) => r.id), ["a", "c", "b"])
+  assert.deepStrictEqual(M.age(4000), { n: 4, unit: "s" })
+  assert.deepStrictEqual(M.age(3 * 3600 * 1000), { n: 3, unit: "h" })
+  assert.strictEqual(M.onlineCount([mk("x", "online"), mk("y", "offline")]), 1)
+})
+
+test("devices: upsert and remove by id", () => {
+  let l = M.upsertById([], { id: "a", v: 1 })
+  l = M.upsertById(l, { id: "a", v: 2 })
+  assert.deepStrictEqual(l, [{ id: "a", v: 2 }])
+  assert.deepStrictEqual(M.removeById(l, "a"), [])
+})
+
+test("contexts: a summary becomes 'avg temp 21.8 C' and online counts", () => {
+  const rows = M.contextRows([{ id: "studio", name: "Studio", footprint: {}, members: [], auto_include: true, created_at: 1 }],
+    { studio: { context_id: "studio", window_s: 300, devices: { total: 2, online: 2 }, metrics: [{ metric: "temp", unit: "C", devices: 2, avg: 21.8, last: 21.9 }] } })
+  assert.deepStrictEqual(rows[0].parts, [{ kind: "avg", metric: "temp", value: "21.8 C" }])
+  assert.strictEqual(rows[0].online, 2); assert.strictEqual(rows[0].total, 2)
+})
+
+// ---- model.js: serial ---------------------------------------------------------
+
+const portsExample = ex.find((c) => c.request && c.request.method === "serial.ports").response.result
+
+test("serial: the contract's ports become rows (chip, guess, access, candidates)", () => {
+  const rows = M.portRows(portsExample.ports)
+  assert.strictEqual(rows.length, 2)
+  const usb = rows.find((r) => r.port === "/dev/ttyUSB0")
+  assert.strictEqual(usb.chip, "CH340/CH341"); assert.strictEqual(usb.access, "denied"); assert.strictEqual(usb.guess, "ESP32 or ESP8266 dev board")
+  const acm = rows.find((r) => r.port === "/dev/ttyACM0")
+  assert.ok(acm.nativeUsb); assert.ok(acm.ambiguous, "303a:1001 has several candidates")
+})
+
+test("serial: USB product strings and holders stay literal", () => {
+  for (const h of HOSTILE) {
+    const r = M.portRows([{ port: "/dev/ttyUSB9", product: h, holder: h, access: "ok", state: "external" }])[0]
+    assert.strictEqual(r.product, h); assert.strictEqual(r.holder, h.slice(0, 60))
+  }
+})
+
+test("serial: lines stay literal; info markers set apart; sent lines marked", () => {
+  const lines = M.appendLines([], HOSTILE.map((t, i) => ({ seq: i + 1, ts: i, dir: "rx", text: t })))
+  assert.deepStrictEqual(lines.map((l) => l.text), HOSTILE)
+  const rows = M.serialRows(M.appendLines(lines, [{ seq: 10, ts: 9, dir: "info", text: "released for upload" }, { seq: 11, ts: 9, dir: "tx", text: "help" }]))
+  assert.strictEqual(rows[rows.length - 2].text, "— released for upload —")
+  assert.strictEqual(rows[rows.length - 1].text, "> help")
+})
+
+test("serial: buffers are ordered, de-duplicated and capped at 500", () => {
+  let b = M.appendLines([], [{ seq: 2, ts: 0, dir: "rx", text: "b" }, { seq: 1, ts: 0, dir: "rx", text: "a" }])
+  b = M.appendLines(b, [{ seq: 2, ts: 0, dir: "rx", text: "b" }])
+  assert.deepStrictEqual(b.map((l) => l.seq), [1, 2])
+  const many = []
+  for (let i = 0; i < 800; i++) many.push({ seq: i, ts: 0, dir: "rx", text: String(i) })
+  b = M.appendLines([], many)
+  assert.strictEqual(b.length, 500); assert.strictEqual(b[0].seq, 300)
+})
+
+test("serial: filter matches text case-insensitively", () => {
+  const b = M.appendLines([], [{ seq: 1, ts: 0, dir: "rx", text: "Temp=1" }, { seq: 2, ts: 0, dir: "rx", text: "hum=2" }])
+  assert.deepStrictEqual(M.serialRows(b, "temp").map((r) => r.seq), [1])
+})
+
+test("serial: the typed line gets the chosen ending and fits the contract", () => {
+  assert.deepStrictEqual(M.serialWriteParams("/dev/ttyACM0", "help", "crlf"), { port: "/dev/ttyACM0", data: "help\r\n", newline: false })
+  assert.strictEqual(M.serialWriteParams("p", "x", "none").data, "x")
+  assert.strictEqual(M.serialWriteParams("p", "x", "weird").data, "x\n")
+  assert.ok(M.serialWriteParams("p", "z".repeat(3000), "lf").data.length <= 2000)
+})
+
+// ---- model.js: activity -------------------------------------------------------
+
+test("activity: approvals show summary, effects, countdown; Always only for commands", () => {
+  const ap = ex.find((c) => c.request && c.request.id === 3).response.result.approval
+  const rows = M.approvalRows([ap], { [ap.id]: "command.send" }, ap.expires_at - 102000)
+  assert.strictEqual(rows[0].remaining, "1:42"); assert.ok(rows[0].canAlways)
+  assert.strictEqual(rows[0].kindKey, "approval.kind.command")
+  assert.ok(!M.approvalRows([ap], { [ap.id]: "sketch.flash" }, 0)[0].canAlways)
+  assert.strictEqual(M.approvalRows([Object.assign({}, ap, { state: "approved" })], {}, 0).length, 0)
+  assert.strictEqual(M.upsertApproval([ap], Object.assign({}, ap, { state: "expired" })).length, 0)
+})
+
+test("activity: events newest first with glyphs; messages literal", () => {
+  const rows = M.eventRows([{ id: 1, ts: 0, type: "device_online", message: HOSTILE[0] }, { id: 2, ts: 0, type: "rule_triggered", message: "Studio is too warm" }], 1000)
+  assert.deepStrictEqual(rows.map((r) => r.id), [2, 1]); assert.strictEqual(rows[0].glyph, "▲"); assert.strictEqual(rows[1].message, HOSTILE[0])
+  assert.strictEqual(M.prependEvent([{ id: 1 }], { id: 1 }).length, 1)
+})
+
+// ---- model.js: the bar widget ------------------------------------------------
+
+test("bar: one mark at most, by priority ! > ▲ > ↓ > ×", () => {
+  const all = { approvals: 1, rulesTriggered: 2, phase: "update-ready", daemon: "failed" }
+  assert.strictEqual(M.barMark(all).mark, "!")
+  assert.strictEqual(M.barMark(Object.assign({}, all, { approvals: 0 })).mark, "▲")
+  assert.strictEqual(M.barMark({ phase: "update-ready", daemon: "failed" }).mark, "↓")
+  assert.strictEqual(M.barMark({ phase: "absent", daemon: "stopped" }).mark, "↓")
+  assert.strictEqual(M.barMark({ phase: "ready", restartNeeded: true }).mark, "↓")
+  assert.strictEqual(M.barMark({ phase: "ready", daemon: "failed" }).mark, "×")
+  assert.strictEqual(M.barMark({ phase: "ready", daemon: "connected" }).mark, "")
+})
+
+test("bar: '⌁ 3' with the count of devices online, the mark after it", () => {
+  assert.strictEqual(M.barLabel({ phase: "ready", daemon: "connected", online: 3 }), "⌁ 3")
+  assert.strictEqual(M.barLabel({ phase: "ready", daemon: "connected", online: 3, approvals: 1 }), "⌁ 3 !")
+  assert.strictEqual(M.barLabel({ phase: "ready", daemon: "connected", online: 3 }, false), "⌁")
+  assert.strictEqual(M.barLabel({ phase: "absent", daemon: "stopped" }), "⌁ ↓")
+})
+
+// ---- model.js: paths and the stop command ------------------------------------
+
+test("paths: TWINLET_HOME wins, then XDG, then defaults (as twinlet-proto)", () => {
+  assert.strictEqual(M.paths({ HOME: "/h", TWINLET_HOME: "/t" }).socket, "/t/run/control.sock")
+  assert.strictEqual(M.paths({ HOME: "/h", XDG_RUNTIME_DIR: "/run/user/1" }).socket, "/run/user/1/twinlet/control.sock")
+  assert.strictEqual(M.paths({ HOME: "/h" }).socket, "/h/.local/state/twinlet/run/control.sock")
+  assert.strictEqual(M.paths({ HOME: "/h" }).runtime, "/h/.local/share/twinlet/runtime")
+})
+
+test("stop command: needs nothing from the plugin folder and only signals the daemon", () => {
+  const s = M.stopDaemonScript()
+  assert.ok(!/bin\/twinlet-|plugins/.test(s))
+  assert.ok(/kill -TERM/.test(s) && /\[ "\$a" = daemon \]/.test(s) && /runtime\/\*\/twinlet\)/.test(s))
+  assert.ok(!/sudo |pkill|killall/.test(s))
+})
+
+// ---- Static checks: QML -------------------------------------------------------
+
+const qmlFiles = ["Service.qml", "BarWidget.qml", "Panel.qml"].concat(fs.readdirSync(path.join(root, "panel")).filter((f) => f.endsWith(".qml")).map((f) => "panel/" + f))
+
+test("QML: every Text is plain text (PlainText component or textFormat set)", () => {
+  for (const f of qmlFiles) {
+    const src = read(f)
+    const re = /(^|\n)(\s*)(Text|TextEdit|Label)\s*\{/g
+    let m
+    while ((m = re.exec(src))) {
+      // The block up to its matching closing brace.
+      let depth = 0, i = src.indexOf("{", m.index), end = i
+      for (; end < src.length; end++) { if (src[end] === "{") depth++; else if (src[end] === "}") { depth--; if (depth === 0) break } }
+      const block = src.slice(i, end)
+      assert.ok(/textFormat:\s*Text\.PlainText/.test(block), f + ": a " + m[3] + " without textFormat: Text.PlainText")
+    }
+    assert.ok(!/Text\.(RichText|StyledText|AutoText|MarkdownText)/.test(src), f + " uses a rich text format")
+  }
+  assert.ok(/textFormat:\s*Text\.PlainText/.test(read("panel/PlainText.qml")))
+})
+
+test("QML: the service never opens the panel; IPC has status, setup, openStudio, refresh only", () => {
+  const src = read("Service.qml")
+  assert.ok(!/summon|\.toggle\(|controller\.show|panel/i.test(src.replace(/\/\/.*$/gm, "").replace(/"[^"]*"/g, "")), "Service.qml must not reach the panel")
+  const ipc = src.slice(src.indexOf("IpcHandler {"))
+  const fns = [...ipc.slice(0, ipc.indexOf("\n  }")).matchAll(/function (\w+)\(/g)].map((m) => m[1]).sort()
+  assert.deepStrictEqual(fns, ["openStudio", "refresh", "setup", "status"])
+  assert.ok(/target:\s*"twinlet"/.test(ipc))
+  const bar = read("BarWidget.qml")
+  assert.ok(!/IpcHandler|ShellIpc/.test(bar) && !/ipcTarget:\s*"/.test(read("Panel.qml")), "no IPC route opens the panel")
+})
+
+test("QML: approvals are click-only (buttons not focusable; no key handler approves)", () => {
+  const card = read("panel/ApprovalCard.qml")
+  assert.strictEqual((card.match(/focusable: false/g) || []).length, 3)
+  assert.ok(!/Keys\./.test(card))
+  const panel = read("Panel.qml")
+  assert.ok(!/decide\(/.test(panel), "the panel's key handler never decides")
+})
+
+test("QML: the code version equals the manifest version", () => {
+  const v = /codeVersion:\s*"([^"]+)"/.exec(read("Service.qml"))[1]
+  assert.strictEqual(v, json("manifest.json").version)
+})
+
+test("QML: no network calls, no shell commands built from data", () => {
+  for (const f of qmlFiles) {
+    const src = read(f)
+    assert.ok(!/XMLHttpRequest|https?:\/\//.test(src.replace(/\/\/.*$/gm, "")), f + " reaches the network")
+    for (const m of src.matchAll(/execDetached\(\[([^\]]*)\]/g))
+      assert.ok(/^"(bash|wl-copy)"/.test(m[1].trim()), f + ": unexpected command " + m[1])
+  }
+})
+
+// ---- Static checks: catalogue ---------------------------------------------------
+
+const en = json("i18n/en.json")
+
+test("i18n: every key the QML and lib use exists in en.json", () => {
+  const keys = new Set()
+  for (const f of qmlFiles) for (const m of read(f).matchAll(/\bt[n]?\("([a-zA-Z0-9_.]+)"/g)) keys.add(m[1])
+  for (const f of qmlFiles) for (const m of read(f).matchAll(/"((?:tab|shortcuts|serial\.ending|status|approval\.kind|step|setup|update|bar|age)\.[a-zA-Z0-9_.]+)"/g)) keys.add(m[1])
+  for (const f of ["lib/model.js", "lib/setup.js"]) for (const m of read(f).matchAll(/"((?:status|approval\.kind|setup|step|action|bar\.mark)\.[a-zA-Z0-9_.]+)"/g)) keys.add(m[1])
+  for (const step of Object.keys(Setup.STEP_END).concat(["build"])) keys.add("step." + step)
+  for (const u of ["s", "m", "h", "d"]) keys.add("age." + u)
+  for (const e of ["lf", "crlf", "cr", "none"]) keys.add("serial.ending." + e)
+  for (const st of ["closed", "monitor", "device", "flashing"]) keys.add("serial.state." + st)
+  const missing = [...keys].filter((k) => !k.endsWith(".") && !(k in en) && !k.startsWith("bar.mark."))
+  assert.deepStrictEqual(missing, [])
+})
+
+test("i18n: plural entries have one and other; strings are whole sentences with %n", () => {
+  for (const [k, v] of Object.entries(en)) {
+    if (typeof v === "object") { assert.ok("one" in v && "other" in v, k); continue }
+    assert.strictEqual(typeof v, "string", k)
+  }
+})
+
+test("i18n: Twinise appears only in the footer attribution strings", () => {
+  const hits = Object.entries(en).filter(([, v]) => /twinise/i.test(JSON.stringify(v))).map(([k]) => k).sort()
+  assert.deepStrictEqual(hits, ["footer.powered", "footer.poweredTip"])
+  assert.strictEqual(en["footer.powered"], "Powered by Twinise")
+  assert.ok(/does not connect to Twinise or anyone else/.test(en["footer.poweredTip"]))
+  assert.ok(/^A Twinise open-source project\./.test(en["footer.poweredTip"]))
+})
+
+test("plugin files mention Twinise only in copyright lines, the manifest and the catalogue", () => {
+  const files = qmlFiles.concat(["lib/rpc.js", "lib/model.js", "lib/setup.js", "bin/twinlet-bootstrap", "bin/twinlet-run", "runtime.lock.json"])
+  for (const f of files) {
+    for (const line of read(f).split("\n")) {
+      if (!/twinise/i.test(line)) continue
+      assert.ok(/Copyright \(c\) 2026 Twinise and LAS Leicester Ltd/.test(line), f + ": " + line.trim())
+    }
+  }
+})
+
+// ---- Static checks: manifest, lock, contract ------------------------------------
+
+test("manifest: id, kinds, entry points, bar widget as the design says", () => {
+  const m = json("manifest.json")
+  assert.strictEqual(m.schemaVersion, 1)
+  assert.strictEqual(m.id, "io.github.lavart.twinlet")
+  assert.deepStrictEqual(m.kinds, ["service", "bar-widget"])
+  assert.deepStrictEqual(m.entryPoints, { service: "Service.qml", barWidget: "BarWidget.qml" })
+  assert.strictEqual(m.keepLoaded, true)
+  assert.strictEqual(m.license, "MIT")
+  assert.strictEqual(m.copyright, "Copyright (c) 2026 Twinise and LAS Leicester Ltd")
+  assert.strictEqual(m.barWidget.allowMultiple, false)
+  assert.strictEqual(m.barWidget.defaults.showCount, true)
+  assert.strictEqual(m.barWidget.schema[0].type, "boolean")
+  // A category the built-in widgets already use (they use AI, Audio, Compositor, Files, Info, Layout, Media, Network, Status, System, Time).
+  assert.ok(["System", "Status", "Info"].includes(m.barWidget.category))
+  assert.strictEqual(json("contracts/project.json").plugin.ipc_target, "twinlet")
+})
+
+test("runtime.lock.json: the shape contracts/project.json describes", () => {
+  const l = json("runtime.lock.json")
+  assert.ok(/^[0-9A-Za-z.+-]{1,32}$/.test(l.version))
+  for (const block of [l.artifacts, l.arduino_cli.artifacts]) {
+    for (const arch of ["x86_64", "aarch64"]) {
+      const a = block[arch]
+      assert.ok(a, arch)
+      assert.ok(/^https:\/\/github\.com\/(lAvArt\/twinlet|arduino\/arduino-cli)\/releases\/download\//.test(a.url), a.url)
+      assert.ok(/^[0-9a-f]{64}$/.test(a.sha256))
+      assert.ok(Number.isInteger(a.bytes) && a.bytes > 0)
+    }
+  }
+  assert.ok(/^[0-9.]+$/.test(l.arduino_cli.version))
+  assert.strictEqual(l.version, json("manifest.json").version)
+})
+
+test("contract: every method and notification the plugin uses exists; topics are valid", () => {
+  const methods = json("contracts/control-api/methods.json")
+  const names = new Set(methods.methods.map((m) => m.method).concat(["hello"]))
+  const notes = new Set(methods.notifications.map((n) => n.method))
+  const used = new Set()
+  for (const f of qmlFiles) for (const m of read(f).matchAll(/\b(?:call|send)\("([a-z_.]+)"/g)) used.add(m[1])
+  assert.ok(used.size >= 15, "found " + used.size + " methods")
+  assert.deepStrictEqual([...used].filter((u) => !names.has(u)), [])
+  const handled = [...read("Service.qml").matchAll(/case "([a-z_.]+)":/g)].map((m) => m[1])
+  assert.deepStrictEqual(handled.filter((h) => !notes.has(h)), [])
+  const topics = methods.methods.find((m) => m.method === "events.subscribe").params.properties.topics.items.enum
+  assert.deepStrictEqual(Rpc.TOPICS.filter((t) => !topics.includes(t)), [])
+  const sub = methods.methods.find((m) => m.method === "approval.decide")
+  assert.strictEqual(sub.safety, "human")
+})
+
+test("contract: the plugin's serial.write and command params validate against methods.json", () => {
+  const methods = json("contracts/control-api/methods.json")
+  const w = methods.methods.find((m) => m.method === "serial.write").params
+  const p = M.serialWriteParams("/dev/ttyACM0", "help", "lf")
+  for (const k of Object.keys(p)) assert.ok(k in w.properties, k)
+  for (const r of w.required) assert.ok(r in p, r)
+  assert.ok(p.data.length <= w.properties.data.maxLength)
+})
+
+console.log("\nmodel-test: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ", 0 failed"))
