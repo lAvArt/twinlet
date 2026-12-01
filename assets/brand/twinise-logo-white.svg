@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640" role="img" aria-label="Twinise">
+  <title>Twinise</title>
+  <!-- Traced from twinise-logo-white.png (640x640). Same canvas and padding as the PNG.
+       The back panel is the PNG's 75 % layer (alpha 191/255). Trademark of its owner; not covered by the MIT licence. -->
+  <path fill="#fff" fill-opacity=".749" d="M426.45 213.5L426.45 409.15L259.66 575.94L259.66 380.29Z"/>
+  <path fill="#fff" d="M184.9 64L576.05 64L455.2 184.85L64.05 184.85Z M576 71.7L576 81.15L288.05 369.1L288.05 359.65Z M451.48 213.37L451.48 412.62L288.08 576.02L288.08 376.77Z"/>
+</svg>
