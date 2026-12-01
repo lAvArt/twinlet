@@ -1,0 +1,7 @@
+# Diffuse colours for shed.obj
+newmtl walls
+Kd 0.55 0.42 0.30
+newmtl roof
+Kd 0.20 0.22 0.25
+newmtl floor
+Kd 0.4 0.4 0.4

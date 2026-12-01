@@ -28,6 +28,8 @@ reqwest.workspace = true
 osmpbf.workspace = true
 quick-xml.workspace = true
 geo.workspace = true
+clap.workspace = true
+toml_edit.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
