@@ -38,7 +38,9 @@ done
 target=$arch-unknown-linux-musl
 version=$(python3 -c 'import json;print(json.load(open("contracts/project.json"))["version"])')
 asset=twinlet-$version-$arch-linux-musl.tar.gz
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+# The time of the last commit that changed anything but runtime.lock.json: writing the hashes into the lock (one
+# more commit) must not change the tarball's time stamps and so its hash.
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct -- . ':(exclude)runtime.lock.json' 2>/dev/null || echo 0)}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target}
 mkdir -p "$out"
 
