@@ -1,0 +1,17 @@
+{
+  "id": "relay-switch",
+  "title": "Relay switch",
+  "summary": "Switch a relay module from Twinlet, or pulse it for a moment, and see its state.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": ["Relay module with its IN pin on GPIO 5 (powered as the module asks; keep mains wiring to people who know how)"],
+  "metrics": [
+    { "key": "relay", "kind": "boolean", "label": "Relay on" }
+  ],
+  "commands": [
+    { "name": "relay", "args": { "on": "bool" }, "label": "Switch the relay" },
+    { "name": "pulse", "args": { "ms": "int" }, "label": "Switch on for a moment (up to 5000 ms)" }
+  ],
+  "libraries": [],
+  "difficulty": "easy"
+}

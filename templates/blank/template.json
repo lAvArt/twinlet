@@ -1,0 +1,14 @@
+{
+  "id": "blank",
+  "title": "Blank sketch",
+  "summary": "The smallest Twinlet sketch, ready for your own sensors and commands.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": [],
+  "metrics": [
+    { "key": "value", "kind": "number", "label": "Your value" }
+  ],
+  "commands": [],
+  "libraries": [],
+  "difficulty": "intermediate"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "analog-light",
+  "title": "Light level (LDR)",
+  "summary": "A light-dependent resistor on an analog pin: reports how bright it is, from 0 to 100 %.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": ["Light-dependent resistor from 3.3 V to the analog pin A0, and a 10 kΩ resistor from A0 to GND"],
+  "metrics": [
+    { "key": "light", "unit": "%", "kind": "number", "label": "Light level" },
+    { "key": "raw", "kind": "number", "label": "Raw reading" }
+  ],
+  "commands": [],
+  "libraries": [],
+  "difficulty": "easy"
+}

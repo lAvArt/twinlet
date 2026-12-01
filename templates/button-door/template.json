@@ -1,0 +1,17 @@
+{
+  "id": "button-door",
+  "title": "Door or button",
+  "summary": "A reed switch or push button: reports open/closed at once when it changes, and counts how often it opened.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": ["Reed switch or push button between GPIO 4 and GND (the board's internal pull-up is used)"],
+  "metrics": [
+    { "key": "door_open", "kind": "boolean", "label": "Open" },
+    { "key": "opens", "kind": "number", "label": "Times opened" }
+  ],
+  "commands": [
+    { "name": "reset_count", "label": "Reset the counter" }
+  ],
+  "libraries": [],
+  "difficulty": "easy"
+}

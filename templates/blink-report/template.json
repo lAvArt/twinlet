@@ -1,0 +1,19 @@
+{
+  "id": "blink-report",
+  "title": "Blink and report",
+  "summary": "Start here: your board reports its LED, uptime and chip temperature over the USB cable, and you can switch the LED from Twinlet.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": [],
+  "metrics": [
+    { "key": "led", "kind": "boolean", "label": "LED on" },
+    { "key": "uptime_s", "unit": "s", "kind": "number", "label": "Running for" },
+    { "key": "temp", "unit": "C", "kind": "number", "label": "Chip temperature (ESP32)" }
+  ],
+  "commands": [
+    { "name": "led", "args": { "on": "bool" }, "label": "Switch the LED" },
+    { "name": "identify", "label": "Blink to show which board this is" }
+  ],
+  "libraries": [],
+  "difficulty": "start-here"
+}

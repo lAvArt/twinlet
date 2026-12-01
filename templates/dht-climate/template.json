@@ -1,0 +1,16 @@
+{
+  "id": "dht-climate",
+  "title": "Temperature and humidity (DHT22)",
+  "summary": "Reads a DHT22 or DHT11 sensor and reports temperature and humidity; no extra library to install.",
+  "kind": "arduino",
+  "boards": ["esp32:esp32:*", "esp8266:esp8266:*", "arduino:avr:*", "arduino:megaavr:*", "arduino:renesas_uno:*", "arduino:samd:*", "arduino:mbed_rp2040:*", "rp2040:rp2040:*"],
+  "needs": ["DHT22 (or DHT11) data pin on GPIO 4, with a 10 kΩ pull-up to 3.3 V if the module has none"],
+  "metrics": [
+    { "key": "temp", "unit": "C", "kind": "number", "label": "Temperature" },
+    { "key": "hum", "unit": "%", "kind": "number", "label": "Humidity" },
+    { "key": "sensor_ok", "kind": "boolean", "label": "Sensor answered" }
+  ],
+  "commands": [],
+  "libraries": [],
+  "difficulty": "easy"
+}

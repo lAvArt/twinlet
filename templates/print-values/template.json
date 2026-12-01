@@ -1,0 +1,18 @@
+{
+  "id": "print-values",
+  "title": "Just print values",
+  "summary": "No library at all: the board prints lines like temp=21.4 and Twinlet turns them into a device through the serial bridge.",
+  "kind": "arduino",
+  "boards": ["*:*:*"],
+  "needs": [],
+  "metrics": [
+    { "key": "counter", "kind": "number", "label": "Counts up" },
+    { "key": "wave", "kind": "number", "label": "A slow wave" },
+    { "key": "led", "kind": "boolean", "label": "LED on" }
+  ],
+  "commands": [
+    { "name": "led", "args": { "on": "bool" }, "label": "Switch the LED (bridge: LED {on})" }
+  ],
+  "libraries": [],
+  "difficulty": "start-here"
+}

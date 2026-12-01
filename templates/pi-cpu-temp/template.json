@@ -1,0 +1,17 @@
+{
+  "id": "pi-cpu-temp",
+  "title": "Raspberry Pi health",
+  "summary": "A Raspberry Pi (or any Linux board) reports its CPU temperature, load, memory use and uptime.",
+  "kind": "python",
+  "boards": ["linux:*:*"],
+  "needs": [],
+  "metrics": [
+    { "key": "cpu_temp", "unit": "C", "kind": "number", "label": "CPU temperature" },
+    { "key": "load_1m", "kind": "number", "label": "Load (1 minute)" },
+    { "key": "mem_used", "unit": "%", "kind": "number", "label": "Memory in use" },
+    { "key": "uptime_s", "unit": "s", "kind": "number", "label": "Running for" }
+  ],
+  "commands": [],
+  "libraries": [],
+  "difficulty": "start-here"
+}

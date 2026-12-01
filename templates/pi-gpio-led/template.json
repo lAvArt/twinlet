@@ -1,0 +1,16 @@
+{
+  "id": "pi-gpio-led",
+  "title": "Raspberry Pi LED",
+  "summary": "Switch an LED on a Raspberry Pi GPIO pin from Twinlet and see its state.",
+  "kind": "python",
+  "boards": ["linux:*:*"],
+  "needs": ["LED with a 330 Ω resistor between GPIO 17 (pin 11) and GND (pin 9)"],
+  "metrics": [
+    { "key": "led", "kind": "boolean", "label": "LED on" }
+  ],
+  "commands": [
+    { "name": "led", "args": { "on": "bool" }, "label": "Switch the LED" }
+  ],
+  "libraries": [],
+  "difficulty": "easy"
+}
