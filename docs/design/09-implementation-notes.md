@@ -103,3 +103,65 @@ WP3's scope implements it).
   the result schema (defaults, consts, first enum value, required properties only, fewest array items).
   `events.subscribe` pushes one notification per notification type of each newly subscribed topic. The WebSocket
   accepts any path and no session token (the real studio server checks both).
+
+## WP9 · Integration (2026-12-01)
+
+### How every request was resolved
+
+| Request | Resolution |
+| --- | --- |
+| WP2 R1 `auth_failed` | Added to `Event.type`; the daemon records the event next to the link log line. |
+| WP2 R2, WP5 (person-only) | `NOT_ALLOWED` error; every `human`-class call from a non-person gets it. |
+| WP2 R3, WP8 2 (settings) | `settings.show` (read) and `settings.set` (`human`: approval mode, internet features, rendering), `$defs/Settings`. LAN stays on `link.set_lan`. |
+| WP2 R4 rendering | `Config.studio.rendering` (`auto`/`software`); `software` adds `--use-angle=swiftshader` to the studio window. |
+| WP2 R5 CSP | **Not widened.** The real studio with MapLibre 6.20 and three.js runs under the exact contract CSP (`default-src 'self'; connect-src 'self'`) with no error (tests/e2e/studio.sh). |
+| WP2 R6/R7/R10 | Done inside WP3 (see 10-requests-WP3 answers); the daemon replaces `serial.adopt`'s device with its registry view. |
+| WP2 R8 key in env | `twinlet sim run` reads `TWINLET_SIM_KEY`; the daemon passes the key that way, never in argv. |
+| WP2 R9 `challenge.host` | Optional; the daemon sends the host name (02-protocols.md table). |
+| WP2 R11, WP3 R8 wiring | `twinlet_daemon::main` builds serial (also the `PortLease`), forge and geo; serial doctor checks join `system.doctor`; `serial.open` gets `adopt`/`reset` from config; `sketch.compile` gets the device's board. |
+| WP3 R1/R2 catalogue update | `board.catalog_update` (forge, network) + MCP `board_catalog_update` (no `url` argument for agents); `urls.boards_catalog`; the broker reloads the catalogue after an update. |
+| WP3 R3 | `serial.chips_note` points at `boards.json`; the contract table stays the tested minimum. |
+| WP3 R4 | `CONFLICT` (`{path}`, details `current_sha256`). |
+| WP3 R5 | 04-data-model.md says `agent.py`. |
+| WP3 R6 | `BOARD_AMBIGUOUS` message no longer names a port (it is in `details.port` when there is one). |
+| WP3 R9, WP5 7 | `regex` in `[workspace.dependencies]`; unused `clap`/`thiserror`/`async-trait` removed from twinlet-cli; lock regenerated offline. |
+| WP3 R10 | `bin/twinlet-run` exports `TWINLET_RUNTIME_LOCK=<plugin>/runtime.lock.json`. |
+| WP3 R11, WP7 10 | `serial` doctor checks (with the revoke command) now appear in `twinlet doctor` through `system.doctor`. |
+| WP4 1–3 | `demo/` embedded (without `tools/`, `sources/`); `workspace.import {"path":"demo"}` writes it to `<data>/demo/<version>/` and imports it; replay files are copied to `<data>/sims/files/<id>/` with absolute paths; device position, tags and notes come from the workspace's `devices[]`. |
+| WP4 5 | `map.snapshot` drives headless Chromium over the DevTools protocol and waits for the studio's snapshot flag, set after the view's `whenIdle` (the studio got a `?snapshot=` mode that shows only the map). SwiftShader flags, loopback-only resolver. |
+| WP4 12, WP1 | `dev/release` runs `studio/map/fetch-vendor.sh`; the daemon's `build.rs` embeds `studio/map/vendor/` and warns when it is missing. |
+| WP4 UPSTREAM_FAILED | Added; the geo service uses it for map-server errors. |
+| WP4 Workspace attribution, bridge `max_fps` | Left as is (the credit travels in `Area.attribution`, which every snapshot shows; `max_fps` is harmless). |
+| WP5 1/2 | `"type": "object"` at the root of every `outputSchema`; `x-toolset` on every tool (the CLI reads it). |
+| WP5 3/4/5 (template.read, contexts resource shape, progress correlation) | Deferred: the resources work as implemented; recorded for v1.1. |
+| WP5 8, WP7 3 | Not verifiable without a real MCP client / live shell; listed in docs/qa/REPORT.md. |
+| WP6 1–7 | Followed by WP3 (see its answers). Signal/Template conventions written into defs. |
+| WP6 CI cores | `.github/workflows/ci.yml` `boards` job compiles for ESP8266 and AVR. |
+| WP7 1/2 | Already in the daemon (`twinlet daemon --stop`, lock file; a second daemon exits). |
+| WP7 4 | `studio.open` view `about`; the panel footer uses it; an open studio gets a new window when a view is asked for. |
+| WP7 5, WP8 5 | `serial.set_board {port, fqbn|null}` + `SerialPort.board`, kept by USB serial number in `<config>/serial-boards.json`. |
+| WP7 6/7, WP8 10 | Release assets `twinlet-<version>-<arch>-linux-musl.tar.gz` with one file plus `SHA256SUMS`; `runtime.lock.json` x86_64 pinned from the reproducible local build; `arduino_cli` sha256 from GitHub's release digests (bytes left null: not known offline). |
+| WP7 9 | `--from-source` builds without `studio/map/vendor/` (the plugin folder is read-only), so that build shows the plan view; documented. |
+| WP8 3 | `Theme.language` from `~/.config/omarchy/language` (or `OMARCHY_LANGUAGE_FILE`), watched with the theme. |
+| WP8 4 | `system.open_url`, limited to `project.json urls.open_allowed` prefixes, opens with `xdg-open`. |
+| WP8 6/7 | Embedded without `studio/test`, `studio/tools`, `studio/HANDOFF.md`, the map's `test/`, `fixtures/`, `dev.*`, `fetch-vendor.sh`. |
+| WP8 11/12 | `preview.png` retaken from the integrated build; THIRD_PARTY_NOTICES regenerated (unchanged). |
+| Decision 14 | Plugin id `io.github.lavart.twinlet` in project.json and 01-architecture.md; no other occurrence of the old id outside the historic notes. |
+| CR2 | `project.json twinise_cta_surfaces`. |
+
+### Bugs found by integration and fixed at their source
+
+- Studio: `.first-run { display: flex }` overrode `hidden`, leaving an invisible veil over the map that dimmed it and
+  blocked every click.
+- Studio map: the payload check rejected the new `Theme.language` (error toast).
+- Daemon/studio gap: the daemon opened `/?snapshot=…` but the studio had no snapshot mode, and `--screenshot` with a
+  virtual-time budget captured the page before the map drew (blank snapshots).
+- Simulator conformance: `command-ack` looked for an `approval_required` field that does not exist and could not
+  complete the agent-mode handshake.
+- `version_and_stubs` (WP1) still expected stub crates.
+
+### Release
+
+`dev/release` is the only way the artifact is built; see its header. The tarball's time stamp is the last commit that
+changed anything but `runtime.lock.json`, so pinning the hashes does not change them. Two builds of the same commit in
+different folders and target directories produce the same bytes (docs/qa/REPORT.md has the hashes).
