@@ -225,6 +225,7 @@ impl Cache {
 }
 
 /// Parse Nominatim `jsonv2` results into `(label, lat, lon, bbox)`.
+#[allow(clippy::type_complexity)] // (name, lat, lon, bounds), read straight off the answer
 pub fn parse_nominatim(bytes: &[u8]) -> Result<Vec<(String, f64, f64, Option<Bounds>)>, ApiError> {
     let v: Value = serde_json::from_slice(bytes)
         .map_err(|e| upstream_failed(format!("the place search sent something unexpected: {e}")))?;
