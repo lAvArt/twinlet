@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.lavart.twinlet",
+  "name": "Twinlet",
+  "version": "0.1.0",
+  "author": "lAvArt Studio",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Twinise and LAS Leicester Ltd",
+  "homepage": "https://github.com/lAvArt/twinlet",
+  "description": "IoT on the fly: plug in an Arduino, ESP32 or Raspberry Pi (or simulate one), watch it in a serial monitor, see it on a 3D map, and drive it all from your agent. Local only, no account.",
+  "kinds": ["service", "bar-widget"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Twinlet",
+    "description": "Devices online, a serial monitor, and what needs your attention. Click for the panel.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": { "showCount": true },
+    "schema": [
+      {
+        "key": "showCount",
+        "type": "boolean",
+        "label": "Show the number of devices online",
+        "defaultValue": true
+      }
+    ]
+  }
+}
