@@ -220,7 +220,7 @@ grep -RIl "https\?://" studio/map --include=*.js --include=*.html | grep -v vend
 ## WP5 · Agent surface: MCP server, CLI, guide (`crates/twinlet-cli`, `AGENTS.md`, `skill/`)
 
 **Read.** `03` entirely; `05` § headless.
-**Scope.** `twinlet <noun> <verb> [--json]` generated from `methods.json`; `twinlet mcp` on `rmcp`: 76 tools with
+**Scope.** `twinlet <noun> <verb> [--json]` generated from `methods.json`; `twinlet mcp` on `rmcp`: 76 tools (78 after WP9) with
 `$ref`s inlined, toolsets, annotations, structured content + text rendering, error mapping, approval pass-through
 (elicitation in `agent` mode when offered), MCP progress from `job.progress`, resources with subscriptions,
 prompts, server instructions, image content for `map_snapshot`; `doctor`, `wifi add`, `skill install`,
@@ -372,7 +372,7 @@ explicit approval, with the issue title and body shown first.
 | 10 | `mdns-sd` and Avahi both on UDP 5353 | Medium | Fallback to `avahi-publish-service`; USB path does not need mDNS |
 | 11 | Notification action buttons unsupported | Medium | Panel and studio approval paths; otherwise `agent` mode, stated |
 | 12 | Peer-executable and session-token checks are not a boundary against hostile local code | Certain | Stated; the goal is to stop an agent approving itself by accident |
-| 13 | 76 MCP tools crowd small-context clients | Medium | Toolsets; terse descriptions; `guide` holds the long text |
+| 13 | 78 MCP tools crowd small-context clients | Medium | Toolsets; terse descriptions; `guide` holds the long text |
 | 14 | Contracts written before code have holes | Certain | Rule 3, schema validation in every package, WP9 |
 | 15 | First ESP32 compile and core download take minutes | High | Progress everywhere; sizes stated before approval |
 | 16 | LAN traffic is unencrypted | Certain | Off by default; USB first; documented threat model; SSH; TLS planned |

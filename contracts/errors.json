@@ -52,6 +52,13 @@
       "retryable": false
     },
     {
+      "code": "CONFLICT",
+      "title": "Changed since it was read",
+      "message": "{path} changed since it was read.",
+      "hint": "Read it again (sketch_read), merge your change into the current text, and write with the new if_sha256.",
+      "retryable": false
+    },
+    {
       "code": "DAEMON_UNAVAILABLE",
       "title": "Twinlet is not running",
       "message": "The Twinlet service could not be started or reached.",
@@ -77,6 +84,13 @@
       "title": "Approval expired",
       "message": "The approval request timed out or the arguments changed.",
       "hint": "Call the tool again without `approval` to start over.",
+      "retryable": false
+    },
+    {
+      "code": "NOT_ALLOWED",
+      "title": "Only a person can do this",
+      "message": "Only a person can do this in the Twinlet panel or studio.",
+      "hint": "Ask the user to do it themselves in the Twinlet panel or studio.",
       "retryable": false
     },
     {
@@ -173,7 +187,7 @@
     {
       "code": "BOARD_AMBIGUOUS",
       "title": "Which board is this, exactly?",
-      "message": "The board on {port} could be any of: {candidates}.",
+      "message": "The board could be any of: {candidates}.",
       "hint": "Pick one with device_update (board) or pass `board` to the tool. board_identify can read the chip's own start-up message to narrow it down.",
       "retryable": false
     },
@@ -217,6 +231,13 @@
       "title": "The map server is busy",
       "message": "The OpenStreetMap data server asked us to slow down.",
       "hint": "Wait {retry_after_s} s and try again, or import an extract file.",
+      "retryable": true
+    },
+    {
+      "code": "UPSTREAM_FAILED",
+      "title": "The map server answered with an error",
+      "message": "The OpenStreetMap server answered with an error: {detail}",
+      "hint": "Try again later, or import an extract file instead.",
       "retryable": true
     },
     {

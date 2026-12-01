@@ -32,7 +32,7 @@ an `ssh` session. A board that does not speak TLP can still become a device thro
 
 | `t` | Direction | Purpose | Key fields |
 | --- | --- | --- | --- |
-| `challenge` | host → device | First line on every connection | `v`, `nonce` |
+| `challenge` | host → device | First line on every connection | `v`, `nonce`, `host?` (the daemon sends the machine's host name; optional for devices to read, and absent in `session-pairing.jsonl`) |
 | `hello` | device → host | Identity, firmware, capabilities, proof | `v`, `uid`, `id?`, `fw{name,ver,build?}`, `board?`, `metrics[]`, `cmds[]`, `mac?`, `cn?`, `max_line?` |
 | `welcome` | host → device | Accepted (or pending); time and interval | `id`, `time`, `interval_ms`, `state`, `mac?`, `key?` |
 | `tel` | device → host | Telemetry | `m{key: number\|bool\|short string}`, `ts?` |

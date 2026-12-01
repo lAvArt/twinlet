@@ -323,6 +323,9 @@ pub struct SerialPort {
     pub baud: Option<i64>,
     #[serde(default)]
     pub device_id: Option<Id>,
+    /// FQBN a person chose for this adapter with serial_set_board (kept by USB serial number, so it follows the board to another port).
+    #[serde(default)]
+    pub board: Option<String>,
 }
 
 /// info = a marker written by Twinlet, e.g. released for upload, reopened, port unplugged.
@@ -955,6 +958,8 @@ pub enum EventType {
     DeviceOffline,
     #[serde(rename = "device_pending")]
     DevicePending,
+    #[serde(rename = "auth_failed")]
+    AuthFailed,
     #[serde(rename = "firmware_changed")]
     FirmwareChanged,
     #[serde(rename = "command_sent")]
@@ -979,6 +984,7 @@ impl EventType {
         EventType::DeviceOnline,
         EventType::DeviceOffline,
         EventType::DevicePending,
+        EventType::AuthFailed,
         EventType::FirmwareChanged,
         EventType::CommandSent,
         EventType::CommandAcked,
@@ -996,6 +1002,7 @@ impl EventType {
             EventType::DeviceOnline => "device_online",
             EventType::DeviceOffline => "device_offline",
             EventType::DevicePending => "device_pending",
+            EventType::AuthFailed => "auth_failed",
             EventType::FirmwareChanged => "firmware_changed",
             EventType::CommandSent => "command_sent",
             EventType::CommandAcked => "command_acked",
@@ -1305,6 +1312,7 @@ pub struct Signal {
     pub max: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period_s: Option<f64>,
+    /// sine: offset as a fraction of one period (0.25 = a quarter period ahead).
     /// Default when absent: `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<f64>,
@@ -1321,6 +1329,7 @@ pub struct Signal {
     pub duty: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
+    /// walk: each tick moves by a uniform random amount in [-step, +step], clamped to min/max.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1331,11 +1340,12 @@ pub struct Signal {
     pub values: Option<Vec<Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dwell_s: Option<f64>,
-    /// CSV path
+    /// replay: CSV path, relative to the spec file's (or workspace's) folder. A header row names the columns; one data row is used per telemetry tick (the first column, usually `ts`, is informative only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<String>,
+    /// replay: restart at the first data row after the last; false holds the last value.
     /// Default when absent: `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#loop: Option<bool>,
@@ -1574,6 +1584,7 @@ pub struct Template {
     /// One sentence, plain language.
     pub summary: String,
     pub kind: TemplateKind,
+    /// FQBN globs (shell-style). Python templates use `linux:*:*`, which no FQBN matches; `*:*:*` means any Arduino board.
     pub boards: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<Vec<String>>,
@@ -1913,6 +1924,9 @@ pub struct Theme {
     pub font: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mono: Option<String>,
+    /// Display language picked in Omarchy (~/.config/omarchy/language, or OMARCHY_LANGUAGE_FILE); `en` when there is none. The studio loads its catalogue for it and follows changes through theme.changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2081,6 +2095,43 @@ pub struct ConfigSerial {
     pub reopen_after_flash: Option<bool>,
 }
 
+/// software adds --use-angle=swiftshader to the studio window for machines where the default GPU path misbehaves. No flag ever selects a GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ConfigStudioRendering {
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "software")]
+    Software,
+}
+
+impl ConfigStudioRendering {
+    /// Every value, in contract order.
+    pub const ALL: &'static [ConfigStudioRendering] = &[ConfigStudioRendering::Auto, ConfigStudioRendering::Software];
+
+    /// The wire spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ConfigStudioRendering::Auto => "auto",
+            ConfigStudioRendering::Software => "software",
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigStudioRendering {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigStudio {
+    /// software adds --use-angle=swiftshader to the studio window for machines where the default GPU path misbehaves. No flag ever selects a GPU.
+    /// Default when absent: `"auto"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendering: Option<ConfigStudioRendering>,
+}
+
 /// Shape of config.toml. Every key is optional; defaults as given.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2097,6 +2148,8 @@ pub struct Config {
     pub toolchain: Option<ConfigToolchain>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial: Option<ConfigSerial>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<ConfigStudio>,
 }
 
 /// Portable snapshot without telemetry or pairing keys. Used for examples, backup and the bundled demo.
@@ -2121,4 +2174,43 @@ pub struct Workspace {
     /// Metadata only; files travel in models/<id>/.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<ModelAsset>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsRendering {
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "software")]
+    Software,
+}
+
+impl SettingsRendering {
+    /// Every value, in contract order.
+    pub const ALL: &'static [SettingsRendering] = &[SettingsRendering::Auto, SettingsRendering::Software];
+
+    /// The wire spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SettingsRendering::Auto => "auto",
+            SettingsRendering::Software => "software",
+        }
+    }
+}
+
+impl std::fmt::Display for SettingsRendering {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a person can change in the studio's Settings (stored in config.toml).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub approval_mode: ApprovalModeSetting,
+    /// Internet features (map downloads, place search, catalogue updates).
+    pub network: bool,
+    pub rendering: SettingsRendering,
+    /// Read-only here; change it with link.set_lan.
+    pub lan: bool,
 }

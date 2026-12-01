@@ -380,7 +380,8 @@
               "map",
               "sketch",
               "serial",
-              "events"
+              "events",
+              "about"
             ]
           },
           "device_id": {
@@ -408,6 +409,38 @@
         ]
       },
       "mcp_tool": "studio_open"
+    },
+    {
+      "method": "system.open_url",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Open one of Twinlet's own links (project.json urls.open_allowed) in the user's default browser. Any other address is INVALID_PARAMS.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "opened"
+        ]
+      },
+      "mcp_tool": null
     },
     {
       "method": "wifi.list",
@@ -493,6 +526,73 @@
         "additionalProperties": false,
         "required": [
           "ok"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "settings.show",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "The settings a person can change in the studio: approval mode, internet features, rendering.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Settings"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "settings"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "settings.set",
+      "owner": "daemon",
+      "safety": "human",
+      "summary": "Change settings (written to config.toml). Only a person: the shell plugin or a studio session; agents get NOT_ALLOWED.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "agent",
+              "off"
+            ]
+          },
+          "network": {
+            "type": "boolean"
+          },
+          "rendering": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "software"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Settings"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "settings"
         ]
       },
       "mcp_tool": null
@@ -2158,6 +2258,59 @@
       "mcp_tool": "board_identify"
     },
     {
+      "method": "board.catalog_update",
+      "owner": "forge",
+      "safety": "network",
+      "summary": "Fetch a newer board catalogue (boards.json) from the project repository (project.json urls.boards_catalog), verify its SHA-256, and use it if its revision is higher. A failure changes nothing.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A mirror or test server; default urls.boards_catalog. The checksum is read from <url>.sha256 unless sha256 is given."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "revision_before": {
+            "type": "integer"
+          },
+          "revision_fetched": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "boolean"
+          },
+          "boards": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "revision_before",
+          "revision_fetched",
+          "updated",
+          "boards",
+          "sha256",
+          "message"
+        ]
+      },
+      "mcp_tool": "board_catalog_update"
+    },
+    {
       "method": "toolchain.status",
       "owner": "forge",
       "safety": "read",
@@ -2675,6 +2828,52 @@
         ]
       },
       "mcp_tool": "serial_adopt"
+    },
+    {
+      "method": "serial.set_board",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Remember which board is on a port (the person's answer to 'which board is this?'), kept by the adapter's USB serial number. null forgets it.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "fqbn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$",
+                "examples": [
+                  "esp32:esp32:esp32s3"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "fqbn"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialPort"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "mcp_tool": "serial_set_board"
     },
     {
       "method": "serial.request_access",

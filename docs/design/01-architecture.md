@@ -83,12 +83,13 @@ binary on first run and shows its large views in a Chromium app window.**
 ```json
 {
   "schemaVersion": 1,
-  "id": "io.github.twinise.twinlet",
+  "id": "io.github.lavart.twinlet",
   "name": "Twinlet",
   "version": "0.1.0",
-  "author": "Twinise",
+  "author": "lAvArt Studio",
   "license": "MIT",
-  "homepage": "https://github.com/<owner>/twinlet",
+  "copyright": "Copyright (c) 2026 Twinise and LAS Leicester Ltd",
+  "homepage": "https://github.com/lAvArt/twinlet",
   "description": "IoT on the fly: plug in an Arduino, ESP32 or Raspberry Pi (or simulate one), watch it in a serial monitor, see it on a 3D map, and drive it all from your agent. Local only, no account.",
   "kinds": ["service", "bar-widget"],
   "keepLoaded": true,
@@ -165,7 +166,7 @@ Release assets are built by the repository's own GitHub Actions workflow from th
 ## Control API
 
 JSON-RPC 2.0, one message per line on the Unix socket `$XDG_RUNTIME_DIR/twinlet/control.sock` (0600), and the same
-messages per WebSocket frame at `/rpc` for the studio. 81 methods: `contracts/control-api/methods.json`.
+messages per WebSocket frame at `/rpc` for the studio. 86 methods: `contracts/control-api/methods.json`.
 
 ## Serial (the primary real-hardware path in v1)
 

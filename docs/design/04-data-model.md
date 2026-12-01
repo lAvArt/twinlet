@@ -143,7 +143,7 @@ sharing.
 ~/.local/share/twinlet/
   twinlet.db                  # SQLite, WAL mode (owner: the daemon, nobody else opens it)
   secrets.json                # 0600. {"devices": {"<id>": {"key": "<base64url>"}}, "wifi": [{"ssid","password","default"}]}
-  sketches/<sketch_id>/       # <sketch_id>.ino or main.py, extra files, sketch.json (owner: twinlet-forge)
+  sketches/<sketch_id>/       # <sketch_id>.ino or agent.py, extra files, sketch.json (owner: twinlet-forge)
   areas/<area_id>/            # meta.json + buildings|roads|water|green.geojson (owner: twinlet-geo)
   areas/index.json
   models/<model_id>/          # model.obj, model.mtl?, meta.json (owner: twinlet-geo)

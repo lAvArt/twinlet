@@ -19,7 +19,7 @@
       "barWidget": "BarWidget.qml"
     },
     "ipc_target": "twinlet",
-    "install_command": "omarchy plugin add https://github.com/<owner>/twinlet --enable",
+    "install_command": "omarchy plugin add https://github.com/lAvArt/twinlet --enable",
     "marketplace": {
       "category": "Developer Tools",
       "tags": [
@@ -167,11 +167,11 @@
     "reenumeration_wait_s": 10,
     "enumeration": "sysfs only (/sys/class/tty/*/device, idVendor, idProduct, product, serial, driver) plus /dev/serial/by-id; no lsusb, no libudev.",
     "ring_lines": 5000,
-    "default_baud": 115200
+    "default_baud": 115200,
+    "chips_note": "Minimum table. The full, updatable board knowledge is the data-driven catalogue crates/twinlet-serial/data/boards.json (owner decision 4; board.catalog_update); a test checks that every row and banner here is recognised by it."
   },
   "app_id": "twinlet-studio",
-  "shell_plugin_id": "io.github.twinise.twinlet",
-  "shell_plugin_id_note": "OPEN QUESTION: the owner segment depends on which GitHub account hosts the repo. Plugin ids are permanent on the marketplace: settle this before the first submission.",
+  "shell_plugin_id": "io.github.lavart.twinlet",
   "link": {
     "protocol_name": "TLP",
     "protocol_version": 1,
@@ -211,7 +211,28 @@
       "https://overpass-api.de/api/interpreter"
     ],
     "nominatim_default": "https://nominatim.openstreetmap.org/search",
-    "esp8266_board_index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"
+    "esp8266_board_index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json",
+    "repository": "https://github.com/lAvArt/twinlet",
+    "boards_catalog": "https://github.com/lAvArt/twinlet/raw/main/crates/twinlet-serial/data/boards.json",
+    "releases": "https://github.com/lAvArt/twinlet/releases",
+    "open_allowed": [
+      "https://twinise.com/",
+      "https://github.com/lAvArt/twinlet",
+      "https://www.openstreetmap.org/copyright",
+      "https://newcastle.urbanobservatory.ac.uk/",
+      "https://doi.org/10.17634/154300-19",
+      "https://creativecommons.org/licenses/by/4.0/",
+      "https://opendatacommons.org/licenses/odbl/"
+    ]
   },
-  "user_agent": "twinlet/<version> (open-source Omarchy plugin; <repo-url>)"
+  "user_agent": "twinlet/<version> (open-source Omarchy plugin; <repo-url>)",
+  "twinise_cta_surfaces": {
+    "$comment": "CR2: fixed utm_content per surface, appended to urls.twinise_cta. Never anything about the user, device, version or machine.",
+    "readme_top": "readme-top",
+    "readme_limits": "readme-limits",
+    "readme_footer": "readme-footer",
+    "app_about": "app-about",
+    "cli": "cli",
+    "site": "site"
+  }
 }

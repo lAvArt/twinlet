@@ -1,6 +1,6 @@
 # 03 · MCP server
 
-Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (76 tools), `resources.json`,
+Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (78 tools), `resources.json`,
 `prompts.json`; error codes in `contracts/errors.json`. This file explains the design; it does not repeat schemas.
 
 ## Shape
@@ -10,9 +10,10 @@ Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (7
 - **Add it to a client:** `claude mcp add twinlet -- twinlet mcp` (setup puts the `twinlet` launcher in `~/.local/bin`); the panel and `twinlet mcp --help`
   print the line for other clients. `twinlet skill install` writes a short skill that points at the same guide.
 - **No HTTP transport in v1.** Local stdio needs no port and no authentication story.
-- **Toolsets.** 76 tools is a lot of context for a small job. `twinlet mcp --tools core,serial` limits what is
-  advertised. Sets: `core` (guide, system, device, telemetry, command, event), `serial`, `build` (template, sketch,
-  board, toolchain, ssh), `sim`, `map` (map, model), `space` (context, rule), `admin` (link, workspace). Default: all.
+- **Toolsets.** 78 tools is a lot of context for a small job. `twinlet mcp --tools core,serial` limits what is
+  advertised. Sets (each tool's `x-toolset` in the catalogue): `core` (guide, system, device, telemetry, command,
+  event), `serial`, `build` (template, sketch, board, toolchain, ssh), `sim`, `map` (map, model), `space` (context,
+  rule), `admin` (link, workspace, studio). Default: all.
 
 ## Tool design rules
 
@@ -43,7 +44,7 @@ Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (7
 | | `device_add`, `device_update`, `device_place`, `device_unplace` | write |
 | | `device_approve`, `device_remove` | guarded |
 | **serial** | `serial_ports`, `serial_read` | read |
-| | `serial_open`, `serial_close`, `serial_adopt` | write |
+| | `serial_open`, `serial_close`, `serial_adopt`, `serial_set_board` | write |
 | | `serial_write` | **hardware** (one approval per port session) |
 | | `serial_request_access` | guarded (the system's own password prompt is the approval) |
 | telemetry | `telemetry_latest`, `telemetry_query`, `telemetry_wait` | read |
@@ -56,6 +57,7 @@ Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (7
 | board / toolchain / ssh | `board_list`, `toolchain_status`, `ssh_check` | read |
 | | `board_identify` | write; **hardware** with `probe: reset` (restarts the board) |
 | | `toolchain_install_core` | guarded (large download) |
+| | `board_catalog_update` | network (small download from the project repository, checksum-verified) |
 | sim | `sim_list` | read |
 | | `sim_create`, `sim_update`, `sim_start`, `sim_stop`, `sim_remove`, `sim_inject` | write |
 | map | `map_show`, `map_snapshot` | read |
@@ -74,8 +76,9 @@ Machine-readable catalogue with full JSON Schemas: `contracts/mcp/tools.json` (7
 | | `workspace_export`, `workspace_import` (mode `merge`), `studio_open` | write |
 
 Deliberately **not** tools: approving anything (`approval.decide`), saving Wi-Fi passwords (`wifi.set`), changing
-the approval mode or the always-allow list. These belong to a person (`contracts/control-api/methods.json`, safety
-`human`).
+the approval mode, internet features or rendering (`settings.set`), or the always-allow list. These belong to a person
+(`contracts/control-api/methods.json`, safety `human`); an agent that tries gets `NOT_ALLOWED`. Also not tools, because
+they serve the studio window only: `theme.show`, `settings.show`, `system.open_url`.
 
 ## Safety classes and approval
 
@@ -106,7 +109,8 @@ The agent calls the same tool again with identical arguments and `approval: "<id
 - Single use. Default lifetime 120 s.
 - The second call waits up to 60 s for the decision, then answers `APPROVAL_PENDING` (retryable) or `APPROVAL_DENIED`.
 
-Three modes, set by a person in `config.toml` (`safety.approval`) or the studio's settings, never by a tool:
+Three modes, set by a person in `config.toml` (`safety.approval`) or the studio's settings (`settings.set`, accepted
+only from the shell plugin or a studio session), never by a tool:
 
 | Mode | Who decides | When to use |
 | --- | --- | --- |
@@ -145,13 +149,13 @@ guide says not to try, and the design does not pretend otherwise.
 ## Error model
 
 A failing tool returns `isError: true`, `structuredContent: { "error": { code, message, hint, retryable, details } }`
-and the text `"<title>: <message> Next: <hint>"`. Codes are stable (`contracts/errors.json`, 33 codes); messages are
+and the text `"<title>: <message> Next: <hint>"`. Codes are stable (`contracts/errors.json`, 36 codes); messages are
 written for a person who has never seen a terminal, and the hint is always one concrete next step. Examples:
 
 | Code | Message | Hint |
 | --- | --- | --- |
 | `PORT_PERMISSION` | Your user may not open /dev/ttyUSB0. | Call serial_request_access (or press "Allow USB access" in the Twinlet panel): the user confirms once with their password and it works at once, no log-out. |
-| `BOARD_AMBIGUOUS` | The board on /dev/ttyACM0 could be any of: ESP32-S3, ESP32-C3, ESP32-C6. | Pick one with device_update (board) or pass `board`. board_identify can read the chip's own start-up message. |
+| `BOARD_AMBIGUOUS` | The board could be any of: ESP32-S3, ESP32-C3, ESP32-C6. (`details.port` names the port when there is one) | Pick one with device_update (board) or pass `board`. board_identify can read the chip's own start-up message. |
 | `PORT_BUSY` | /dev/ttyUSB0 is being used by arduino-ide. | Close the other program, or wait for the upload to finish. |
 | `COMPILE_FAILED` | 1 problem(s). First: blink.ino:14: expected ';' before '}' token | Read `diagnostics` in the result, fix the sketch with sketch_write, and compile again. |
 | `COMMAND_TIMEOUT` | "Desk sensor" did not acknowledge "led" within 10 s. | The command may or may not have run. Read telemetry to check before sending it again. |

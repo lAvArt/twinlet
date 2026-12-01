@@ -25,6 +25,9 @@ pub enum ErrorCode {
     /// Name already taken
     #[serde(rename = "ALREADY_EXISTS")]
     AlreadyExists,
+    /// Changed since it was read
+    #[serde(rename = "CONFLICT")]
+    Conflict,
     /// Twinlet is not running
     #[serde(rename = "DAEMON_UNAVAILABLE")]
     DaemonUnavailable,
@@ -37,6 +40,9 @@ pub enum ErrorCode {
     /// Approval expired
     #[serde(rename = "APPROVAL_EXPIRED")]
     ApprovalExpired,
+    /// Only a person can do this
+    #[serde(rename = "NOT_ALLOWED")]
+    NotAllowed,
     /// Device is offline
     #[serde(rename = "DEVICE_OFFLINE")]
     DeviceOffline,
@@ -97,6 +103,9 @@ pub enum ErrorCode {
     /// The map server is busy
     #[serde(rename = "UPSTREAM_BUSY")]
     UpstreamBusy,
+    /// The map server answered with an error
+    #[serde(rename = "UPSTREAM_FAILED")]
+    UpstreamFailed,
     /// That area is too big to download
     #[serde(rename = "AREA_TOO_LARGE")]
     AreaTooLarge,
@@ -123,10 +132,12 @@ impl ErrorCode {
         ErrorCode::InvalidParams,
         ErrorCode::NotFound,
         ErrorCode::AlreadyExists,
+        ErrorCode::Conflict,
         ErrorCode::DaemonUnavailable,
         ErrorCode::ApprovalPending,
         ErrorCode::ApprovalDenied,
         ErrorCode::ApprovalExpired,
+        ErrorCode::NotAllowed,
         ErrorCode::DeviceOffline,
         ErrorCode::DevicePending,
         ErrorCode::CommandUnknown,
@@ -147,6 +158,7 @@ impl ErrorCode {
         ErrorCode::SshFailed,
         ErrorCode::NetworkDisabled,
         ErrorCode::UpstreamBusy,
+        ErrorCode::UpstreamFailed,
         ErrorCode::AreaTooLarge,
         ErrorCode::FileUnreadable,
         ErrorCode::ModelInvalid,
@@ -161,10 +173,12 @@ impl ErrorCode {
             ErrorCode::InvalidParams => "INVALID_PARAMS",
             ErrorCode::NotFound => "NOT_FOUND",
             ErrorCode::AlreadyExists => "ALREADY_EXISTS",
+            ErrorCode::Conflict => "CONFLICT",
             ErrorCode::DaemonUnavailable => "DAEMON_UNAVAILABLE",
             ErrorCode::ApprovalPending => "APPROVAL_PENDING",
             ErrorCode::ApprovalDenied => "APPROVAL_DENIED",
             ErrorCode::ApprovalExpired => "APPROVAL_EXPIRED",
+            ErrorCode::NotAllowed => "NOT_ALLOWED",
             ErrorCode::DeviceOffline => "DEVICE_OFFLINE",
             ErrorCode::DevicePending => "DEVICE_PENDING",
             ErrorCode::CommandUnknown => "COMMAND_UNKNOWN",
@@ -185,6 +199,7 @@ impl ErrorCode {
             ErrorCode::SshFailed => "SSH_FAILED",
             ErrorCode::NetworkDisabled => "NETWORK_DISABLED",
             ErrorCode::UpstreamBusy => "UPSTREAM_BUSY",
+            ErrorCode::UpstreamFailed => "UPSTREAM_FAILED",
             ErrorCode::AreaTooLarge => "AREA_TOO_LARGE",
             ErrorCode::FileUnreadable => "FILE_UNREADABLE",
             ErrorCode::ModelInvalid => "MODEL_INVALID",
@@ -200,10 +215,12 @@ impl ErrorCode {
             ErrorCode::InvalidParams => "That request is not valid",
             ErrorCode::NotFound => "Not found",
             ErrorCode::AlreadyExists => "Name already taken",
+            ErrorCode::Conflict => "Changed since it was read",
             ErrorCode::DaemonUnavailable => "Twinlet is not running",
             ErrorCode::ApprovalPending => "Waiting for approval",
             ErrorCode::ApprovalDenied => "Not approved",
             ErrorCode::ApprovalExpired => "Approval expired",
+            ErrorCode::NotAllowed => "Only a person can do this",
             ErrorCode::DeviceOffline => "Device is offline",
             ErrorCode::DevicePending => "Device not approved yet",
             ErrorCode::CommandUnknown => "Device has no such command",
@@ -224,6 +241,7 @@ impl ErrorCode {
             ErrorCode::SshFailed => "Could not reach the device over SSH",
             ErrorCode::NetworkDisabled => "Internet access is switched off",
             ErrorCode::UpstreamBusy => "The map server is busy",
+            ErrorCode::UpstreamFailed => "The map server answered with an error",
             ErrorCode::AreaTooLarge => "That area is too big to download",
             ErrorCode::FileUnreadable => "That file could not be read",
             ErrorCode::ModelInvalid => "That OBJ file is not usable",
@@ -239,10 +257,12 @@ impl ErrorCode {
             ErrorCode::InvalidParams => "{detail}",
             ErrorCode::NotFound => "There is no {kind} called \"{id}\".",
             ErrorCode::AlreadyExists => "A {kind} called \"{id}\" already exists.",
+            ErrorCode::Conflict => "{path} changed since it was read.",
             ErrorCode::DaemonUnavailable => "The Twinlet service could not be started or reached.",
             ErrorCode::ApprovalPending => "A person has not approved this yet.",
             ErrorCode::ApprovalDenied => "The request was declined on the desktop.",
             ErrorCode::ApprovalExpired => "The approval request timed out or the arguments changed.",
+            ErrorCode::NotAllowed => "Only a person can do this in the Twinlet panel or studio.",
             ErrorCode::DeviceOffline => "\"{device}\" was last seen {ago}. It cannot receive this now.",
             ErrorCode::DevicePending => "\"{device}\" has connected but is waiting to be approved.",
             ErrorCode::CommandUnknown => "\"{device}\" does not offer a command called \"{name}\".",
@@ -258,13 +278,14 @@ impl ErrorCode {
             ErrorCode::PortBusy => "{port} is being used by {holder}.",
             ErrorCode::SerialNotOpen => "{port} is not open in Twinlet.",
             ErrorCode::BrowserMissing => "The Twinlet studio needs a Chromium-based browser.",
-            ErrorCode::BoardAmbiguous => "The board on {port} could be any of: {candidates}.",
+            ErrorCode::BoardAmbiguous => "The board could be any of: {candidates}.",
             ErrorCode::PortNotFound => "Nothing is connected at {port}.",
             ErrorCode::PortPermission => "Your user may not open {port}.",
             ErrorCode::FlashFailed => "{detail}",
             ErrorCode::SshFailed => "ssh to {target} failed: {detail}",
             ErrorCode::NetworkDisabled => "This needs the internet, and network features are off.",
             ErrorCode::UpstreamBusy => "The OpenStreetMap data server asked us to slow down.",
+            ErrorCode::UpstreamFailed => "The OpenStreetMap server answered with an error: {detail}",
             ErrorCode::AreaTooLarge => "The area is {km2} km²; the limit is {limit_km2} km².",
             ErrorCode::FileUnreadable => "{path}: {detail}",
             ErrorCode::ModelInvalid => "{detail}",
@@ -280,12 +301,16 @@ impl ErrorCode {
             ErrorCode::InvalidParams => "Check the tool's input schema and try again.",
             ErrorCode::NotFound => "List what exists first (for example device_list).",
             ErrorCode::AlreadyExists => "Pick another id, or update the existing one.",
+            ErrorCode::Conflict => {
+                "Read it again (sketch_read), merge your change into the current text, and write with the new if_sha256."
+            }
             ErrorCode::DaemonUnavailable => "Run `twinlet doctor` to see why.",
             ErrorCode::ApprovalPending => {
                 "Ask the user to approve it on the desktop, then call the tool again with the same approval id."
             }
             ErrorCode::ApprovalDenied => "Do not retry unless the user asks for it again.",
             ErrorCode::ApprovalExpired => "Call the tool again without `approval` to start over.",
+            ErrorCode::NotAllowed => "Ask the user to do it themselves in the Twinlet panel or studio.",
             ErrorCode::DeviceOffline => {
                 "Check its power and network, then run device_show. For a simulated device, call sim_start."
             }
@@ -330,6 +355,7 @@ impl ErrorCode {
             }
             ErrorCode::NetworkDisabled => "Turn them on in Settings, or import a local file instead.",
             ErrorCode::UpstreamBusy => "Wait {retry_after_s} s and try again, or import an extract file.",
+            ErrorCode::UpstreamFailed => "Try again later, or import an extract file instead.",
             ErrorCode::AreaTooLarge => "Choose a smaller area, or import an .osm.pbf extract for large regions.",
             ErrorCode::FileUnreadable => "Check the path and the file type.",
             ErrorCode::ModelInvalid => {
@@ -347,10 +373,12 @@ impl ErrorCode {
             ErrorCode::InvalidParams => false,
             ErrorCode::NotFound => false,
             ErrorCode::AlreadyExists => false,
+            ErrorCode::Conflict => false,
             ErrorCode::DaemonUnavailable => true,
             ErrorCode::ApprovalPending => true,
             ErrorCode::ApprovalDenied => false,
             ErrorCode::ApprovalExpired => false,
+            ErrorCode::NotAllowed => false,
             ErrorCode::DeviceOffline => true,
             ErrorCode::DevicePending => false,
             ErrorCode::CommandUnknown => false,
@@ -371,6 +399,7 @@ impl ErrorCode {
             ErrorCode::SshFailed => true,
             ErrorCode::NetworkDisabled => false,
             ErrorCode::UpstreamBusy => true,
+            ErrorCode::UpstreamFailed => true,
             ErrorCode::AreaTooLarge => false,
             ErrorCode::FileUnreadable => false,
             ErrorCode::ModelInvalid => false,

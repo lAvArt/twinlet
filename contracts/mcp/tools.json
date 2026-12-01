@@ -15,7 +15,8 @@
     "errors": "Failures return isError=true with structuredContent {error: <error_object>} (errors.json) and text `<title>: <message> Next: <hint>`.",
     "approval": "Tools with x-safety guarded/hardware/write* may return {status:'approval_required', approval, next} with isError=false. Re-call the same tool with identical arguments plus `approval: <approval.id>`.",
     "schemas": "$ref targets point at data-model/defs.schema.json; the MCP server MUST inline them (bundle) before advertising tools, since clients do not resolve external refs.",
-    "limits": "List results are capped (default 100, see each schema) and say `truncated: true` when cut."
+    "limits": "List results are capped (default 100, see each schema) and say `truncated: true` when cut.",
+    "toolsets": "x-toolset names the set a tool belongs to for `twinlet mcp --tools <set,...>`: core, serial, build, sim, map, space, admin."
   },
   "tools": [
     {
@@ -61,7 +62,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": null
+      "x-control-method": null,
+      "x-toolset": "core"
     },
     {
       "name": "system_status",
@@ -206,7 +208,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "system.status"
+      "x-control-method": "system.status",
+      "x-toolset": "core"
     },
     {
       "name": "system_doctor",
@@ -263,7 +266,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "system.doctor"
+      "x-control-method": "system.doctor",
+      "x-toolset": "core"
     },
     {
       "name": "studio_open",
@@ -278,7 +282,8 @@
               "map",
               "sketch",
               "serial",
-              "events"
+              "events",
+              "about"
             ]
           },
           "device_id": {
@@ -313,7 +318,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "studio.open"
+      "x-control-method": "studio.open",
+      "x-toolset": "admin"
     },
     {
       "name": "link_set_lan",
@@ -337,6 +343,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -369,7 +376,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "link.set_lan"
+      "x-control-method": "link.set_lan",
+      "x-toolset": "admin"
     },
     {
       "name": "workspace_export",
@@ -413,7 +421,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "workspace.export"
+      "x-control-method": "workspace.export",
+      "x-toolset": "admin"
     },
     {
       "name": "workspace_import",
@@ -446,6 +455,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -500,7 +510,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "workspace.import"
+      "x-control-method": "workspace.import",
+      "x-toolset": "admin"
     },
     {
       "name": "device_list",
@@ -547,7 +558,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "device.list"
+      "x-control-method": "device.list",
+      "x-toolset": "core"
     },
     {
       "name": "device_show",
@@ -609,7 +621,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "device.show"
+      "x-control-method": "device.show",
+      "x-toolset": "core"
     },
     {
       "name": "device_add",
@@ -679,7 +692,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "device.add"
+      "x-control-method": "device.add",
+      "x-toolset": "core"
     },
     {
       "name": "device_update",
@@ -741,7 +755,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "device.update"
+      "x-control-method": "device.update",
+      "x-toolset": "core"
     },
     {
       "name": "device_remove",
@@ -769,6 +784,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -795,7 +811,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "device.remove"
+      "x-control-method": "device.remove",
+      "x-toolset": "core"
     },
     {
       "name": "device_approve",
@@ -825,6 +842,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -851,7 +869,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "device.approve"
+      "x-control-method": "device.approve",
+      "x-toolset": "core"
     },
     {
       "name": "device_discover",
@@ -933,7 +952,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "device.discover"
+      "x-control-method": "device.discover",
+      "x-toolset": "core"
     },
     {
       "name": "device_logs",
@@ -1004,7 +1024,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "device.logs"
+      "x-control-method": "device.logs",
+      "x-toolset": "core"
     },
     {
       "name": "device_place",
@@ -1054,7 +1075,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "device.place"
+      "x-control-method": "device.place",
+      "x-toolset": "core"
     },
     {
       "name": "device_unplace",
@@ -1092,7 +1114,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "device.unplace"
+      "x-control-method": "device.unplace",
+      "x-toolset": "core"
     },
     {
       "name": "telemetry_latest",
@@ -1147,7 +1170,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "telemetry.latest"
+      "x-control-method": "telemetry.latest",
+      "x-toolset": "core"
     },
     {
       "name": "telemetry_query",
@@ -1258,7 +1282,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "telemetry.query"
+      "x-control-method": "telemetry.query",
+      "x-toolset": "core"
     },
     {
       "name": "telemetry_wait",
@@ -1335,7 +1360,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "telemetry.wait"
+      "x-control-method": "telemetry.wait",
+      "x-toolset": "core"
     },
     {
       "name": "command_list",
@@ -1382,7 +1408,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "command.list"
+      "x-control-method": "command.list",
+      "x-toolset": "core"
     },
     {
       "name": "command_send",
@@ -1419,6 +1446,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -1456,7 +1484,8 @@
         "openWorldHint": false
       },
       "x-safety": "hardware",
-      "x-control-method": "command.send"
+      "x-control-method": "command.send",
+      "x-toolset": "core"
     },
     {
       "name": "command_status",
@@ -1539,7 +1568,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "command.status"
+      "x-control-method": "command.status",
+      "x-toolset": "core"
     },
     {
       "name": "template_list",
@@ -1585,7 +1615,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "template.list"
+      "x-control-method": "template.list",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_list",
@@ -1619,7 +1650,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "sketch.list"
+      "x-control-method": "sketch.list",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_create",
@@ -1671,7 +1703,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sketch.create"
+      "x-control-method": "sketch.create",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_read",
@@ -1721,7 +1754,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "sketch.read"
+      "x-control-method": "sketch.read",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_write",
@@ -1780,7 +1814,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sketch.write"
+      "x-control-method": "sketch.write",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_remove",
@@ -1804,6 +1839,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -1830,7 +1866,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "sketch.remove"
+      "x-control-method": "sketch.remove",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_compile",
@@ -1917,7 +1954,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sketch.compile"
+      "x-control-method": "sketch.compile",
+      "x-toolset": "build"
     },
     {
       "name": "sketch_flash",
@@ -1952,6 +1990,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -2002,7 +2041,8 @@
         "openWorldHint": false
       },
       "x-safety": "hardware",
-      "x-control-method": "sketch.flash"
+      "x-control-method": "sketch.flash",
+      "x-toolset": "build"
     },
     {
       "name": "board_list",
@@ -2059,7 +2099,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "board.list"
+      "x-control-method": "board.list",
+      "x-toolset": "build"
     },
     {
       "name": "board_identify",
@@ -2091,6 +2132,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -2169,7 +2211,60 @@
         "openWorldHint": false
       },
       "x-safety": "write*",
-      "x-control-method": "board.identify"
+      "x-control-method": "board.identify",
+      "x-toolset": "build"
+    },
+    {
+      "name": "board_catalog_update",
+      "title": "Update the board catalogue",
+      "description": "Download the newest board catalogue (which USB ids and start-up messages mean which board) from the Twinlet project repository, verify its checksum, and use it if it is newer. Small download; needs internet features on. Changes nothing on failure.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "revision_before": {
+            "type": "integer"
+          },
+          "revision_fetched": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "boolean"
+          },
+          "boards": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "revision_before",
+          "revision_fetched",
+          "updated",
+          "boards",
+          "sha256",
+          "message"
+        ]
+      },
+      "annotations": {
+        "title": "Update the board catalogue",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "x-safety": "network",
+      "x-control-method": "board.catalog_update",
+      "x-toolset": "build"
     },
     {
       "name": "toolchain_status",
@@ -2248,7 +2343,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "toolchain.status"
+      "x-control-method": "toolchain.status",
+      "x-toolset": "build"
     },
     {
       "name": "toolchain_install_core",
@@ -2280,6 +2376,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -2312,7 +2409,8 @@
         "openWorldHint": true
       },
       "x-safety": "guarded",
-      "x-control-method": "toolchain.install_core"
+      "x-control-method": "toolchain.install_core",
+      "x-toolset": "build"
     },
     {
       "name": "ssh_check",
@@ -2373,7 +2471,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "ssh.check"
+      "x-control-method": "ssh.check",
+      "x-toolset": "build"
     },
     {
       "name": "serial_ports",
@@ -2427,7 +2526,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "serial.ports"
+      "x-control-method": "serial.ports",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_open",
@@ -2496,7 +2596,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "serial.open"
+      "x-control-method": "serial.open",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_close",
@@ -2534,7 +2635,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "serial.close"
+      "x-control-method": "serial.close",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_read",
@@ -2617,7 +2719,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "serial.read"
+      "x-control-method": "serial.read",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_write",
@@ -2650,6 +2753,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -2680,7 +2784,8 @@
         "openWorldHint": false
       },
       "x-safety": "hardware",
-      "x-control-method": "serial.write"
+      "x-control-method": "serial.write",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_adopt",
@@ -2750,7 +2855,62 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "serial.adopt"
+      "x-control-method": "serial.adopt",
+      "x-toolset": "serial"
+    },
+    {
+      "name": "serial_set_board",
+      "title": "Record which board is on a port",
+      "description": "Remember the board the user says is on a port (an FQBN from serial_ports candidates), so compiling and flashing for that port need not ask again. Kept by the adapter's USB serial number. Only call it with the user's answer; never guess. null forgets the choice.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "fqbn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$",
+                "examples": [
+                  "esp32:esp32:esp32s3"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "fqbn"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialPort"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "annotations": {
+        "title": "Record which board is on a port",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-safety": "write",
+      "x-control-method": "serial.set_board",
+      "x-toolset": "serial"
     },
     {
       "name": "serial_request_access",
@@ -2771,6 +2931,7 @@
         "additionalProperties": false
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -2807,7 +2968,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "serial.request_access"
+      "x-control-method": "serial.request_access",
+      "x-toolset": "serial"
     },
     {
       "name": "sim_list",
@@ -2841,7 +3003,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "sim.list"
+      "x-control-method": "sim.list",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_create",
@@ -2901,7 +3064,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.create"
+      "x-control-method": "sim.create",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_update",
@@ -2943,7 +3107,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.update"
+      "x-control-method": "sim.update",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_start",
@@ -2981,7 +3146,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.start"
+      "x-control-method": "sim.start",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_stop",
@@ -3019,7 +3185,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.stop"
+      "x-control-method": "sim.stop",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_remove",
@@ -3061,7 +3228,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.remove"
+      "x-control-method": "sim.remove",
+      "x-toolset": "sim"
     },
     {
       "name": "sim_inject",
@@ -3120,7 +3288,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "sim.inject"
+      "x-control-method": "sim.inject",
+      "x-toolset": "sim"
     },
     {
       "name": "map_show",
@@ -3173,7 +3342,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "map.show"
+      "x-control-method": "map.show",
+      "x-toolset": "map"
     },
     {
       "name": "map_set_home",
@@ -3211,7 +3381,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "map.set_home"
+      "x-control-method": "map.set_home",
+      "x-toolset": "map"
     },
     {
       "name": "map_search",
@@ -3283,7 +3454,8 @@
         "openWorldHint": true
       },
       "x-safety": "network",
-      "x-control-method": "map.search"
+      "x-control-method": "map.search",
+      "x-toolset": "map"
     },
     {
       "name": "map_fetch_area",
@@ -3355,7 +3527,8 @@
         "openWorldHint": true
       },
       "x-safety": "network",
-      "x-control-method": "map.fetch_area"
+      "x-control-method": "map.fetch_area",
+      "x-toolset": "map"
     },
     {
       "name": "map_import_extract",
@@ -3402,7 +3575,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "map.import_extract"
+      "x-control-method": "map.import_extract",
+      "x-toolset": "map"
     },
     {
       "name": "map_remove_area",
@@ -3440,7 +3614,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "map.remove_area"
+      "x-control-method": "map.remove_area",
+      "x-toolset": "map"
     },
     {
       "name": "map_focus",
@@ -3486,7 +3661,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "map.focus"
+      "x-control-method": "map.focus",
+      "x-toolset": "map"
     },
     {
       "name": "map_snapshot",
@@ -3555,7 +3731,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "map.snapshot"
+      "x-control-method": "map.snapshot",
+      "x-toolset": "map"
     },
     {
       "name": "model_list",
@@ -3596,7 +3773,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "model.list"
+      "x-control-method": "model.list",
+      "x-toolset": "map"
     },
     {
       "name": "model_import",
@@ -3654,7 +3832,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "model.import"
+      "x-control-method": "model.import",
+      "x-toolset": "map"
     },
     {
       "name": "model_place",
@@ -3710,7 +3889,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "model.place"
+      "x-control-method": "model.place",
+      "x-toolset": "map"
     },
     {
       "name": "model_unplace",
@@ -3748,7 +3928,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "model.unplace"
+      "x-control-method": "model.unplace",
+      "x-toolset": "map"
     },
     {
       "name": "model_remove",
@@ -3772,6 +3953,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -3798,7 +3980,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "model.remove"
+      "x-control-method": "model.remove",
+      "x-toolset": "map"
     },
     {
       "name": "context_list",
@@ -3832,7 +4015,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "context.list"
+      "x-control-method": "context.list",
+      "x-toolset": "space"
     },
     {
       "name": "context_show",
@@ -3905,7 +4089,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "context.show"
+      "x-control-method": "context.show",
+      "x-toolset": "space"
     },
     {
       "name": "context_create",
@@ -4035,7 +4220,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "context.create"
+      "x-control-method": "context.create",
+      "x-toolset": "space"
     },
     {
       "name": "context_update",
@@ -4110,7 +4296,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "context.update"
+      "x-control-method": "context.update",
+      "x-toolset": "space"
     },
     {
       "name": "context_remove",
@@ -4134,6 +4321,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -4160,7 +4348,8 @@
         "openWorldHint": false
       },
       "x-safety": "guarded",
-      "x-control-method": "context.remove"
+      "x-control-method": "context.remove",
+      "x-toolset": "space"
     },
     {
       "name": "context_assign",
@@ -4206,7 +4395,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "context.assign"
+      "x-control-method": "context.assign",
+      "x-toolset": "space"
     },
     {
       "name": "context_unassign",
@@ -4252,7 +4442,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "context.unassign"
+      "x-control-method": "context.unassign",
+      "x-toolset": "space"
     },
     {
       "name": "context_summary",
@@ -4432,7 +4623,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "context.summary"
+      "x-control-method": "context.summary",
+      "x-toolset": "space"
     },
     {
       "name": "rule_list",
@@ -4481,7 +4673,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "rule.list"
+      "x-control-method": "rule.list",
+      "x-toolset": "space"
     },
     {
       "name": "rule_create",
@@ -4505,6 +4698,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -4531,7 +4725,8 @@
         "openWorldHint": false
       },
       "x-safety": "write*",
-      "x-control-method": "rule.create"
+      "x-control-method": "rule.create",
+      "x-toolset": "space"
     },
     {
       "name": "rule_update",
@@ -4555,6 +4750,7 @@
         ]
       },
       "outputSchema": {
+        "type": "object",
         "anyOf": [
           {
             "type": "object",
@@ -4581,7 +4777,8 @@
         "openWorldHint": false
       },
       "x-safety": "write*",
-      "x-control-method": "rule.update"
+      "x-control-method": "rule.update",
+      "x-toolset": "space"
     },
     {
       "name": "rule_remove",
@@ -4619,7 +4816,8 @@
         "openWorldHint": false
       },
       "x-safety": "write",
-      "x-control-method": "rule.remove"
+      "x-control-method": "rule.remove",
+      "x-toolset": "space"
     },
     {
       "name": "event_list",
@@ -4679,7 +4877,8 @@
         "openWorldHint": false
       },
       "x-safety": "read",
-      "x-control-method": "event.list"
+      "x-control-method": "event.list",
+      "x-toolset": "core"
     }
   ]
 }

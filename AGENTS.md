@@ -57,8 +57,10 @@ Each step is one tool call and why.
 2. Only if `access` is `denied`: tell the user, then `serial_request_access` (the system shows its own password
    prompt; it works immediately, no log-out). If access is `ok`, never call it.
 3. `board_identify {"port": "/dev/ttyACM0"}` (passive) when several `candidates` remain. If it still cannot
-   decide, ask the user which board they have. `probe: "reset"` restarts the board to read its start-up line and
-   needs approval.
+   decide, ask the user which board they have, then record the answer with `serial_set_board {"port":
+   "/dev/ttyACM0", "fqbn": "esp32:esp32:esp32s3"}` so nobody is asked again. `probe: "reset"` restarts the board to
+   read its start-up line and needs approval. If a new board is not recognised at all, `board_catalog_update`
+   fetches the newest board catalogue (small download, checksum-verified).
 4. `serial_open {"port": "/dev/ttyACM0"}`: opens without resetting the board. If the board already speaks the
    Twinlet protocol it becomes a device by itself.
 5. `serial_read {"port": "/dev/ttyACM0", "wait_s": 5}`, then again with `since_seq` = the last `next_seq`: see

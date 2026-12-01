@@ -298,6 +298,8 @@ pub enum StudioOpenParamsView {
     Serial,
     #[serde(rename = "events")]
     Events,
+    #[serde(rename = "about")]
+    About,
 }
 
 impl StudioOpenParamsView {
@@ -307,6 +309,7 @@ impl StudioOpenParamsView {
         StudioOpenParamsView::Sketch,
         StudioOpenParamsView::Serial,
         StudioOpenParamsView::Events,
+        StudioOpenParamsView::About,
     ];
 
     /// The wire spelling.
@@ -316,6 +319,7 @@ impl StudioOpenParamsView {
             StudioOpenParamsView::Sketch => "sketch",
             StudioOpenParamsView::Serial => "serial",
             StudioOpenParamsView::Events => "events",
+            StudioOpenParamsView::About => "about",
         }
     }
 }
@@ -343,6 +347,18 @@ pub struct StudioOpenResult {
     pub opened: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub already_open: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemOpenUrlParams {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemOpenUrlResult {
+    pub opened: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -378,6 +394,61 @@ pub struct WifiSetParams {
 #[serde(deny_unknown_fields)]
 pub struct WifiSetResult {
     pub ok: ConstBool<true>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsShowParams {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsShowResult {
+    pub settings: Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsSetParamsRendering {
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "software")]
+    Software,
+}
+
+impl SettingsSetParamsRendering {
+    /// Every value, in contract order.
+    pub const ALL: &'static [SettingsSetParamsRendering] =
+        &[SettingsSetParamsRendering::Auto, SettingsSetParamsRendering::Software];
+
+    /// The wire spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SettingsSetParamsRendering::Auto => "auto",
+            SettingsSetParamsRendering::Software => "software",
+        }
+    }
+}
+
+impl std::fmt::Display for SettingsSetParamsRendering {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSetParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_mode: Option<ApprovalModeSetting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendering: Option<SettingsSetParamsRendering>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSetResult {
+    pub settings: Settings,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1337,6 +1408,27 @@ pub type BoardIdentifyResult = Approvable<BoardIdentifyDone>;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct BoardCatalogUpdateParams {
+    /// A mirror or test server; default urls.boards_catalog. The checksum is read from <url>.sha256 unless sha256 is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardCatalogUpdateResult {
+    pub revision_before: i64,
+    pub revision_fetched: i64,
+    pub updated: bool,
+    pub boards: i64,
+    pub sha256: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ToolchainStatusParams {}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1712,6 +1804,19 @@ pub struct SerialAdoptResult {
     /// Metrics parsed from the most recent line, as a preview.
     #[serde(default)]
     pub sample: Option<JsonObject>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SerialSetBoardParams {
+    pub port: String,
+    pub fqbn: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SerialSetBoardResult {
+    pub port: SerialPort,
 }
 
 /// udev (default): installs one rule file, works immediately. group: adds the user to `uucp`, needs log out and back in.
@@ -2960,6 +3065,14 @@ pub const METHODS: &[MethodInfo] = &[
         notes: None,
     },
     MethodInfo {
+        name: "system.open_url",
+        owner: Owner::Daemon,
+        safety: Safety::Write,
+        mcp_tool: None,
+        summary: "Open one of Twinlet's own links (project.json urls.open_allowed) in the user's default browser. Any other address is INVALID_PARAMS.",
+        notes: None,
+    },
+    MethodInfo {
         name: "wifi.list",
         owner: Owner::Daemon,
         safety: Safety::Read,
@@ -2973,6 +3086,22 @@ pub const METHODS: &[MethodInfo] = &[
         safety: Safety::Human,
         mcp_tool: None,
         summary: "Save or delete a Wi-Fi network for provisioning boards. Stored in secrets.json.",
+        notes: None,
+    },
+    MethodInfo {
+        name: "settings.show",
+        owner: Owner::Daemon,
+        safety: Safety::Read,
+        mcp_tool: None,
+        summary: "The settings a person can change in the studio: approval mode, internet features, rendering.",
+        notes: None,
+    },
+    MethodInfo {
+        name: "settings.set",
+        owner: Owner::Daemon,
+        safety: Safety::Human,
+        mcp_tool: None,
+        summary: "Change settings (written to config.toml). Only a person: the shell plugin or a studio session; agents get NOT_ALLOWED.",
         notes: None,
     },
     MethodInfo {
@@ -3212,6 +3341,14 @@ pub const METHODS: &[MethodInfo] = &[
         ),
     },
     MethodInfo {
+        name: "board.catalog_update",
+        owner: Owner::Forge,
+        safety: Safety::Network,
+        mcp_tool: Some("board_catalog_update"),
+        summary: "Fetch a newer board catalogue (boards.json) from the project repository (project.json urls.boards_catalog), verify its SHA-256, and use it if its revision is higher. A failure changes nothing.",
+        notes: None,
+    },
+    MethodInfo {
         name: "toolchain.status",
         owner: Owner::Forge,
         safety: Safety::Read,
@@ -3283,6 +3420,14 @@ pub const METHODS: &[MethodInfo] = &[
         safety: Safety::Write,
         mcp_tool: Some("serial_adopt"),
         summary: "Register the board on a port as a device.",
+        notes: None,
+    },
+    MethodInfo {
+        name: "serial.set_board",
+        owner: Owner::Daemon,
+        safety: Safety::Write,
+        mcp_tool: Some("serial_set_board"),
+        summary: "Remember which board is on a port (the person's answer to 'which board is this?'), kept by the adapter's USB serial number. null forgets it.",
         notes: None,
     },
     MethodInfo {
@@ -3583,8 +3728,11 @@ pub fn reserialize_params(
         "approval.decide" => rt::<ApprovalDecideParams>(value),
         "theme.show" => rt::<ThemeShowParams>(value),
         "studio.open" => rt::<StudioOpenParams>(value),
+        "system.open_url" => rt::<SystemOpenUrlParams>(value),
         "wifi.list" => rt::<WifiListParams>(value),
         "wifi.set" => rt::<WifiSetParams>(value),
+        "settings.show" => rt::<SettingsShowParams>(value),
+        "settings.set" => rt::<SettingsSetParams>(value),
         "link.set_lan" => rt::<LinkSetLanParams>(value),
         "workspace.export" => rt::<WorkspaceExportParams>(value),
         "workspace.import" => rt::<WorkspaceImportParams>(value),
@@ -3614,6 +3762,7 @@ pub fn reserialize_params(
         "sketch.flash" => rt::<SketchFlashParams>(value),
         "board.list" => rt::<BoardListParams>(value),
         "board.identify" => rt::<BoardIdentifyParams>(value),
+        "board.catalog_update" => rt::<BoardCatalogUpdateParams>(value),
         "toolchain.status" => rt::<ToolchainStatusParams>(value),
         "toolchain.install_core" => rt::<ToolchainInstallCoreParams>(value),
         "ssh.check" => rt::<SshCheckParams>(value),
@@ -3623,6 +3772,7 @@ pub fn reserialize_params(
         "serial.read" => rt::<SerialReadParams>(value),
         "serial.write" => rt::<SerialWriteParams>(value),
         "serial.adopt" => rt::<SerialAdoptParams>(value),
+        "serial.set_board" => rt::<SerialSetBoardParams>(value),
         "serial.request_access" => rt::<SerialRequestAccessParams>(value),
         "sim.list" => rt::<SimListParams>(value),
         "sim.create" => rt::<SimCreateParams>(value),
@@ -3681,8 +3831,11 @@ pub fn reserialize_result(
         "approval.decide" => rt::<ApprovalDecideResult>(value),
         "theme.show" => rt::<ThemeShowResult>(value),
         "studio.open" => rt::<StudioOpenResult>(value),
+        "system.open_url" => rt::<SystemOpenUrlResult>(value),
         "wifi.list" => rt::<WifiListResult>(value),
         "wifi.set" => rt::<WifiSetResult>(value),
+        "settings.show" => rt::<SettingsShowResult>(value),
+        "settings.set" => rt::<SettingsSetResult>(value),
         "link.set_lan" => rt::<LinkSetLanResult>(value),
         "workspace.export" => rt::<WorkspaceExportResult>(value),
         "workspace.import" => rt::<WorkspaceImportResult>(value),
@@ -3712,6 +3865,7 @@ pub fn reserialize_result(
         "sketch.flash" => rt::<SketchFlashResult>(value),
         "board.list" => rt::<BoardListResult>(value),
         "board.identify" => rt::<BoardIdentifyResult>(value),
+        "board.catalog_update" => rt::<BoardCatalogUpdateResult>(value),
         "toolchain.status" => rt::<ToolchainStatusResult>(value),
         "toolchain.install_core" => rt::<ToolchainInstallCoreResult>(value),
         "ssh.check" => rt::<SshCheckResult>(value),
@@ -3721,6 +3875,7 @@ pub fn reserialize_result(
         "serial.read" => rt::<SerialReadResult>(value),
         "serial.write" => rt::<SerialWriteResult>(value),
         "serial.adopt" => rt::<SerialAdoptResult>(value),
+        "serial.set_board" => rt::<SerialSetBoardResult>(value),
         "serial.request_access" => rt::<SerialRequestAccessResult>(value),
         "sim.list" => rt::<SimListResult>(value),
         "sim.create" => rt::<SimCreateResult>(value),
@@ -3768,6 +3923,7 @@ pub const SERIAL_SERVICE_METHODS: &[&str] = &[
     "serial.read",
     "serial.write",
     "serial.adopt",
+    "serial.set_board",
     "serial.request_access",
 ];
 
@@ -3783,6 +3939,7 @@ pub const FORGE_SERVICE_METHODS: &[&str] = &[
     "sketch.flash",
     "board.list",
     "board.identify",
+    "board.catalog_update",
     "toolchain.status",
     "toolchain.install_core",
     "ssh.check",
@@ -3981,6 +4138,19 @@ pub mod method {
         type Result = super::StudioOpenResult;
     }
 
+    /// Open one of Twinlet's own links (project.json urls.open_allowed) in the user's default browser. Any other address is INVALID_PARAMS.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct SystemOpenUrl;
+
+    impl Method for SystemOpenUrl {
+        const NAME: &'static str = "system.open_url";
+        const OWNER: Owner = Owner::Daemon;
+        const SAFETY: Safety = Safety::Write;
+        const MCP_TOOL: Option<&'static str> = None;
+        type Params = super::SystemOpenUrlParams;
+        type Result = super::SystemOpenUrlResult;
+    }
+
     /// Saved Wi-Fi network names (never passwords).
     #[derive(Debug, Clone, Copy, Default)]
     pub struct WifiList;
@@ -4005,6 +4175,32 @@ pub mod method {
         const MCP_TOOL: Option<&'static str> = None;
         type Params = super::WifiSetParams;
         type Result = super::WifiSetResult;
+    }
+
+    /// The settings a person can change in the studio: approval mode, internet features, rendering.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct SettingsShow;
+
+    impl Method for SettingsShow {
+        const NAME: &'static str = "settings.show";
+        const OWNER: Owner = Owner::Daemon;
+        const SAFETY: Safety = Safety::Read;
+        const MCP_TOOL: Option<&'static str> = None;
+        type Params = super::SettingsShowParams;
+        type Result = super::SettingsShowResult;
+    }
+
+    /// Change settings (written to config.toml). Only a person: the shell plugin or a studio session; agents get NOT_ALLOWED.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct SettingsSet;
+
+    impl Method for SettingsSet {
+        const NAME: &'static str = "settings.set";
+        const OWNER: Owner = Owner::Daemon;
+        const SAFETY: Safety = Safety::Human;
+        const MCP_TOOL: Option<&'static str> = None;
+        type Params = super::SettingsSetParams;
+        type Result = super::SettingsSetResult;
     }
 
     /// Allow or stop devices on the local network connecting.
@@ -4384,6 +4580,19 @@ pub mod method {
         type Result = super::BoardIdentifyResult;
     }
 
+    /// Fetch a newer board catalogue (boards.json) from the project repository (project.json urls.boards_catalog), verify its SHA-256, and use it if its revision is higher. A failure changes nothing.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct BoardCatalogUpdate;
+
+    impl Method for BoardCatalogUpdate {
+        const NAME: &'static str = "board.catalog_update";
+        const OWNER: Owner = Owner::Forge;
+        const SAFETY: Safety = Safety::Network;
+        const MCP_TOOL: Option<&'static str> = Some("board_catalog_update");
+        type Params = super::BoardCatalogUpdateParams;
+        type Result = super::BoardCatalogUpdateResult;
+    }
+
     /// arduino-cli and cores.
     #[derive(Debug, Clone, Copy, Default)]
     pub struct ToolchainStatus;
@@ -4499,6 +4708,19 @@ pub mod method {
         const MCP_TOOL: Option<&'static str> = Some("serial_adopt");
         type Params = super::SerialAdoptParams;
         type Result = super::SerialAdoptResult;
+    }
+
+    /// Remember which board is on a port (the person's answer to 'which board is this?'), kept by the adapter's USB serial number. null forgets it.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct SerialSetBoard;
+
+    impl Method for SerialSetBoard {
+        const NAME: &'static str = "serial.set_board";
+        const OWNER: Owner = Owner::Daemon;
+        const SAFETY: Safety = Safety::Write;
+        const MCP_TOOL: Option<&'static str> = Some("serial_set_board");
+        type Params = super::SerialSetBoardParams;
+        type Result = super::SerialSetBoardResult;
     }
 
     /// Ask the user to allow USB serial access (one-time system prompt).
