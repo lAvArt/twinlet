@@ -3,3 +3,6 @@
 /studio/test/out/
 *.pkg.tar.*
 HANDOFF.local.md
+__pycache__/
+*.pyc
+/dist/
