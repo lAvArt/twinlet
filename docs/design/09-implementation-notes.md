@@ -162,6 +162,6 @@ WP3's scope implements it).
 
 ### Release
 
-`dev/release` is the only way the artifact is built; see its header. The tarball's time stamp is the last commit that
-changed anything but `runtime.lock.json`, so pinning the hashes does not change them. Two builds of the same commit in
+`dev/release` is the only way the artifact is built; see its header. The tarball's time stamp is fixed (1980-01-01), so the
+archive depends only on the binary and pinning the hashes (or a documentation commit) does not change them. Two builds of the same commit in
 different folders and target directories produce the same bytes (docs/qa/REPORT.md has the hashes).

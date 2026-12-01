@@ -9,8 +9,8 @@
 #   1. studio/map/fetch-vendor.sh: the two web libraries the studio embeds, checksum-verified (network once; the files
 #      stay in studio/map/vendor/, git-ignored);
 #   2. cargo build --release --locked --target <arch>-unknown-linux-musl -p twinlet with every machine-specific path
-#      remapped (repository, cargo home, rustup home, target folder) and SOURCE_DATE_EPOCH from the last commit, so the
-#      same commit and toolchain give the same bytes on any machine and in any folder;
+#      remapped (repository, cargo home, rustup home, target folder), so the same sources and toolchain give the same
+#      bytes on any machine and in any folder;
 #   3. checks the binary is static ("not a dynamic executable") and runs `twinlet --version`;
 #   4. packs dist/twinlet-<version>-<arch>-linux-musl.tar.gz holding exactly one regular file, `twinlet` (sorted, fixed
 #      mtime/owner, gzip without a name or time stamp), and writes dist/SHA256SUMS;
@@ -38,9 +38,9 @@ done
 target=$arch-unknown-linux-musl
 version=$(python3 -c 'import json;print(json.load(open("contracts/project.json"))["version"])')
 asset=twinlet-$version-$arch-linux-musl.tar.gz
-# The time of the last commit that changed anything but runtime.lock.json: writing the hashes into the lock (one
-# more commit) must not change the tarball's time stamps and so its hash.
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct -- . ':(exclude)runtime.lock.json' 2>/dev/null || echo 0)}
+# The tarball's time stamp is fixed (1980-01-01, the zip epoch): the archive then depends only on the binary, so
+# documentation commits and the commit that pins the hashes in runtime.lock.json do not change its hash.
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-315532800}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target}
 mkdir -p "$out"
 
