@@ -1,0 +1,4 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+edition = "2024"
+max_width = 120

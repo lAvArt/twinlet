@@ -1,0 +1,99 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# The Twinlet runtime workspace. Every dependency any crate is expected to need is pinned here once
+# (docs/design/07-work-packages.md, "Pinned"), so parallel work packages only add `dep.workspace = true`
+# lines to their own crate manifests and never edit this file.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/twinlet",
+    "crates/twinlet-proto",
+    "crates/twinlet-daemon",
+    "crates/twinlet-serial",
+    "crates/twinlet-forge",
+    "crates/twinlet-geo",
+    "crates/twinlet-cli",
+    "crates/twinlet-sim",
+]
+default-members = ["crates/twinlet"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = ["Twinise and LAS Leicester Ltd"]
+repository = "https://github.com/lAvArt/twinlet"
+publish = false
+
+[workspace.dependencies]
+# Workspace crates.
+twinlet-proto = { path = "crates/twinlet-proto" }
+twinlet-daemon = { path = "crates/twinlet-daemon" }
+twinlet-serial = { path = "crates/twinlet-serial" }
+twinlet-forge = { path = "crates/twinlet-forge" }
+twinlet-geo = { path = "crates/twinlet-geo" }
+twinlet-cli = { path = "crates/twinlet-cli" }
+twinlet-sim = { path = "crates/twinlet-sim" }
+
+# Async runtime and plumbing.
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "process", "fs", "signal"] }
+tokio-util = { version = "0.7.20", features = ["codec", "rt"] }
+async-trait = "0.1.92"
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+
+# Serialisation. `preserve_order` keeps object keys in the order they were written, so canned answers and
+# re-serialised contract examples read the same way the contracts do.
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+toml_edit = { version = "0.25.21", features = ["serde"] }
+
+# Errors, logging, command line.
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+
+# Crypto for TLP authentication.
+hmac = "0.13.0"
+sha2 = "0.11.3"
+base64 = "0.23.1"
+hex = "0.4.3"
+rand = "0.10.4"
+
+# Storage, devices, discovery.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+# No `libudev` feature: the release is a static musl binary and ports are enumerated from sysfs.
+serialport = { version = "4.10.1", default-features = false }
+mdns-sd = "0.22.0"
+nix = { version = "0.32.0", features = ["fs", "process", "signal", "socket", "term", "user", "ioctl"] }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio"] }
+
+# MCP server.
+rmcp = { version = "3.12.0", features = ["server", "transport-io", "elicitation", "client", "transport-child-process"] }
+
+# Loopback studio server.
+axum = { version = "0.8.9", features = ["ws"] }
+tokio-tungstenite = "0.30.0"
+include_dir = "0.7.4"
+
+# Map data.
+osmpbf = "0.3.8"
+quick-xml = "0.42.0"
+geo = "0.34.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+
+# Contract validation. Used at run time by twinlet-proto (mock-control, `-32602` checks) and in tests.
+jsonschema = { version = "0.64.0", default-features = false }
+
+# Test-only helpers.
+tempfile = "3.27.0"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "unwind"

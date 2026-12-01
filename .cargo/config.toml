@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Only used for the static release target: C dependencies (bundled SQLite, the TLS library) need a musl
+# C compiler. See dev/musl-cc for how one is found. Builds for the host are unaffected.
+[env]
+CC_x86_64_unknown_linux_musl = { value = "dev/musl-cc", relative = true }
+
+# A plain static executable (not static-PIE), so `ldd` reports "not a dynamic executable" as the WP1
+# acceptance check expects. Trade-off recorded in docs/design/09-implementation-notes.md: static-PIE
+# would add ASLR for the executable image; switching back means deleting these two lines and accepting
+# ldd's "statically linked" in dev/build.
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-C", "relocation-model=static"]

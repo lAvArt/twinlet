@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# C compiler for the x86_64-unknown-linux-musl target (bundled SQLite and the TLS library are C).
+# .cargo/config.toml points CC_x86_64_unknown_linux_musl here, so a plain
+#   cargo build --release --target x86_64-unknown-linux-musl -p twinlet
+# works without exporting anything. A distribution `musl-gcc` is used when present; otherwise Zig's
+# bundled musl toolchain (`zig cc`), found on PATH or in a mise install (`mise install zig@0.15.2`,
+# no account needed). Zig expects its own target spelling, so the clang-style --target flag that
+# cc-rs passes is replaced.
+set -euo pipefail
+
+if command -v musl-gcc >/dev/null 2>&1; then
+  exec musl-gcc "$@"
+fi
+
+zig=""
+# A mise shim may be on PATH without a version selected, so a PATH zig counts only if it runs.
+if command -v zig >/dev/null 2>&1 && zig version >/dev/null 2>&1; then
+  zig="$(command -v zig)"
+else
+  for candidate in "${XDG_DATA_HOME:-$HOME/.local/share}"/mise/installs/zig/*/zig; do
+    [ -x "$candidate" ] && zig="$candidate"
+  done
+fi
+if [ -z "$zig" ]; then
+  echo "dev/musl-cc: no musl C compiler found. Install one of: musl (provides musl-gcc), or Zig (for example 'mise install zig@0.15.2')." >&2
+  exit 127
+fi
+
+args=()
+skip_next=0
+for a in "$@"; do
+  if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
+  case "$a" in
+    --target=*|-target=*) ;;
+    -target|--target) skip_next=1 ;;
+    *) args+=("$a") ;;
+  esac
+done
+# zig cc turns on UBSan for unoptimised C (aws-lc builds its entropy source with -O0), whose runtime
+# is not linked into a Rust binary: switch it off.
+exec "$zig" cc -target x86_64-linux-musl -fno-sanitize=undefined "${args[@]}"
