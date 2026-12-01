@@ -1,0 +1,489 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://twinlet.invalid/contracts/viewer/bridge.json",
+  "title": "Twinlet 3D viewer bridge",
+  "description": "The map view is one ES module inside the studio web app (studio/map/). The rest of the studio drives it only through this interface: `const map = await createMapView(element, {dataBase})`, then `map.call(name, payload)` (returns a Promise of the result) and `map.on(name, fn)` for events. Nothing else is shared, so the map and the studio shell can be built by different people.",
+  "urls": {
+    "area_layer": "<dataBase>/areas/<area_id>/<layer>.geojson",
+    "model_file": "<dataBase>/models/<model_id>/model.obj",
+    "model_mtl": "<dataBase>/models/<model_id>/model.mtl",
+    "dataBase": "`/data` when served by the daemon; a fixtures directory in studio/map/dev.html for standalone development and tests."
+  },
+  "calls": {
+    "setTheme": {
+      "payload": {
+        "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Theme"
+      },
+      "result": null,
+      "notes": "Restyle live, no reload, within 100 ms."
+    },
+    "setAreas": {
+      "payload": {
+        "type": "array",
+        "items": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Area"
+        }
+      },
+      "result": null,
+      "notes": "Full list; viewer loads new ones, drops missing ones."
+    },
+    "setDevices": {
+      "payload": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/ViewDevice"
+        }
+      },
+      "result": null
+    },
+    "setContexts": {
+      "payload": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/ViewContext"
+        }
+      },
+      "result": null
+    },
+    "setModels": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelAsset"
+            }
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelInstance"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "assets",
+          "instances"
+        ]
+      },
+      "result": null
+    },
+    "setCamera": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+          },
+          "animate": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera"
+        ]
+      },
+      "result": null
+    },
+    "getCamera": {
+      "payload": null,
+      "result": {
+        "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+      }
+    },
+    "fit": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "area_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "all": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+      }
+    },
+    "setSelection": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "device",
+                  "context",
+                  "model",
+                  "building"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": null
+    },
+    "setMode": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "navigate",
+              "place_device",
+              "place_model",
+              "draw_context",
+              "pick_building"
+            ]
+          },
+          "subject_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ]
+      },
+      "result": null,
+      "notes": "place_*: next click emits `placed`. draw_context: clicks add vertices, Enter/double-click closes and emits `contextDrawn`, Esc cancels. Always returns to navigate afterwards."
+    },
+    "setOptions": {
+      "payload": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "boolean"
+          },
+          "attribution": {
+            "type": "boolean",
+            "description": "Cannot be set false while any OSM area is shown."
+          },
+          "reduced_motion": {
+            "type": "boolean"
+          },
+          "max_fps": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": null
+    },
+    "whenIdle": {
+      "payload": null,
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "notes": "Resolves when all sources are loaded and a frame has been painted. Used by snapshot."
+    }
+  },
+  "events": {
+    "ready": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "webgl": {
+          "type": "string",
+          "description": "Renderer string."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ]
+    },
+    "picked": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "device",
+            "context",
+            "model",
+            "building",
+            "none"
+          ]
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lon": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "placed": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "subject_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Position"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "position"
+      ]
+    },
+    "contextDrawn": {
+      "type": "object",
+      "properties": {
+        "footprint": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Polygon"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "footprint"
+      ]
+    },
+    "buildingPicked": {
+      "type": "object",
+      "properties": {
+        "footprint": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Polygon"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "footprint",
+        "height_m"
+      ]
+    },
+    "cameraChanged": {
+      "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+    },
+    "modeChanged": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ]
+    }
+  },
+  "$defs": {
+    "ViewDevice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Position"
+        },
+        "status": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/DeviceStatus"
+        },
+        "simulated": {
+          "type": "boolean"
+        },
+        "badge": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Short text beside the marker, e.g. `21.4 C`."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "triggered"
+          ]
+        },
+        "pulse": {
+          "type": "boolean",
+          "description": "True for one call when fresh telemetry arrived; viewer plays a single ring."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "position",
+        "status"
+      ]
+    },
+    "ViewContext": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "footprint": {
+          "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Polygon"
+        },
+        "base_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "triggered",
+            "unknown"
+          ]
+        },
+        "badge": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "footprint",
+        "tone",
+        "state"
+      ]
+    }
+  }
+}

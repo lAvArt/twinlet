@@ -1,0 +1,13 @@
+{"dir":"h2d","msg":{"t":"challenge","v":1,"nonce":"000102030405060708090a0b0c0d0e0f","host":"omarchy"}}
+{"dir":"d2h","msg":{"t":"hello","v":1,"uid":"esp32-a1b2c3","id":"desk-sensor","fw":{"name":"blink-report","ver":"0.1.0","build":"9f2c1a7e"},"board":"esp32:esp32:esp32","mac":"eeb9543696e3ec98b8cf127c6c08bf461047100602c5c42feaf291d590236386","cn":"101112131415161718191a1b1c1d1e1f","metrics":[{"k":"temp","u":"C","kind":"number"},{"k":"led","kind":"boolean"}],"cmds":[{"n":"led","args":{"on":"bool"}},{"n":"identify"}],"max_line":1024}}
+{"dir":"h2d","msg":{"t":"welcome","v":1,"id":"desk-sensor","time":1796140800000,"interval_ms":5000,"state":"approved","mac":"59c078b45d722fb04f8f7c0563d74887c654e5fc86e046f60bf1ff481f4be554"}}
+{"dir":"d2h","msg":{"t":"tel","ts":1796140805000,"m":{"temp":21.4,"led":false}}}
+{"dir":"d2h","msg":{"t":"log","lvl":"info","msg":"sensor ready"}}
+{"dir":"h2d","msg":{"t":"cmd","id":"c_0001","name":"led","args":{"on":true},"ttl_ms":10000}}
+{"dir":"d2h","msg":{"t":"ack","id":"c_0001","ok":true,"result":{"led":true}}}
+{"dir":"d2h","msg":{"t":"tel","ts":1796140810000,"m":{"temp":21.5,"led":true}}}
+{"dir":"h2d","msg":{"t":"ping"}}
+{"dir":"d2h","msg":{"t":"pong"}}
+{"dir":"h2d","msg":{"t":"cfg","id":"c_0002","interval_ms":1000}}
+{"dir":"d2h","msg":{"t":"ack","id":"c_0002","ok":true}}
+{"dir":"d2h","msg":{"t":"bye","reason":"reboot","back_in_s":5}}

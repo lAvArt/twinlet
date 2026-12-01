@@ -1,0 +1,23 @@
+{
+  "id": "studio-too-warm",
+  "name": "Studio too warm",
+  "enabled": true,
+  "scope": {
+    "context_id": "studio"
+  },
+  "kind": "threshold",
+  "metric": "temp",
+  "aggregate": "avg",
+  "window_s": 300,
+  "op": "gt",
+  "value": 28,
+  "hold_s": 60,
+  "actions": [
+    {
+      "type": "notify",
+      "message": "The studio is above 28 C"
+    }
+  ],
+  "state": "ok",
+  "since": null
+}

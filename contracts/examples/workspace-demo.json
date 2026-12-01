@@ -1,0 +1,221 @@
+{
+  "twinlet_workspace": 1,
+  "exported_at": 1796140800000,
+  "home": {
+    "lat": 41.0259,
+    "lon": 28.9736,
+    "zoom": 16.5,
+    "label": "Demo"
+  },
+  "devices": [
+    {
+      "id": "desk-sensor",
+      "name": "Desk sensor",
+      "kind": "arduino",
+      "simulated": false,
+      "uid": "esp32-a1b2c3",
+      "board": "esp32:esp32:esp32",
+      "transport": {
+        "type": "tcp",
+        "peer": "192.168.1.57:51234"
+      },
+      "status": "online",
+      "last_seen": 1796140810000,
+      "firmware": {
+        "name": "blink-report",
+        "ver": "0.1.0",
+        "build": "9f2c1a7e",
+        "sketch_id": "blink"
+      },
+      "metrics": [
+        {
+          "key": "temp",
+          "unit": "C",
+          "kind": "number"
+        },
+        {
+          "key": "led",
+          "kind": "boolean"
+        }
+      ],
+      "commands": [
+        {
+          "name": "led",
+          "args": {
+            "on": "bool"
+          }
+        },
+        {
+          "name": "identify"
+        }
+      ],
+      "position": {
+        "lat": 41.0259,
+        "lon": 28.9736,
+        "height_m": 7.5,
+        "heading_deg": 0
+      },
+      "interval_ms": 5000,
+      "tags": [
+        "demo"
+      ],
+      "notes": "",
+      "created_at": 1796140800000
+    }
+  ],
+  "contexts": [
+    {
+      "id": "studio",
+      "name": "Studio",
+      "description": "First floor workroom",
+      "footprint": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              28.973,
+              41.0255
+            ],
+            [
+              28.9742,
+              41.0255
+            ],
+            [
+              28.9742,
+              41.0263
+            ],
+            [
+              28.973,
+              41.0263
+            ],
+            [
+              28.973,
+              41.0255
+            ]
+          ]
+        ]
+      },
+      "base_m": 4,
+      "height_m": 4,
+      "members": [
+        {
+          "device_id": "desk-sensor",
+          "metrics": [
+            "temp"
+          ]
+        }
+      ],
+      "auto_include": true,
+      "tone": 1,
+      "tags": [],
+      "created_at": 1796140800000
+    }
+  ],
+  "rules": [
+    {
+      "id": "studio-too-warm",
+      "name": "Studio too warm",
+      "enabled": true,
+      "scope": {
+        "context_id": "studio"
+      },
+      "kind": "threshold",
+      "metric": "temp",
+      "aggregate": "avg",
+      "window_s": 300,
+      "op": "gt",
+      "value": 28,
+      "hold_s": 60,
+      "actions": [
+        {
+          "type": "notify",
+          "message": "The studio is above 28 C"
+        }
+      ],
+      "state": "ok",
+      "since": null
+    }
+  ],
+  "sims": [
+    {
+      "id": "sim-climate",
+      "name": "Simulated climate sensor",
+      "firmware": {
+        "name": "twinlet-sim",
+        "ver": "0.1.0"
+      },
+      "interval_ms": 2000,
+      "metrics": [
+        {
+          "key": "temp",
+          "unit": "C",
+          "kind": "number",
+          "signal": {
+            "kind": "sum",
+            "of": [
+              {
+                "kind": "sine",
+                "min": 19,
+                "max": 25,
+                "period_s": 600
+              },
+              {
+                "kind": "noise",
+                "mean": 0,
+                "sd": 0.15
+              }
+            ],
+            "round": 1
+          }
+        },
+        {
+          "key": "hum",
+          "unit": "%",
+          "kind": "number",
+          "signal": {
+            "kind": "walk",
+            "start": 45,
+            "step": 0.4,
+            "min": 30,
+            "max": 70,
+            "round": 0
+          }
+        },
+        {
+          "key": "led",
+          "kind": "boolean",
+          "signal": {
+            "kind": "state",
+            "key": "led"
+          }
+        }
+      ],
+      "state": {
+        "led": false
+      },
+      "commands": [
+        {
+          "name": "led",
+          "args": {
+            "on": "bool"
+          },
+          "set": {
+            "led": "$args.on"
+          }
+        },
+        {
+          "name": "identify",
+          "delay_ms": 300
+        }
+      ],
+      "faults": {
+        "latency_ms": 0
+      },
+      "seed": 7,
+      "time_scale": 1
+    }
+  ],
+  "model_instances": [],
+  "areas": [],
+  "models": []
+}

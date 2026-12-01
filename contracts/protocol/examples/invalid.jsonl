@@ -1,0 +1,6 @@
+{"why":"missing t","msg":{"m":{"temp":1}}}
+{"why":"metric key uppercase","msg":{"t":"tel","m":{"Temp":1}}}
+{"why":"hello without fw","msg":{"t":"hello","v":1,"uid":"x"}}
+{"why":"ack without ok","msg":{"t":"ack","id":"c_1"}}
+{"why":"nested metric value","msg":{"t":"tel","m":{"temp":{"v":1}}}}
+{"why":"empty telemetry","msg":{"t":"tel","m":{}}}

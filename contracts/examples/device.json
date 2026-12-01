@@ -1,0 +1,54 @@
+{
+  "id": "desk-sensor",
+  "name": "Desk sensor",
+  "kind": "arduino",
+  "simulated": false,
+  "uid": "esp32-a1b2c3",
+  "board": "esp32:esp32:esp32",
+  "transport": {
+    "type": "tcp",
+    "peer": "192.168.1.57:51234"
+  },
+  "status": "online",
+  "last_seen": 1796140810000,
+  "firmware": {
+    "name": "blink-report",
+    "ver": "0.1.0",
+    "build": "9f2c1a7e",
+    "sketch_id": "blink"
+  },
+  "metrics": [
+    {
+      "key": "temp",
+      "unit": "C",
+      "kind": "number"
+    },
+    {
+      "key": "led",
+      "kind": "boolean"
+    }
+  ],
+  "commands": [
+    {
+      "name": "led",
+      "args": {
+        "on": "bool"
+      }
+    },
+    {
+      "name": "identify"
+    }
+  ],
+  "position": {
+    "lat": 41.0259,
+    "lon": 28.9736,
+    "height_m": 7.5,
+    "heading_deg": 0
+  },
+  "interval_ms": 5000,
+  "tags": [
+    "demo"
+  ],
+  "notes": "",
+  "created_at": 1796140800000
+}

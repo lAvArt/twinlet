@@ -1,0 +1,12 @@
+{
+  "$comment": "Test vector for hello.mac. Every implementation (daemon, simulator, Arduino library, Python library) must reproduce `mac`.",
+  "key_base64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nonce": "000102030405060708090a0b0c0d0e0f",
+  "uid": "esp32-a1b2c3",
+  "message_ascii": "000102030405060708090a0b0c0d0e0f:esp32-a1b2c3",
+  "mac": "eeb9543696e3ec98b8cf127c6c08bf461047100602c5c42feaf291d590236386",
+  "cn": "101112131415161718191a1b1c1d1e1f",
+  "host_message_ascii": "101112131415161718191a1b1c1d1e1f:000102030405060708090a0b0c0d0e0f:host",
+  "host_mac": "59c078b45d722fb04f8f7c0563d74887c654e5fc86e046f60bf1ff481f4be554"
+}

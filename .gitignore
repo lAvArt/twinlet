@@ -1,0 +1,5 @@
+/target/
+/studio/vendor/
+/studio/test/out/
+*.pkg.tar.*
+HANDOFF.local.md

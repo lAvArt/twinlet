@@ -1,0 +1,265 @@
+{
+  "$comment": "Stable error codes. `message` and `hint` are English templates with {placeholders}; the plugin and the studio translate them by code. Every failing control-API call and MCP tool returns one of these.",
+  "error_object": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "code",
+      "message"
+    ],
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string",
+        "description": "Rendered, plain-language, no jargon."
+      },
+      "hint": {
+        "type": "string",
+        "description": "One concrete next step."
+      },
+      "retryable": {
+        "type": "boolean"
+      },
+      "details": {
+        "type": "object",
+        "description": "Placeholder values and extra machine-readable data."
+      }
+    }
+  },
+  "json_rpc_code": -32000,
+  "errors": [
+    {
+      "code": "INVALID_PARAMS",
+      "title": "That request is not valid",
+      "message": "{detail}",
+      "hint": "Check the tool's input schema and try again.",
+      "retryable": false
+    },
+    {
+      "code": "NOT_FOUND",
+      "title": "Not found",
+      "message": "There is no {kind} called \"{id}\".",
+      "hint": "List what exists first (for example device_list).",
+      "retryable": false
+    },
+    {
+      "code": "ALREADY_EXISTS",
+      "title": "Name already taken",
+      "message": "A {kind} called \"{id}\" already exists.",
+      "hint": "Pick another id, or update the existing one.",
+      "retryable": false
+    },
+    {
+      "code": "DAEMON_UNAVAILABLE",
+      "title": "Twinlet is not running",
+      "message": "The Twinlet service could not be started or reached.",
+      "hint": "Run `twinlet doctor` to see why.",
+      "retryable": true
+    },
+    {
+      "code": "APPROVAL_PENDING",
+      "title": "Waiting for approval",
+      "message": "A person has not approved this yet.",
+      "hint": "Ask the user to approve it on the desktop, then call the tool again with the same approval id.",
+      "retryable": true
+    },
+    {
+      "code": "APPROVAL_DENIED",
+      "title": "Not approved",
+      "message": "The request was declined on the desktop.",
+      "hint": "Do not retry unless the user asks for it again.",
+      "retryable": false
+    },
+    {
+      "code": "APPROVAL_EXPIRED",
+      "title": "Approval expired",
+      "message": "The approval request timed out or the arguments changed.",
+      "hint": "Call the tool again without `approval` to start over.",
+      "retryable": false
+    },
+    {
+      "code": "DEVICE_OFFLINE",
+      "title": "Device is offline",
+      "message": "\"{device}\" was last seen {ago}. It cannot receive this now.",
+      "hint": "Check its power and network, then run device_show. For a simulated device, call sim_start.",
+      "retryable": true
+    },
+    {
+      "code": "DEVICE_PENDING",
+      "title": "Device not approved yet",
+      "message": "\"{device}\" has connected but is waiting to be approved.",
+      "hint": "Approve it with device_approve after the user confirms it is theirs.",
+      "retryable": false
+    },
+    {
+      "code": "COMMAND_UNKNOWN",
+      "title": "Device has no such command",
+      "message": "\"{device}\" does not offer a command called \"{name}\".",
+      "hint": "Call command_list to see what it accepts.",
+      "retryable": false
+    },
+    {
+      "code": "COMMAND_TIMEOUT",
+      "title": "No answer from the device",
+      "message": "\"{device}\" did not acknowledge \"{name}\" within {timeout_s} s.",
+      "hint": "The command may or may not have run. Read telemetry to check before sending it again.",
+      "retryable": true
+    },
+    {
+      "code": "COMMAND_REJECTED",
+      "title": "Device refused the command",
+      "message": "\"{device}\" answered: {device_message}",
+      "hint": "Fix the arguments or the device state and try again.",
+      "retryable": false
+    },
+    {
+      "code": "AUTH_FAILED",
+      "title": "Device could not prove who it is",
+      "message": "A device at {peer} presented a wrong or missing pairing key.",
+      "hint": "Re-flash it from Twinlet so it gets the right key, or approve it as a new device.",
+      "retryable": false
+    },
+    {
+      "code": "TOOLCHAIN_MISSING",
+      "title": "arduino-cli is not installed",
+      "message": "Twinlet could not find arduino-cli.",
+      "hint": "Call toolchain_install_core for the board family: Twinlet first fetches a pinned, checksum-verified copy of arduino-cli into its own folder (no account, nothing system-wide).",
+      "retryable": false
+    },
+    {
+      "code": "CORE_MISSING",
+      "title": "Board support is not installed",
+      "message": "Support for {platform} boards is not installed yet.",
+      "hint": "Call toolchain_install_core for {platform}. It is a one-time download of about {size_mb} MB.",
+      "retryable": false
+    },
+    {
+      "code": "COMPILE_FAILED",
+      "title": "The sketch did not compile",
+      "message": "{count} problem(s). First: {file}:{line}: {first_error}",
+      "hint": "Read `diagnostics` in the result, fix the sketch with sketch_write, and compile again.",
+      "retryable": false
+    },
+    {
+      "code": "WIFI_NOT_SET",
+      "title": "Wi-Fi details are missing",
+      "message": "This board connects over Wi-Fi, and no Wi-Fi network has been saved in Twinlet yet.",
+      "hint": "Ask the user to add their Wi-Fi in the Twinlet studio (Settings > Wi-Fi) or run `twinlet wifi add` in a terminal. Agents never handle the password.",
+      "retryable": false
+    },
+    {
+      "code": "PORT_BUSY",
+      "title": "The USB port is in use",
+      "message": "{port} is being used by {holder}.",
+      "hint": "Close the other program (often another serial monitor or the Arduino IDE), or wait for the upload to finish.",
+      "retryable": true
+    },
+    {
+      "code": "SERIAL_NOT_OPEN",
+      "title": "That port is not open",
+      "message": "{port} is not open in Twinlet.",
+      "hint": "Call serial_open first.",
+      "retryable": false
+    },
+    {
+      "code": "BROWSER_MISSING",
+      "title": "No browser for the map window",
+      "message": "The Twinlet studio needs a Chromium-based browser.",
+      "hint": "Install it with `omarchy install browser chromium`.",
+      "retryable": false
+    },
+    {
+      "code": "BOARD_AMBIGUOUS",
+      "title": "Which board is this, exactly?",
+      "message": "The board on {port} could be any of: {candidates}.",
+      "hint": "Pick one with device_update (board) or pass `board` to the tool. board_identify can read the chip's own start-up message to narrow it down.",
+      "retryable": false
+    },
+    {
+      "code": "PORT_NOT_FOUND",
+      "title": "No board found on that port",
+      "message": "Nothing is connected at {port}.",
+      "hint": "Plug the board in with a data cable and call board_list.",
+      "retryable": false
+    },
+    {
+      "code": "PORT_PERMISSION",
+      "title": "No permission to use the USB port",
+      "message": "Your user may not open {port}.",
+      "hint": "Call serial_request_access (or press \"Allow USB access\" in the Twinlet panel): the user confirms once with their password and it works at once, no log-out. Twinlet never changes permissions without that confirmation.",
+      "retryable": false
+    },
+    {
+      "code": "FLASH_FAILED",
+      "title": "Upload to the board failed",
+      "message": "{detail}",
+      "hint": "Hold the BOOT button while uploading (ESP boards), check the cable, and try again.",
+      "retryable": true
+    },
+    {
+      "code": "SSH_FAILED",
+      "title": "Could not reach the device over SSH",
+      "message": "ssh to {target} failed: {detail}",
+      "hint": "Make sure `ssh {target}` works in a terminal without a password prompt (use ssh-copy-id). Twinlet never stores passwords.",
+      "retryable": true
+    },
+    {
+      "code": "NETWORK_DISABLED",
+      "title": "Internet access is switched off",
+      "message": "This needs the internet, and network features are off.",
+      "hint": "Turn them on in Settings, or import a local file instead.",
+      "retryable": false
+    },
+    {
+      "code": "UPSTREAM_BUSY",
+      "title": "The map server is busy",
+      "message": "The OpenStreetMap data server asked us to slow down.",
+      "hint": "Wait {retry_after_s} s and try again, or import an extract file.",
+      "retryable": true
+    },
+    {
+      "code": "AREA_TOO_LARGE",
+      "title": "That area is too big to download",
+      "message": "The area is {km2} km²; the limit is {limit_km2} km².",
+      "hint": "Choose a smaller area, or import an .osm.pbf extract for large regions.",
+      "retryable": false
+    },
+    {
+      "code": "FILE_UNREADABLE",
+      "title": "That file could not be read",
+      "message": "{path}: {detail}",
+      "hint": "Check the path and the file type.",
+      "retryable": false
+    },
+    {
+      "code": "MODEL_INVALID",
+      "title": "That OBJ file is not usable",
+      "message": "{detail}",
+      "hint": "Export a plain OBJ with triangles or quads, under {max_faces} faces, in metres.",
+      "retryable": false
+    },
+    {
+      "code": "LIMIT_EXCEEDED",
+      "title": "Too much at once",
+      "message": "{detail}",
+      "hint": "Ask for a smaller range or fewer items.",
+      "retryable": false
+    },
+    {
+      "code": "UNSUPPORTED",
+      "title": "Not supported",
+      "message": "{detail}",
+      "hint": "See the guide for what this version can do.",
+      "retryable": false
+    },
+    {
+      "code": "INTERNAL",
+      "title": "Something went wrong inside Twinlet",
+      "message": "{detail}",
+      "hint": "Run `twinlet doctor` and include its output in a bug report.",
+      "retryable": true
+    }
+  ]
+}

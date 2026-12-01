@@ -1,0 +1,46 @@
+{
+  "id": "studio",
+  "name": "Studio",
+  "description": "First floor workroom",
+  "footprint": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          28.973,
+          41.0255
+        ],
+        [
+          28.9742,
+          41.0255
+        ],
+        [
+          28.9742,
+          41.0263
+        ],
+        [
+          28.973,
+          41.0263
+        ],
+        [
+          28.973,
+          41.0255
+        ]
+      ]
+    ]
+  },
+  "base_m": 4,
+  "height_m": 4,
+  "members": [
+    {
+      "device_id": "desk-sensor",
+      "metrics": [
+        "temp"
+      ]
+    }
+  ],
+  "auto_include": true,
+  "tone": 1,
+  "tags": [],
+  "created_at": 1796140800000
+}

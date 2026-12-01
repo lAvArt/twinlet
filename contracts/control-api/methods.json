@@ -1,0 +1,4687 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://twinlet.invalid/contracts/control-api/methods.json",
+  "title": "Twinlet control API",
+  "transport": "JSON-RPC 2.0, one message per line, over the Unix socket at paths.control_socket (mode 0600). Requests: {jsonrpc, id, method, params}. Errors: {code: -32000, message, data: <error_object from errors.json>}; -32601 unknown method; -32602 schema violation (data.code = INVALID_PARAMS).",
+  "also_over": "WebSocket at /rpc of the studio HTTP server (project.json studio): same messages, one per text frame.",
+  "handshake": "First request on a connection MUST be `hello` with params {client: 'plugin'|'studio'|'cli'|'mcp'|'test', version: string, contracts_version: 1}; result {daemon_version, contracts_version}. A contracts_version mismatch is an error.",
+  "safety_classes": {
+    "read": "No change anywhere.",
+    "write": "Changes Twinlet's own local state or files only. No approval.",
+    "write*": "`write`, escalated to `hardware` under the condition in `notes`.",
+    "network": "Reaches a public internet service (keyless). No approval; refused with NETWORK_DISABLED when map.network=false or TWINLET_NO_NETWORK=1.",
+    "guarded": "Deletes data, downloads a lot, or changes exposure. Needs approval.",
+    "hardware": "Changes a real device. Needs approval unless the target is simulated or the user marked this exact command `always allow`.",
+    "human": "Only a person may do it: accepted from the shell plugin (control-socket peer executable is quickshell, checked with SO_PEERCRED and /proc/<pid>/exe), from a studio session (WebSocket with the session token), and from the `twinlet` CLI for wifi.set only (interactive prompt). Never exposed over MCP."
+  },
+  "owners": {
+    "daemon": "implemented in crates/twinlet-daemon",
+    "forge": "implemented in crates/twinlet-forge, routed by the daemon unchanged",
+    "geo": "implemented in crates/twinlet-geo, routed by the daemon unchanged",
+    "forge+daemon / geo+daemon": "daemon does part of the work and calls the service; see notes"
+  },
+  "methods": [
+    {
+      "method": "system.status",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Versions, what is running, counts, and what needs attention.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "contracts_version": {
+            "type": "integer"
+          },
+          "uptime_s": {
+            "type": "integer"
+          },
+          "link": {
+            "type": "object",
+            "properties": {
+              "lan": {
+                "type": "boolean"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mdns": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lan",
+              "port"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "devices": {
+                "type": "integer"
+              },
+              "online": {
+                "type": "integer"
+              },
+              "pending": {
+                "type": "integer"
+              },
+              "simulated": {
+                "type": "integer"
+              },
+              "contexts": {
+                "type": "integer"
+              },
+              "rules_triggered": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "approval_mode": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "agent",
+              "off"
+            ]
+          },
+          "studio_open": {
+            "type": "boolean"
+          },
+          "wifi_configured": {
+            "type": "boolean"
+          },
+          "serial": {
+            "type": "object",
+            "properties": {
+              "ports": {
+                "type": "integer"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "denied",
+                  "no_ports"
+                ]
+              },
+              "open": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ports",
+              "access"
+            ]
+          },
+          "toolchain_ready": {
+            "type": "boolean",
+            "description": "arduino-cli present and at least one board family installed."
+          },
+          "attention": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plain-language items worth telling the user, most important first."
+          },
+          "first_run": {
+            "type": "boolean",
+            "description": "True until at least one device exists."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "contracts_version",
+          "link",
+          "counts",
+          "approval_mode",
+          "attention",
+          "first_run"
+        ]
+      },
+      "mcp_tool": "system_status"
+    },
+    {
+      "method": "system.doctor",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Check the environment and explain each problem in plain language.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "ok",
+                "title"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "checks"
+        ]
+      },
+      "mcp_tool": "system_doctor"
+    },
+    {
+      "method": "events.subscribe",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Start receiving notifications on this connection.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "devices",
+                "telemetry",
+                "logs",
+                "events",
+                "approvals",
+                "jobs",
+                "map",
+                "contexts",
+                "sims",
+                "serial",
+                "theme"
+              ]
+            },
+            "minItems": 1
+          },
+          "device_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            },
+            "description": "Limit telemetry/logs topics to these devices."
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Limit the serial topic's serial.line notifications to these ports."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "topics"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "approval.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Pending approvals.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Approval"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "approvals"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "approval.decide",
+      "owner": "daemon",
+      "safety": "human",
+      "summary": "Approve or deny. Accepted only from the shell plugin's connection or a studio session (see 03-mcp.md).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ]
+          },
+          "always": {
+            "type": "boolean",
+            "default": false,
+            "description": "Remember: always allow this command on this device."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "decision"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "theme.show",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "The current Theme derived from the Omarchy theme files.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Theme"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "theme"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "studio.open",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Open the studio window (3D map, editor, serial monitor) in a Chromium app window.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "map",
+              "sketch",
+              "serial",
+              "events"
+            ]
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          },
+          "already_open": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "opened"
+        ]
+      },
+      "mcp_tool": "studio_open"
+    },
+    {
+      "method": "wifi.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Saved Wi-Fi network names (never passwords).",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ssid": {
+                  "type": "string"
+                },
+                "default": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "ssid"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "networks"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "wifi.set",
+      "owner": "daemon",
+      "safety": "human",
+      "summary": "Save or delete a Wi-Fi network for provisioning boards. Stored in secrets.json.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "description": "null deletes the network."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ssid",
+          "password"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": null
+    },
+    {
+      "method": "link.set_lan",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Allow or stop devices on the local network connecting.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "lan": {
+                "type": "boolean"
+              },
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lan"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "link_set_lan"
+    },
+    {
+      "method": "workspace.export",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Write a portable workspace snapshot (no telemetry, no pairing keys).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory to create. Default: data_dir/exports/<timestamp>/."
+          },
+          "include_files": {
+            "type": "boolean",
+            "default": true,
+            "description": "Copy area and model files too."
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Workspace"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ]
+      },
+      "mcp_tool": "workspace_export"
+    },
+    {
+      "method": "workspace.import",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Load a workspace snapshot.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Folder or workspace.json."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "merge",
+              "replace"
+            ],
+            "description": "merge keeps existing items and skips id clashes; replace deletes current devices, contexts, rules and simulators first."
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "object",
+                "properties": {
+                  "devices": {
+                    "type": "integer"
+                  },
+                  "contexts": {
+                    "type": "integer"
+                  },
+                  "rules": {
+                    "type": "integer"
+                  },
+                  "sims": {
+                    "type": "integer"
+                  },
+                  "areas": {
+                    "type": "integer"
+                  },
+                  "models": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "added",
+              "skipped"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "workspace_import"
+    },
+    {
+      "method": "device.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "List devices.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/DeviceStatus"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "devices"
+        ]
+      },
+      "mcp_tool": "device_list"
+    },
+    {
+      "method": "device.show",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "One device with latest values.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          },
+          "latest": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sample"
+            }
+          },
+          "contexts": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            }
+          },
+          "last_log": {
+            "anyOf": [
+              {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/LogEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device",
+          "latest",
+          "contexts"
+        ]
+      },
+      "mcp_tool": "device_show"
+    },
+    {
+      "method": "device.add",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Register a device before it first connects.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "arduino",
+              "linux",
+              "other"
+            ]
+          },
+          "board": {
+            "type": "string"
+          },
+          "transport": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Transport"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 100
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "kind"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ]
+      },
+      "mcp_tool": "device_add"
+    },
+    {
+      "method": "device.update",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Change name, tags, notes, interval, board or transport.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "board": {
+            "type": "string"
+          },
+          "transport": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Transport"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 100,
+            "description": "Also sent to the device if it is online."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ]
+      },
+      "mcp_tool": "device_update"
+    },
+    {
+      "method": "device.remove",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Forget a device and delete its history.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "keep_history": {
+            "type": "boolean",
+            "default": false
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ok"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "device_remove"
+    },
+    {
+      "method": "device.approve",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Accept a pending device that connected without a pairing key.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "new_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "device": {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "device"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "device_approve"
+    },
+    {
+      "method": "device.discover",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Look for boards and devices right now.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "timeout_s": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 15,
+            "default": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "serial": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Board"
+            }
+          },
+          "network": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "board": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "address",
+                "service"
+              ]
+            }
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "serial",
+          "network",
+          "pending"
+        ]
+      },
+      "mcp_tool": "device_discover"
+    },
+    {
+      "method": "device.logs",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Read a device's log.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "since": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "device",
+              "link",
+              "toolchain"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/LogEntry"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "entries",
+          "truncated"
+        ]
+      },
+      "mcp_tool": "device_logs"
+    },
+    {
+      "method": "device.place",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Put a device on the map.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "position": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Position"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "position"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          },
+          "contexts": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            },
+            "description": "Contexts whose region now contains it."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device",
+          "contexts"
+        ]
+      },
+      "mcp_tool": "device_place"
+    },
+    {
+      "method": "device.unplace",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Remove a device's position.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "device_unplace"
+    },
+    {
+      "method": "telemetry.latest",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Newest value per metric.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            },
+            "maxItems": 100
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MetricKey"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sample"
+            }
+          },
+          "now": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "samples",
+          "now"
+        ]
+      },
+      "mcp_tool": "telemetry_latest"
+    },
+    {
+      "method": "telemetry.query",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "History, raw or bucketed.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "metric": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MetricKey"
+          },
+          "from": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          },
+          "to": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          },
+          "last_s": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Alternative to from/to: the most recent N seconds."
+          },
+          "bucket_s": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "0 = raw samples."
+          },
+          "aggregate": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Aggregate"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "default": 500
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "metric"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ts": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Value"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "n": {
+                  "type": "integer",
+                  "description": "Samples in the bucket."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "ts",
+                "value"
+              ]
+            }
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "points",
+          "truncated"
+        ]
+      },
+      "mcp_tool": "telemetry_query"
+    },
+    {
+      "method": "telemetry.wait",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Block until a sample arrives or a condition is met.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "metric": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MetricKey"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "any",
+              "gt",
+              "ge",
+              "lt",
+              "le",
+              "eq",
+              "ne"
+            ]
+          },
+          "value": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Value"
+          },
+          "timeout_s": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 120,
+            "default": 15
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "metric"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": "boolean"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waited_s": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "matched",
+          "waited_s"
+        ]
+      },
+      "mcp_tool": "telemetry_wait"
+    },
+    {
+      "method": "command.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Commands a device declared.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/CommandDecl"
+            }
+          },
+          "always_allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "commands"
+        ]
+      },
+      "mcp_tool": "command_list"
+    },
+    {
+      "method": "command.send",
+      "owner": "daemon",
+      "safety": "hardware",
+      "summary": "Send a command and wait for the device's acknowledgement.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          },
+          "timeout_s": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 60,
+            "default": 10
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "name"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "command_id": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "result": {
+                "type": "object"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "command_id",
+              "ok",
+              "elapsed_ms"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "command_send"
+    },
+    {
+      "method": "command.status",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Look up a past command.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "command_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "acked",
+              "rejected",
+              "timeout"
+            ]
+          },
+          "sent_at": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          },
+          "acked_at": {
+            "anyOf": [
+              {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "type": "object"
+          },
+          "err": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "command_id",
+          "device_id",
+          "name",
+          "state",
+          "sent_at"
+        ]
+      },
+      "mcp_tool": "command_status"
+    },
+    {
+      "method": "template.list",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "Sketch templates.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "string",
+            "description": "FQBN to filter by."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "arduino",
+              "python"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Template"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "templates"
+        ]
+      },
+      "mcp_tool": "template_list"
+    },
+    {
+      "method": "sketch.list",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "Sketches in the workspace.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sketches": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sketch"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketches"
+        ]
+      },
+      "mcp_tool": "sketch_list"
+    },
+    {
+      "method": "sketch.create",
+      "owner": "forge",
+      "safety": "write",
+      "summary": "New sketch from a template or empty.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "template": {
+            "type": "string",
+            "description": "Template id. Default `blink-report`."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "arduino",
+              "python"
+            ]
+          },
+          "board": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sketch": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sketch"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch"
+        ]
+      },
+      "mcp_tool": "sketch_create"
+    },
+    {
+      "method": "sketch.read",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "Read one file.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sketch_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "path": {
+            "type": "string",
+            "description": "Default: the main file."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "content",
+          "sha256"
+        ]
+      },
+      "mcp_tool": "sketch_read"
+    },
+    {
+      "method": "sketch.write",
+      "owner": "forge",
+      "safety": "write",
+      "summary": "Write one file atomically.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sketch_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "path": {
+            "type": "string",
+            "description": "Default: the main file."
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 400000
+          },
+          "if_sha256": {
+            "type": "string",
+            "description": "Only write if the file still has this hash (from sketch_read). Protects edits made by the user in the studio or their own editor."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch_id",
+          "content"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ]
+      },
+      "mcp_tool": "sketch_write"
+    },
+    {
+      "method": "sketch.remove",
+      "owner": "forge",
+      "safety": "guarded",
+      "summary": "Delete a sketch directory.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sketch_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ok"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "sketch_remove"
+    },
+    {
+      "method": "sketch.compile",
+      "owner": "forge",
+      "safety": "write",
+      "summary": "Compile for a board.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sketch_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "board": {
+            "type": "string",
+            "description": "FQBN. Default: the sketch's board, or the target device's board. If neither is known exactly the call fails with BOARD_AMBIGUOUS and lists candidates."
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "board": {
+            "type": "string"
+          },
+          "build": {
+            "type": "string",
+            "description": "Hash identifying this source."
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Diagnostic"
+            }
+          },
+          "output_tail": {
+            "type": "string",
+            "description": "Last lines of compiler output."
+          },
+          "elapsed_s": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "board",
+          "diagnostics"
+        ]
+      },
+      "mcp_tool": "sketch_compile"
+    },
+    {
+      "method": "sketch.flash",
+      "owner": "forge+daemon",
+      "safety": "hardware",
+      "summary": "Compile if needed, then upload to a device.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sketch_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "target": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/FlashTarget"
+          },
+          "provision": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Provision"
+          },
+          "wait_online_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 120,
+            "default": 30,
+            "description": "After upload, wait this long for the device to connect with the new build."
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sketch_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "build": {
+                "type": "string"
+              },
+              "via": {
+                "type": "string",
+                "enum": [
+                  "serial",
+                  "ota",
+                  "ssh"
+                ]
+              },
+              "online": {
+                "type": "boolean",
+                "description": "Device reconnected reporting this build."
+              },
+              "output_tail": {
+                "type": "string"
+              },
+              "elapsed_s": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ok",
+              "build",
+              "via",
+              "online"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "Control API: callers pass device_id; the daemon resolves `target`, builds `provision`, obtains approval, then calls twinlet-forge's sketch.flash with target+provision and without device_id/approval. MCP input schema omits target and provision.",
+      "mcp_tool": "sketch_flash"
+    },
+    {
+      "method": "board.list",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "Connected boards and installed board support.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "connected": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Board"
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "version"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "connected",
+          "platforms"
+        ]
+      },
+      "mcp_tool": "board_list"
+    },
+    {
+      "method": "board.identify",
+      "owner": "forge+daemon",
+      "safety": "write*",
+      "summary": "Work out which exact board is on a port.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "probe": {
+            "type": "string",
+            "enum": [
+              "passive",
+              "reset"
+            ],
+            "description": "passive (default): USB id, arduino-cli, and any start-up banner already seen in the serial monitor. reset: restart the board to read its ROM banner (interrupts whatever it is doing)."
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "port": {
+                "type": "string"
+              },
+              "chip": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "e.g. `esp32s3`, from the ROM banner."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fqbn": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Set when exactly one candidate remains."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fqbn": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "fqbn",
+                    "name"
+                  ]
+                }
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "port",
+              "candidates",
+              "evidence"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "safety is `write` for probe=passive and `hardware` for probe=reset. The daemon supplies the monitor ring; forge supplies the candidate table and arduino-cli data.",
+      "mcp_tool": "board_identify"
+    },
+    {
+      "method": "toolchain.status",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "arduino-cli and cores.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "arduino_cli": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "version"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "version"
+              ]
+            }
+          },
+          "serial_permission": {
+            "type": "boolean"
+          },
+          "ssh_available": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "arduino_cli",
+          "platforms",
+          "serial_permission",
+          "ssh_available"
+        ]
+      },
+      "mcp_tool": "toolchain_status"
+    },
+    {
+      "method": "toolchain.install_core",
+      "owner": "forge",
+      "safety": "guarded",
+      "summary": "Download and install board support.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "esp32:esp32",
+              "esp8266:esp8266",
+              "arduino:avr",
+              "arduino:samd",
+              "arduino:renesas_uno",
+              "rp2040:rp2040"
+            ]
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "platform"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "platform": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "job_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "platform"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "toolchain_install_core"
+    },
+    {
+      "method": "ssh.check",
+      "owner": "forge",
+      "safety": "read",
+      "summary": "Can we reach a Linux device non-interactively?",
+      "params": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "python": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "arch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "ssh_check"
+    },
+    {
+      "method": "serial.ports",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "USB serial ports present right now.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialPort"
+            }
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "denied",
+              "no_ports"
+            ]
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Plain-language next step when access is denied or nothing is found."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ports",
+          "access"
+        ]
+      },
+      "mcp_tool": "serial_ports"
+    },
+    {
+      "method": "serial.open",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Open a port in the serial monitor.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "baud": {
+            "type": "integer",
+            "minimum": 300,
+            "maximum": 4000000,
+            "default": 115200
+          },
+          "reset": {
+            "type": "boolean",
+            "default": false,
+            "description": "Pulse DTR/RTS so the board restarts and prints its boot messages."
+          },
+          "line_ending": {
+            "type": "string",
+            "enum": [
+              "lf",
+              "crlf",
+              "cr",
+              "none"
+            ],
+            "description": "Appended by serial_write when newline is true."
+          },
+          "adopt": {
+            "type": "boolean",
+            "default": true,
+            "description": "Register the board as a device if it speaks the Twinlet protocol."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialPort"
+          },
+          "seq": {
+            "type": "integer",
+            "description": "Sequence number the next line will get."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "seq"
+        ]
+      },
+      "mcp_tool": "serial_open"
+    },
+    {
+      "method": "serial.close",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Close a port.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "serial_close"
+    },
+    {
+      "method": "serial.read",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Read recent lines.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "since_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Return lines with seq greater than this. Omit for the newest lines."
+          },
+          "max_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          },
+          "wait_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30,
+            "default": 0,
+            "description": "Wait up to this long for at least one new line."
+          },
+          "match": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Only lines containing this text."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialLine"
+            }
+          },
+          "next_seq": {
+            "type": "integer"
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "Lines lost because the buffer wrapped since since_seq."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "monitor",
+              "device",
+              "flashing",
+              "closed"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "lines",
+          "next_seq",
+          "dropped",
+          "state"
+        ]
+      },
+      "mcp_tool": "serial_read"
+    },
+    {
+      "method": "serial.write",
+      "owner": "daemon",
+      "safety": "hardware",
+      "summary": "Write text to a port.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "newline": {
+            "type": "boolean",
+            "default": true
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "data"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer"
+              },
+              "seq": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "written",
+              "seq"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "Approval grants a per-port session: later serial.write calls on the same open port need no new approval. Ports carrying a simulated device do not exist, so there is no exemption.",
+      "mcp_tool": "serial_write"
+    },
+    {
+      "method": "serial.adopt",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Register the board on a port as a device.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "bridge": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Bridge"
+          },
+          "board": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "tlp",
+              "bridge"
+            ]
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Metrics parsed from the most recent line, as a preview."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device",
+          "mode"
+        ]
+      },
+      "mcp_tool": "serial_adopt"
+    },
+    {
+      "method": "serial.request_access",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Ask the user to allow USB serial access (one-time system prompt).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "udev",
+              "group"
+            ],
+            "description": "udev (default): installs one rule file, works immediately. group: adds the user to `uucp`, needs log out and back in."
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "access": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "denied"
+                ]
+              },
+              "method": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "access"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "The polkit prompt is the approval; no approval id is used. The daemon runs exactly serial.grant_command from project.json via pkexec and nothing else.",
+      "mcp_tool": "serial_request_access"
+    },
+    {
+      "method": "sim.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Simulated devices.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sims": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sims"
+        ]
+      },
+      "mcp_tool": "sim_list"
+    },
+    {
+      "method": "sim.create",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Create a simulated device.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SimSpec"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "blink",
+              "climate",
+              "door",
+              "power",
+              "motion"
+            ],
+            "description": "Use a ready-made spec instead of writing one."
+          },
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "start": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+          },
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim",
+          "device"
+        ]
+      },
+      "mcp_tool": "sim_create"
+    },
+    {
+      "method": "sim.update",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Replace a simulator's spec.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "spec": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SimSpec"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim_id",
+          "spec"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim"
+        ]
+      },
+      "mcp_tool": "sim_update"
+    },
+    {
+      "method": "sim.start",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Start.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim"
+        ]
+      },
+      "mcp_tool": "sim_start"
+    },
+    {
+      "method": "sim.stop",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Stop.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim"
+        ]
+      },
+      "mcp_tool": "sim_stop"
+    },
+    {
+      "method": "sim.remove",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Delete simulator and its device.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "keep_history": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "sim_remove"
+    },
+    {
+      "method": "sim.inject",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Override a value or cause a fault for a while.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "set": {
+            "type": "object",
+            "description": "Metric key to forced value.",
+            "additionalProperties": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Value"
+            }
+          },
+          "fault": {
+            "type": "string",
+            "enum": [
+              "disconnect",
+              "freeze",
+              "garbage"
+            ]
+          },
+          "for_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 3600,
+            "default": 30
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "sim_inject"
+    },
+    {
+      "method": "map.show",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Home, cached areas, attribution.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "home": {
+            "anyOf": [
+              {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MapHome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Area"
+            }
+          },
+          "network": {
+            "type": "boolean"
+          },
+          "attribution": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "home",
+          "areas",
+          "network",
+          "attribution"
+        ]
+      },
+      "mcp_tool": "map_show"
+    },
+    {
+      "method": "map.set_home",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Set the home position.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "home": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MapHome"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "home"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "map_set_home"
+    },
+    {
+      "method": "map.search",
+      "owner": "geo",
+      "safety": "network",
+      "summary": "Find a place by name (public OpenStreetMap geocoder, max 1 request/s, cached).",
+      "params": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "lat": {
+                  "type": "number"
+                },
+                "lon": {
+                  "type": "number"
+                },
+                "bbox": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/BBox"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "label",
+                "lat",
+                "lon"
+              ]
+            }
+          },
+          "attribution": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "results"
+        ]
+      },
+      "mcp_tool": "map_search"
+    },
+    {
+      "method": "map.fetch_area",
+      "owner": "geo",
+      "safety": "network",
+      "summary": "Download buildings, roads, water and green areas for a small region.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "center": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ]
+          },
+          "radius_m": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 1200,
+            "default": 400
+          },
+          "bbox": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/BBox"
+          },
+          "refresh": {
+            "type": "boolean",
+            "default": false,
+            "description": "Re-download even if cached."
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Area"
+          },
+          "cached": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "area",
+          "cached"
+        ]
+      },
+      "mcp_tool": "map_fetch_area"
+    },
+    {
+      "method": "map.import_extract",
+      "owner": "geo",
+      "safety": "write",
+      "summary": "Import a local .osm.pbf, .osm or .geojson file as an area.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bbox": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/BBox"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Area"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "area"
+        ]
+      },
+      "mcp_tool": "map_import_extract"
+    },
+    {
+      "method": "map.remove_area",
+      "owner": "geo",
+      "safety": "write",
+      "summary": "Delete a cached area.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "area_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "area_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "map_remove_area"
+    },
+    {
+      "method": "map.focus",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Move the studio's camera.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "open_studio": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean",
+            "description": "False when the studio is not open."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shown"
+        ]
+      },
+      "mcp_tool": "map_focus"
+    },
+    {
+      "method": "map.snapshot",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Render the 3D map to a PNG with a headless browser.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 320,
+            "maximum": 1920,
+            "default": 1024
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 240,
+            "maximum": 1200,
+            "default": 640
+          },
+          "labels": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "PNG file under the cache dir."
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "camera": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "width",
+          "height"
+        ]
+      },
+      "mcp_tool": "map_snapshot"
+    },
+    {
+      "method": "model.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Imported models and where they are placed.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelAsset"
+            }
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelInstance"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "models",
+          "instances"
+        ]
+      },
+      "mcp_tool": "model_list"
+    },
+    {
+      "method": "model.import",
+      "owner": "geo",
+      "safety": "write",
+      "summary": "Import a simple OBJ file.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "up_axis": {
+            "type": "string",
+            "enum": [
+              "y",
+              "z"
+            ],
+            "description": "Which axis points up in the file. Default y."
+          },
+          "unit_scale": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1,
+            "description": "Multiply coordinates by this to get metres."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelAsset"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model"
+        ]
+      },
+      "mcp_tool": "model_import"
+    },
+    {
+      "method": "model.place",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Place or move a model instance.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "instance_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "position": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Position"
+          },
+          "scale": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "style": {
+            "type": "string",
+            "enum": [
+              "theme",
+              "source"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "position"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "instance": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ModelInstance"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "instance"
+        ]
+      },
+      "mcp_tool": "model_place"
+    },
+    {
+      "method": "model.unplace",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Remove a placement.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "instance_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "model_unplace"
+    },
+    {
+      "method": "model.remove",
+      "owner": "geo+daemon",
+      "safety": "guarded",
+      "summary": "Delete a model and all its placements.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ok"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "Daemon deletes instances, then calls twinlet-geo model.remove.",
+      "mcp_tool": "model_remove"
+    },
+    {
+      "method": "context.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "List contexts.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "contexts": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "contexts"
+        ]
+      },
+      "mcp_tool": "context_list"
+    },
+    {
+      "method": "context.show",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "One context with resolved members.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "device_id": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+                },
+                "via": {
+                  "type": "string",
+                  "enum": [
+                    "assigned",
+                    "inside"
+                  ]
+                },
+                "status": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/DeviceStatus"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "device_id",
+                "via",
+                "status"
+              ]
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context",
+          "devices",
+          "rules"
+        ]
+      },
+      "mcp_tool": "context_show"
+    },
+    {
+      "method": "context.create",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Create a context.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "description": {
+            "type": "string"
+          },
+          "footprint": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Polygon"
+          },
+          "around": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              },
+              "radius_m": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 5000
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon",
+              "radius_m"
+            ],
+            "description": "Shortcut: a 16-sided circle instead of footprint."
+          },
+          "building_at": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ],
+            "description": "Shortcut: use the outline and height of the cached building at this point."
+          },
+          "base_m": {
+            "type": "number"
+          },
+          "height_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_include": {
+            "type": "boolean"
+          },
+          "tone": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ContextMember"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+          },
+          "included": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            },
+            "description": "Devices inside the region right now."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context",
+          "included"
+        ]
+      },
+      "mcp_tool": "context_create"
+    },
+    {
+      "method": "context.update",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Change a context.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "footprint": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Polygon"
+          },
+          "base_m": {
+            "type": "number"
+          },
+          "height_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_include": {
+            "type": "boolean"
+          },
+          "tone": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context"
+        ]
+      },
+      "mcp_tool": "context_update"
+    },
+    {
+      "method": "context.remove",
+      "owner": "daemon",
+      "safety": "guarded",
+      "summary": "Delete a context and its rules.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ok"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "mcp_tool": "context_remove"
+    },
+    {
+      "method": "context.assign",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Add members.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ContextMember"
+            },
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id",
+          "members"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context"
+        ]
+      },
+      "mcp_tool": "context_assign"
+    },
+    {
+      "method": "context.unassign",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Remove members.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "device_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+            },
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id",
+          "device_ids"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Context"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context"
+        ]
+      },
+      "mcp_tool": "context_unassign"
+    },
+    {
+      "method": "context.summary",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Aggregated view of a context.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "window_s": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400,
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "window_s": {
+            "type": "integer"
+          },
+          "devices": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "online": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "total",
+              "online"
+            ]
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "metric": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MetricKey"
+                },
+                "unit": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "devices": {
+                  "type": "integer"
+                },
+                "last": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Value"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "avg": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "min": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "max": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "newest_ts": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "metric",
+                "devices"
+              ]
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule_id": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "triggered",
+                    "unknown"
+                  ]
+                },
+                "since": {
+                  "anyOf": [
+                    {
+                      "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "rule_id",
+                "state"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "context_id",
+          "window_s",
+          "devices",
+          "metrics",
+          "rules"
+        ]
+      },
+      "mcp_tool": "context_summary"
+    },
+    {
+      "method": "rule.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "List rules.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "triggered",
+              "unknown"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rules"
+        ]
+      },
+      "mcp_tool": "rule_list"
+    },
+    {
+      "method": "rule.create",
+      "owner": "daemon",
+      "safety": "write*",
+      "summary": "Create a rule.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rule"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "rule"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "safety is `write`, escalated to `hardware` when any action has type=command targeting a non-simulated device.",
+      "mcp_tool": "rule_create"
+    },
+    {
+      "method": "rule.update",
+      "owner": "daemon",
+      "safety": "write*",
+      "summary": "Replace a rule.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+          },
+          "approval": {
+            "type": "string",
+            "pattern": "^ap_[a-z0-9]{12}$",
+            "description": "Approval id from a previous `approval_required` answer for the same arguments."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rule"
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Rule"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "rule"
+            ]
+          },
+          {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ApprovalRequired"
+          }
+        ]
+      },
+      "notes": "Same escalation as rule.create.",
+      "mcp_tool": "rule_update"
+    },
+    {
+      "method": "rule.remove",
+      "owner": "daemon",
+      "safety": "write",
+      "summary": "Delete a rule.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "rule_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rule_id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ]
+      },
+      "mcp_tool": "rule_remove"
+    },
+    {
+      "method": "event.list",
+      "owner": "daemon",
+      "safety": "read",
+      "summary": "Recent events.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Timestamp"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Event"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "events",
+          "truncated"
+        ]
+      },
+      "mcp_tool": "event_list"
+    }
+  ],
+  "notifications": [
+    {
+      "method": "device.changed",
+      "topic": "devices",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Device"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device"
+        ]
+      },
+      "notes": "Any registry or status change."
+    },
+    {
+      "method": "device.removed",
+      "topic": "devices",
+      "params": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ]
+      }
+    },
+    {
+      "method": "telemetry.sample",
+      "topic": "telemetry",
+      "params": {
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sample"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "samples"
+        ]
+      },
+      "notes": "Batched, at most 10 notifications per second per connection."
+    },
+    {
+      "method": "log.entry",
+      "topic": "logs",
+      "params": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/LogEntry"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "entry"
+        ]
+      }
+    },
+    {
+      "method": "event.new",
+      "topic": "events",
+      "params": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Event"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "event"
+        ]
+      }
+    },
+    {
+      "method": "approval.changed",
+      "topic": "approvals",
+      "params": {
+        "type": "object",
+        "properties": {
+          "approval": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Approval"
+          },
+          "method": {
+            "type": "string"
+          },
+          "params_summary": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "approval"
+        ]
+      },
+      "notes": "New, decided or expired."
+    },
+    {
+      "method": "job.progress",
+      "topic": "jobs",
+      "params": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "compile",
+              "flash",
+              "install_core",
+              "fetch_area",
+              "import"
+            ]
+          },
+          "phase": {
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "job_id",
+          "kind",
+          "done"
+        ]
+      },
+      "notes": "Streaming output of long calls. The call itself still returns the final result."
+    },
+    {
+      "method": "map.changed",
+      "topic": "map",
+      "params": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "home",
+              "areas",
+              "models",
+              "instances"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "what"
+        ]
+      },
+      "notes": "Re-read with map.show / model.list."
+    },
+    {
+      "method": "map.focus",
+      "topic": "map",
+      "params": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Camera"
+          },
+          "device_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          },
+          "context_id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": "Ask the studio to move its camera."
+    },
+    {
+      "method": "context.changed",
+      "topic": "contexts",
+      "params": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "contexts",
+              "rules"
+            ]
+          },
+          "id": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Id"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "what"
+        ]
+      },
+      "notes": "Re-read with context.list / rule.list."
+    },
+    {
+      "method": "sim.changed",
+      "topic": "sims",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Sim"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sim"
+        ]
+      }
+    },
+    {
+      "method": "serial.line",
+      "topic": "serial",
+      "params": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialLine"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "lines"
+        ]
+      },
+      "notes": "Batched, at most 20 notifications per second per port."
+    },
+    {
+      "method": "serial.ports_changed",
+      "topic": "serial",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/SerialPort"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ports"
+        ]
+      },
+      "notes": "Plug, unplug, open, close, flashing start/end, access change."
+    },
+    {
+      "method": "theme.changed",
+      "topic": "theme",
+      "params": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/Theme"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "theme"
+        ]
+      },
+      "notes": "The Omarchy theme changed."
+    }
+  ]
+}

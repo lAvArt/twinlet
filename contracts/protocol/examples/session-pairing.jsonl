@@ -1,0 +1,6 @@
+{"dir":"h2d","msg":{"t":"challenge","v":1,"nonce":"ffeeddccbbaa99887766554433221100"}}
+{"dir":"d2h","msg":{"t":"hello","v":1,"uid":"esp8266-77aa01","fw":{"name":"my-own-sketch","ver":"1.2.0"},"metrics":[{"k":"lux","u":"lx","kind":"number"}]}}
+{"dir":"h2d","msg":{"t":"welcome","v":1,"id":"esp8266-77aa01","time":1796140800000,"interval_ms":5000,"state":"pending"}}
+{"dir":"d2h","msg":{"t":"tel","m":{"lux":310}}}
+{"dir":"h2d","msg":{"t":"welcome","v":1,"id":"window-light","time":1796140842000,"interval_ms":5000,"state":"approved","key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}}
+{"dir":"d2h","msg":{"t":"tel","ts":1796140847000,"m":{"lux":305}}}

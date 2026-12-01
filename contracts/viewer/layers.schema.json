@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://twinlet.invalid/contracts/viewer/layers.schema.json",
+  "title": "Area layer files (output of twinlet-geo, input of the viewer)",
+  "description": "Each area directory holds meta.json (an Area) and one GeoJSON FeatureCollection per layer, WGS84, coordinates rounded to 7 decimals. Features are clipped to the bbox by whole feature (no geometry cutting).",
+  "$defs": {
+    "buildings": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "Feature"
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "`w123` / `r456` OSM id."
+            },
+            "h": {
+              "type": "number",
+              "description": "Top height in metres above ground. Rule: `height` tag; else building:levels x 3.2 (+ roof:levels x 3.2); else 9 for building=yes, 4 for garage/shed/roof, 14 for apartments/commercial/office."
+            },
+            "base": {
+              "type": "number",
+              "description": "min_height, else building:min_level x 3.2, else 0."
+            },
+            "part": {
+              "type": "boolean",
+              "description": "True for building:part features. When a building has parts, its outline feature carries `has_parts: true` and the viewer hides it in 3D."
+            },
+            "has_parts": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "description": "Value of the building tag."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "h",
+            "base"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "geometry",
+        "properties"
+      ]
+    },
+    "roads": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "Feature"
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "LineString",
+                "MultiLineString"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "major",
+                "minor",
+                "path",
+                "rail"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "bridge": {
+              "type": "boolean"
+            },
+            "tunnel": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "class"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "geometry",
+        "properties"
+      ]
+    },
+    "water": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "Feature"
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon",
+                "MultiPolygon",
+                "LineString"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "geometry",
+        "properties"
+      ]
+    },
+    "green": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "Feature"
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "park",
+                "wood",
+                "grass",
+                "other"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "type",
+        "geometry",
+        "properties"
+      ]
+    }
+  },
+  "class_mapping": {
+    "major": "highway = motorway, trunk, primary, secondary, tertiary (+ _link)",
+    "minor": "residential, unclassified, living_street, service, pedestrian",
+    "path": "footway, path, cycleway, steps, track",
+    "rail": "railway = rail, tram, light_rail, subway",
+    "water": "natural=water, waterway=riverbank|river|stream|canal, landuse=reservoir|basin",
+    "green": "leisure=park|garden, landuse=grass|forest|meadow|recreation_ground, natural=wood|scrub"
+  },
+  "overpass_query_template": "[out:json][timeout:25][bbox:{south},{west},{north},{east}];(way[building];relation[building][type=multipolygon];way['building:part'];way[highway];way[railway~'^(rail|tram|light_rail|subway)$'];way[natural=water];relation[natural=water];way[waterway];way[leisure~'^(park|garden)$'];way[landuse~'^(grass|forest|meadow|recreation_ground|reservoir|basin)$'];way[natural~'^(wood|scrub)$'];);out body geom;"
+}

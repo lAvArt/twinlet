@@ -1,0 +1,217 @@
+{
+  "name": "twinlet",
+  "display_name": "Twinlet",
+  "version": "0.1.0",
+  "contracts_version": 1,
+  "license": "MIT",
+  "form_factor": "One omarchy-shell plugin (repo root = plugin folder) plus one self-contained runtime binary fetched on first run. No Arch package, no separately installed app.",
+  "binaries": {
+    "twinlet": "The only native binary (Rust, static musl). Multi-call: `twinlet daemon` (core + serial broker + loopback HTTP/WebSocket for the studio), `twinlet mcp` (MCP over stdio), `twinlet sim` (simulator / conformance / mock host), `twinlet <noun> <verb>` (CLI), `twinlet doctor`."
+  },
+  "plugin": {
+    "manifest": "manifest.json at the repository root",
+    "kinds": [
+      "service",
+      "bar-widget"
+    ],
+    "entry_points": {
+      "service": "Service.qml",
+      "barWidget": "BarWidget.qml"
+    },
+    "ipc_target": "twinlet",
+    "install_command": "omarchy plugin add https://github.com/<owner>/twinlet --enable",
+    "marketplace": {
+      "category": "Developer Tools",
+      "tags": [
+        "ai",
+        "bar",
+        "quickshell"
+      ],
+      "suggested_tag": "hardware"
+    },
+    "rules": [
+      "The plugin folder is read-only at run time: nothing is built, downloaded or written inside it (the shell watches it).",
+      "No symlinks anywhere in the repository.",
+      "No panel is ever opened automatically (panels grab keyboard focus)."
+    ]
+  },
+  "runtime": {
+    "lock_file": "runtime.lock.json at the repository root: {version, artifacts: {\"x86_64\": {url, sha256, bytes}, \"aarch64\": {...}}, arduino_cli: {version, artifacts: {...}}}. URLs point only at this repository's own GitHub release assets (and arduino-cli's official release assets).",
+    "install_dir": "$XDG_DATA_HOME/twinlet/runtime/<version>/twinlet",
+    "current": "$XDG_DATA_HOME/twinlet/runtime/current (text file holding the active version)",
+    "bootstrap": "bin/twinlet-bootstrap in the plugin: download to a temp file, verify sha256 against runtime.lock.json, only then unpack and mark executable. Prints one JSON progress object per line.",
+    "source_fallback": "bin/twinlet-bootstrap --from-source builds this repository with cargo into $XDG_CACHE_HOME/twinlet/build (never inside the plugin folder)."
+  },
+  "studio": {
+    "what": "Web UI (3D map, contexts, sketch editor, full serial monitor) served by `twinlet daemon` on loopback and shown in a Chromium app window via omarchy-launch-webapp.",
+    "listen": "127.0.0.1, random free port",
+    "session_file": "$XDG_RUNTIME_DIR/twinlet/studio.json (0600): {port, token}",
+    "routes": {
+      "/": "studio (static files embedded in the binary)",
+      "/rpc": "WebSocket carrying the control API, one JSON-RPC message per text frame",
+      "/data/areas/<area_id>/<layer>.geojson": "read-only",
+      "/data/models/<model_id>/model.obj|model.mtl": "read-only"
+    },
+    "auth": "Every request needs the session token (first as ?s=<token>, then an HttpOnly SameSite=Strict cookie). Host header must be 127.0.0.1:<port> or localhost:<port>; Origin must match. Content-Security-Policy: default-src 'self'; connect-src 'self' — the studio cannot reach any other host."
+  },
+  "serial": {
+    "udev_rule_path": "/etc/udev/rules.d/70-twinlet-serial.rules",
+    "udev_rule": "# Twinlet: let the person sitting at this computer use USB serial adapters and dev boards.\nACTION!=\"remove\", SUBSYSTEM==\"tty\", ENV{ID_BUS}==\"usb\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n",
+    "grant_command": "pkexec sh -c 'install -m 0644 <rule-file-from-data-dir> /etc/udev/rules.d/70-twinlet-serial.rules && udevadm control --reload && udevadm trigger --subsystem-match=tty'",
+    "revoke_command": "pkexec sh -c 'rm -f /etc/udev/rules.d/70-twinlet-serial.rules && udevadm control --reload && udevadm trigger --subsystem-match=tty'",
+    "alternative": "sudo usermod -aG uucp $USER  (needs log out and back in)",
+    "chips": [
+      {
+        "driver": "ch341",
+        "name": "CH340/CH341",
+        "ids": [
+          "1a86:7523",
+          "1a86:5523",
+          "1a86:7522"
+        ],
+        "node": "ttyUSB"
+      },
+      {
+        "driver": "cdc_acm",
+        "name": "CH9102/CH343",
+        "ids": [
+          "1a86:55d4",
+          "1a86:55d3"
+        ],
+        "node": "ttyACM"
+      },
+      {
+        "driver": "cp210x",
+        "name": "CP210x",
+        "ids": [
+          "10c4:ea60",
+          "10c4:ea70"
+        ],
+        "node": "ttyUSB"
+      },
+      {
+        "driver": "ftdi_sio",
+        "name": "FTDI",
+        "ids": [
+          "0403:6001",
+          "0403:6010",
+          "0403:6014",
+          "0403:6015"
+        ],
+        "node": "ttyUSB"
+      },
+      {
+        "driver": "pl2303",
+        "name": "PL2303",
+        "ids": [
+          "067b:2303",
+          "067b:23a3"
+        ],
+        "node": "ttyUSB"
+      },
+      {
+        "driver": "cdc_acm",
+        "name": "Espressif built-in USB (USB-Serial/JTAG: ESP32-S3/C3/C6/H2)",
+        "ids": [
+          "303a:1001"
+        ],
+        "node": "ttyACM",
+        "native_usb": true,
+        "candidates": [
+          "esp32:esp32:esp32s3",
+          "esp32:esp32:esp32c3",
+          "esp32:esp32:esp32c6",
+          "esp32:esp32:esp32h2"
+        ]
+      },
+      {
+        "driver": "cdc_acm",
+        "name": "Espressif native USB (ESP32-S2/S3 TinyUSB or ROM download mode)",
+        "ids": [
+          "303a:0002",
+          "303a:1002",
+          "303a:4001"
+        ],
+        "node": "ttyACM",
+        "native_usb": true
+      },
+      {
+        "driver": "cdc_acm",
+        "name": "Arduino native USB",
+        "ids": [
+          "2341:*",
+          "2a03:*",
+          "1b4f:*"
+        ],
+        "node": "ttyACM"
+      },
+      {
+        "driver": "cdc_acm",
+        "name": "Raspberry Pi Pico",
+        "ids": [
+          "2e8a:*"
+        ],
+        "node": "ttyACM"
+      }
+    ],
+    "rom_banners": {
+      "ESP-ROM:esp32s3": "esp32:esp32:esp32s3",
+      "ESP-ROM:esp32c3": "esp32:esp32:esp32c3",
+      "ESP-ROM:esp32c6": "esp32:esp32:esp32c6",
+      "ESP-ROM:esp32h2": "esp32:esp32:esp32h2",
+      "ESP-ROM:esp32s2": "esp32:esp32:esp32s2",
+      "ets Jul 29 2019": "esp32:esp32:esp32",
+      "ets Jan  8 2013": "esp8266:esp8266:generic"
+    },
+    "access_test": "access(2) for read+write on the node. Never open the port just to test: opening can reset a board. If the node is already usable (group membership, an existing rule, mode 0666) nothing is asked.",
+    "reenumeration_wait_s": 10,
+    "enumeration": "sysfs only (/sys/class/tty/*/device, idVendor, idProduct, product, serial, driver) plus /dev/serial/by-id; no lsusb, no libudev.",
+    "ring_lines": 5000,
+    "default_baud": 115200
+  },
+  "app_id": "twinlet-studio",
+  "shell_plugin_id": "io.github.twinise.twinlet",
+  "shell_plugin_id_note": "OPEN QUESTION: the owner segment depends on which GitHub account hosts the repo. Plugin ids are permanent on the marketplace: settle this before the first submission.",
+  "link": {
+    "protocol_name": "TLP",
+    "protocol_version": 1,
+    "default_tcp_port": 4810,
+    "mdns_service": "_twinlet._tcp",
+    "serial_baud": 115200,
+    "max_line_bytes_default": 1024,
+    "max_line_bytes_host": 65536
+  },
+  "paths": {
+    "config_file": "$XDG_CONFIG_HOME/twinlet/config.toml",
+    "data_dir": "$XDG_DATA_HOME/twinlet",
+    "db": "$XDG_DATA_HOME/twinlet/twinlet.db",
+    "secrets": "$XDG_DATA_HOME/twinlet/secrets.json",
+    "sketches": "$XDG_DATA_HOME/twinlet/sketches/<sketch_id>/",
+    "areas": "$XDG_DATA_HOME/twinlet/areas/<area_id>/",
+    "models": "$XDG_DATA_HOME/twinlet/models/<model_id>/",
+    "sims": "$XDG_DATA_HOME/twinlet/sims/<sim_id>.json",
+    "cache_dir": "$XDG_CACHE_HOME/twinlet",
+    "build_cache": "$XDG_CACHE_HOME/twinlet/build/<sketch_id>/",
+    "overpass_cache": "$XDG_CACHE_HOME/twinlet/overpass/",
+    "state_dir": "$XDG_STATE_HOME/twinlet",
+    "log_file": "$XDG_STATE_HOME/twinlet/daemon.log",
+    "runtime_dir": "$XDG_RUNTIME_DIR/twinlet",
+    "control_socket": "$XDG_RUNTIME_DIR/twinlet/control.sock"
+  },
+  "env": {
+    "TWINLET_HOME": "If set, config/data/cache/state/runtime all live under this directory (config/, data/, cache/, state/, run/). Every binary honours it. Tests MUST set it.",
+    "TWINLET_ARDUINO_CLI": "Absolute path to arduino-cli; overrides auto-detection and the fetched copy.",
+    "TWINLET_NO_NETWORK": "If `1`, every internet-reaching feature fails with NETWORK_DISABLED. Tests MUST set it unless they test the network path against a local fake."
+  },
+  "urls": {
+    "twinise_website": "https://twinise.com",
+    "twinise_cta": "https://twinise.com/?utm_source=twinlet&utm_medium=oss&utm_campaign=powered-by",
+    "osm_copyright": "https://www.openstreetmap.org/copyright",
+    "overpass_default": [
+      "https://overpass-api.de/api/interpreter"
+    ],
+    "nominatim_default": "https://nominatim.openstreetmap.org/search",
+    "esp8266_board_index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"
+  },
+  "user_agent": "twinlet/<version> (open-source Omarchy plugin; <repo-url>)"
+}

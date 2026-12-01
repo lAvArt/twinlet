@@ -1,0 +1,85 @@
+{
+  "title": "Twinlet MCP prompts",
+  "prompts": [
+    {
+      "name": "first_device",
+      "title": "Zero to a reporting device on the map",
+      "arguments": [
+        {
+          "name": "location",
+          "description": "Place name or `lat,lon`. Optional.",
+          "required": false
+        },
+        {
+          "name": "hardware",
+          "description": "`none` (simulate), or what the user has, e.g. `ESP32 on USB`.",
+          "required": false
+        }
+      ],
+      "expands_to": "Walk the user from nothing to a device reporting on the 3D map. Steps the prompt expands to: system_status; if hardware=none: sim_create preset=blink; else: toolchain_status, board_list, device_add, sketch_create template=blink-report, sketch_compile, sketch_flash (approval). Then map_search/map_fetch_area, device_place, telemetry_wait, map_snapshot, and a two-line summary."
+    },
+    {
+      "name": "add_real_device",
+      "title": "Connect a real board",
+      "arguments": [
+        {
+          "name": "board",
+          "description": "What the user says they have.",
+          "required": true
+        },
+        {
+          "name": "connection",
+          "description": "usb | wifi | ssh",
+          "required": false
+        }
+      ],
+      "expands_to": "Detect the board, check prerequisites with system_doctor, register, pick a template, compile, flash with approval, verify with telemetry_wait."
+    },
+    {
+      "name": "write_sketch",
+      "title": "Write or change firmware",
+      "arguments": [
+        {
+          "name": "device_id",
+          "description": "Target device.",
+          "required": true
+        },
+        {
+          "name": "goal",
+          "description": "What the device should measure or do.",
+          "required": true
+        }
+      ],
+      "expands_to": "Read the library reference resource, read the current sketch, change only the sensor/command part, compile until clean, explain the wiring, flash only with approval, verify with telemetry_wait."
+    },
+    {
+      "name": "build_context",
+      "title": "Group devices into a context",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Context name.",
+          "required": true
+        },
+        {
+          "name": "where",
+          "description": "Building, address, or description of the region.",
+          "required": false
+        }
+      ],
+      "expands_to": "Create a context from a building outline or a circle, assign devices, add one threshold rule and one stale rule, test them on a simulated device with sim_inject, show map_snapshot."
+    },
+    {
+      "name": "diagnose_device",
+      "title": "Find out why a device misbehaves",
+      "arguments": [
+        {
+          "name": "device_id",
+          "description": "Device.",
+          "required": true
+        }
+      ],
+      "expands_to": "device_show, device_logs, telemetry_query last 10 minutes, system_doctor; state the most likely cause and one fix. Do not flash or send commands while diagnosing unless the user asks."
+    }
+  ]
+}

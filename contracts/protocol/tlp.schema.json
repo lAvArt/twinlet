@@ -1,0 +1,479 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://twinlet.invalid/contracts/protocol/tlp.schema.json",
+  "title": "Twinlet Line Protocol (TLP) v1 message",
+  "description": "One JSON object per line (UTF-8, terminated by \\n, no embedded newlines). Senders emit only the fields defined here; receivers MUST ignore unknown fields and unknown `t` values.",
+  "type": "object",
+  "required": [
+    "t"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/challenge"
+    },
+    {
+      "$ref": "#/$defs/hello"
+    },
+    {
+      "$ref": "#/$defs/welcome"
+    },
+    {
+      "$ref": "#/$defs/tel"
+    },
+    {
+      "$ref": "#/$defs/cmd"
+    },
+    {
+      "$ref": "#/$defs/ack"
+    },
+    {
+      "$ref": "#/$defs/cfg"
+    },
+    {
+      "$ref": "#/$defs/log"
+    },
+    {
+      "$ref": "#/$defs/ping"
+    },
+    {
+      "$ref": "#/$defs/pong"
+    },
+    {
+      "$ref": "#/$defs/bye"
+    }
+  ],
+  "$defs": {
+    "challenge": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "challenge"
+        },
+        "v": {
+          "const": 1
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "16 random bytes, lowercase hex."
+        },
+        "host": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Host name, informational."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "v",
+        "nonce"
+      ],
+      "description": "host -> device. First line on every connection."
+    },
+    "hello": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "hello"
+        },
+        "v": {
+          "const": 1
+        },
+        "uid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,40}$",
+          "description": "Stable hardware id, e.g. `esp32-a1b2c3`."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+          "description": "Registry id this device was provisioned as. Omit if unknown."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "fw": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "ver": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "build": {
+              "type": "string",
+              "maxLength": 16
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "ver"
+          ]
+        },
+        "board": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Lowercase hex HMAC-SHA256(key = pairing key bytes, msg = nonce ASCII + \":\" + uid). Omit when unpaired or on a trusted transport."
+        },
+        "cn": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Device nonce, 16 random bytes hex. When present and the device is paired, the host proves itself in welcome.mac."
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "k"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "k": {
+                "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/MetricKey"
+              },
+              "u": {
+                "type": "string",
+                "maxLength": 12
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "boolean",
+                  "string"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "maxItems": 32
+        },
+        "cmds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "n"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "n": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,23}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "args": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "https://twinlet.invalid/contracts/data-model/defs.schema.json#/$defs/ArgType"
+                }
+              }
+            }
+          },
+          "maxItems": 32
+        },
+        "max_line": {
+          "type": "integer",
+          "minimum": 128,
+          "default": 1024,
+          "description": "Longest line the device can receive, bytes."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "v",
+        "uid",
+        "fw"
+      ],
+      "description": "device -> host. Must be the device's first line."
+    },
+    "welcome": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "welcome"
+        },
+        "v": {
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "Registry id."
+        },
+        "time": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix time in milliseconds, UTC."
+        },
+        "interval_ms": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "pending"
+          ]
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Host proof: lowercase hex HMAC-SHA256(key = pairing key bytes, msg = hello.cn + \":\" + challenge.nonce + \":host\"). Present when hello carried cn and a valid mac."
+        },
+        "key": {
+          "type": "string",
+          "description": "Present once, right after approval of an unpaired device: the pairing key to store (base64url, 32 bytes)."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "v",
+        "id",
+        "time",
+        "interval_ms",
+        "state"
+      ],
+      "description": "host -> device. Answer to hello."
+    },
+    "tel": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "tel"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix time in milliseconds, UTC."
+        },
+        "m": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,23}$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "maxLength": 64
+              }
+            ],
+            "description": "A metric value: number, boolean, or short string."
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "m"
+      ],
+      "description": "device -> host. `ts` only if the device knows the time (welcome.time + elapsed); otherwise the host stamps arrival."
+    },
+    "cmd": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "cmd"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,24}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,23}$"
+        },
+        "args": {
+          "type": "object"
+        },
+        "ttl_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "default": 10000,
+          "description": "Device must drop the command if it cannot start it within this time."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "id",
+        "name"
+      ],
+      "description": "host -> device."
+    },
+    "ack": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "ack"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,24}$"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "object"
+        },
+        "err": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Short reason when ok=false."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "id",
+        "ok"
+      ],
+      "description": "device -> host. Exactly one per cmd or cfg."
+    },
+    "cfg": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "cfg"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,24}$"
+        },
+        "interval_ms": {
+          "type": "integer",
+          "minimum": 100
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "id"
+      ],
+      "description": "host -> device. Change runtime settings."
+    },
+    "log": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "log"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix time in milliseconds, UTC."
+        },
+        "lvl": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "msg": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "lvl",
+        "msg"
+      ],
+      "description": "device -> host."
+    },
+    "ping": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "ping"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t"
+      ],
+      "description": "either direction."
+    },
+    "pong": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "pong"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t"
+      ],
+      "description": "answer to ping."
+    },
+    "bye": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "bye"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "reboot",
+            "update",
+            "sleep",
+            "shutdown",
+            "replaced",
+            "auth",
+            "protocol",
+            "other"
+          ]
+        },
+        "back_in_s": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "msg": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "t",
+        "reason"
+      ],
+      "description": "either direction, last line before closing."
+    }
+  }
+}

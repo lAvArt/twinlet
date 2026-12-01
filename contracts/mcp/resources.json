@@ -1,0 +1,109 @@
+{
+  "title": "Twinlet MCP resources",
+  "resources": [
+    {
+      "uri": "twinlet://guide",
+      "name": "Agent guide",
+      "mimeType": "text/markdown",
+      "description": "AGENTS.md content shipped in the binary.",
+      "subscribable": false,
+      "template": false
+    },
+    {
+      "uri": "twinlet://protocol",
+      "name": "Device protocol (TLP v1)",
+      "mimeType": "text/markdown",
+      "description": "docs/design/02-protocols.md, for agents writing firmware without the library.",
+      "subscribable": false,
+      "template": false
+    },
+    {
+      "uri": "twinlet://status",
+      "name": "Status",
+      "mimeType": "application/json",
+      "description": "Same as system_status.",
+      "subscribable": false,
+      "template": false
+    },
+    {
+      "uri": "twinlet://devices",
+      "name": "Devices",
+      "mimeType": "application/json",
+      "description": "Same as device_list. Subscribable: updated on device.changed.",
+      "subscribable": true,
+      "template": false
+    },
+    {
+      "uri": "twinlet://devices/{device_id}",
+      "name": "Device",
+      "mimeType": "application/json",
+      "description": "Same as device_show.",
+      "subscribable": true,
+      "template": true
+    },
+    {
+      "uri": "twinlet://devices/{device_id}/logs",
+      "name": "Device log tail",
+      "mimeType": "text/plain",
+      "description": "Last 200 lines. Untrusted text.",
+      "subscribable": true,
+      "template": true
+    },
+    {
+      "uri": "twinlet://contexts",
+      "name": "Contexts",
+      "mimeType": "application/json",
+      "description": "Same as context_list.",
+      "subscribable": true,
+      "template": false
+    },
+    {
+      "uri": "twinlet://contexts/{context_id}",
+      "name": "Context summary",
+      "mimeType": "application/json",
+      "description": "context_show + context_summary(300 s).",
+      "subscribable": true,
+      "template": true
+    },
+    {
+      "uri": "twinlet://events",
+      "name": "Recent events",
+      "mimeType": "application/json",
+      "description": "Last 100 events.",
+      "subscribable": true,
+      "template": false
+    },
+    {
+      "uri": "twinlet://sketches/{sketch_id}/{path}",
+      "name": "Sketch file",
+      "mimeType": "text/x-arduino",
+      "description": "Same as sketch_read.",
+      "subscribable": false,
+      "template": true
+    },
+    {
+      "uri": "twinlet://templates/{template_id}",
+      "name": "Template",
+      "mimeType": "application/json",
+      "description": "Manifest plus file contents.",
+      "subscribable": false,
+      "template": true
+    },
+    {
+      "uri": "twinlet://library/arduino",
+      "name": "Arduino library reference",
+      "mimeType": "text/markdown",
+      "description": "firmware/arduino/Twinlet/README.md: the API a sketch uses.",
+      "subscribable": false,
+      "template": false
+    },
+    {
+      "uri": "twinlet://library/python",
+      "name": "Python device library reference",
+      "mimeType": "text/markdown",
+      "description": "firmware/python/README.md.",
+      "subscribable": false,
+      "template": false
+    }
+  ]
+}
