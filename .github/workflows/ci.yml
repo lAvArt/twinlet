@@ -1,0 +1,68 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Checks on every push and pull request. Not run before publication; written to be run as-is once the repository
+# is public. No secrets are used; nothing is published.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      TWINLET_NO_NETWORK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup component add rustfmt clippy
+      - name: Contracts
+        run: dev/check-contracts
+      - name: Build and test
+        run: dev/build && dev/test
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Studio and plugin unit tests
+        run: |
+          node --test studio/test/
+          node --test studio/map/test/
+          node tests/plugin/model-test.js
+      - name: Firmware library host tests
+        run: firmware/arduino/tests/host/run.sh
+      - name: Python device library
+        run: python3 firmware/python/twinlet_device.py --selftest
+      - name: Branding, URL and telemetry check
+        run: python3 docs/qa/check_repo.py
+      - name: End to end against the real daemon (simulator, sandboxed, network off)
+        run: |
+          sudo apt-get update && sudo apt-get install -y chromium-browser || true
+          tests/e2e/conformance.sh
+          tests/e2e/first-device.sh
+          tests/e2e/first-device.sh --plain-linux
+  boards:
+    # Compiles the templates for the board families the owner's machine has no cores for (10-requests-WP6, CI).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: arduino-cli (pinned, checksum-verified)
+        run: |
+          url=$(jq -r '.arduino_cli.artifacts.x86_64.url' runtime.lock.json)
+          sha=$(jq -r '.arduino_cli.artifacts.x86_64.sha256' runtime.lock.json)
+          curl -fsSL -o /tmp/acli.tgz "$url"
+          echo "$sha  /tmp/acli.tgz" | sha256sum -c -
+          tar -xzf /tmp/acli.tgz -C /usr/local/bin arduino-cli
+      - name: Cores
+        run: |
+          arduino-cli core update-index --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli core install esp32:esp32 arduino:avr
+          arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+      - name: Compile templates
+        run: |
+          for fqbn in esp32:esp32:esp32 esp32:esp32:esp32s3 esp32:esp32:esp32c6 esp8266:esp8266:nodemcuv2 arduino:avr:uno; do
+            for t in blink-report print-values; do
+              arduino-cli compile --fqbn "$fqbn" --library firmware/arduino/Twinlet "templates/$t"
+            done
+          done

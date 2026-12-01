@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# URL prefixes allowed in the shipped tree (docs/qa/check_repo.py). Anything else fails the check. Paths that are
+# exempt (design and marketing notes, test fixtures copied from OpenStreetMap, the lock file, licence texts that
+# must travel unchanged) are listed in check_repo.py. The runtime itself contacts only the hosts marked [runtime],
+# and only when the person asks (map download, place search, board support, catalogue update, first-run download).
+https://twinise.com                          # the one brand link (opened only by a click; UTM-tagged)
+https://github.com/lAvArt/twinlet            # [runtime] the project: releases (first-run download), boards.json catalogue
+https://www.openstreetmap.org/copyright      # attribution
+https://overpass-api.de/api/interpreter      # [runtime] map download, on request
+https://nominatim.openstreetmap.org/search   # [runtime] place search, on request
+https://arduino.esp8266.com/stable/          # [runtime] board-support index, on request (approval)
+https://github.com/earlephilhower/arduino-pico/releases/download/global/  # [runtime] board-support index, on request
+https://github.com/arduino/arduino-cli       # [runtime] pinned arduino-cli release assets (checksum-verified)
+https://downloads.arduino.cc/arduino-cli/    # [runtime] pinned arduino-cli release assets (checksum-verified)
+https://newcastle.urbanobservatory.ac.uk/    # demo credit / terms
+https://api.v2.urbanobservatory.ac.uk        # demo provenance (the offline recording was made from it; not used at run time)
+https://doi.org/10.17634/154300-19           # demo dataset citation
+https://creativecommons.org/licenses/by/4.0  # licence of the demo sensor data
+https://opendatacommons.org/licenses/odbl    # licence of OpenStreetMap data
+https://registry.npmjs.org                   # build time only: the two vendored web libraries (checksum-verified)
+https://github.com/rsms/inter                # site font source (OFL)
+https://github.com/JetBrains/JetBrainsMono   # site font source (OFL)
+https://github.com/floriankarsten/space-grotesk  # site font source (OFL)
+https://spdx.org/licenses/                   # licence identifiers
+https://json-schema.org/                     # schema dialect identifiers
+https://twinlet.invalid/                     # contract $id namespace (never resolved)
+https://example.invalid                      # test placeholders
+http://www.w3.org/                           # XML/SVG namespaces (not requests)
+http://127.0.0.1                             # loopback (the studio)
+http://localhost                             # loopback
+https://docs.astral.sh/uv/                   # developer hint
+https://ziglang.org/download/                # release workflow only: Zig (musl C compiler), checksum-verified

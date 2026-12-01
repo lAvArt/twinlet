@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Build the release artifact of the Twinlet runtime, reproducibly:
+#
+#   dev/release [--arch x86_64] [--write-lock] [--verify-lock] [--out dist]
+#
+#   1. studio/map/fetch-vendor.sh: the two web libraries the studio embeds, checksum-verified (network once; the files
+#      stay in studio/map/vendor/, git-ignored);
+#   2. cargo build --release --locked --target <arch>-unknown-linux-musl -p twinlet with every machine-specific path
+#      remapped (repository, cargo home, rustup home, target folder) and SOURCE_DATE_EPOCH from the last commit, so the
+#      same commit and toolchain give the same bytes on any machine and in any folder;
+#   3. checks the binary is static ("not a dynamic executable") and runs `twinlet --version`;
+#   4. packs dist/twinlet-<version>-<arch>-linux-musl.tar.gz holding exactly one regular file, `twinlet` (sorted, fixed
+#      mtime/owner, gzip without a name or time stamp), and writes dist/SHA256SUMS;
+#   5. --write-lock: puts sha256 and bytes into runtime.lock.json artifacts.<arch>, with the GitHub release URL
+#      https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>. --verify-lock: fails if the built asset
+#      differs from what runtime.lock.json already pins (what the release workflow runs on the tag).
+#
+# The release workflow (.github/workflows/release.yml) runs `dev/release --verify-lock` for each architecture on the
+# tagged commit and uploads the assets only when the hashes match the committed lock, so the plugin at that tag pins
+# exactly the bytes on the release page. Nothing here pushes, tags or publishes anything.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo"
+
+arch=x86_64 write_lock=0 verify_lock=0 out=$repo/dist
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --arch) arch=$2; shift 2 ;;
+    --write-lock) write_lock=1; shift ;;
+    --verify-lock) verify_lock=1; shift ;;
+    --out) out=$2; shift 2 ;;
+    *) echo "usage: dev/release [--arch x86_64|aarch64] [--write-lock] [--verify-lock] [--out DIR]" >&2; exit 2 ;;
+  esac
+done
+target=$arch-unknown-linux-musl
+version=$(python3 -c 'import json;print(json.load(open("contracts/project.json"))["version"])')
+asset=twinlet-$version-$arch-linux-musl.tar.gz
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target}
+mkdir -p "$out"
+
+echo "== 1/4 web libraries (studio/map/vendor, checksum-verified)"
+studio/map/fetch-vendor.sh
+
+echo "== 2/4 build $target (SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH)"
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
+target_abs=$(mkdir -p "$CARGO_TARGET_DIR" && cd "$CARGO_TARGET_DIR" && pwd)
+remap="--remap-path-prefix=$repo=/build/twinlet --remap-path-prefix=$target_abs=/build/target --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup"
+# RUSTFLAGS replaces the [target] rustflags of .cargo/config.toml, so the static relocation model is repeated here.
+case $arch in
+  x86_64) export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C relocation-model=static $remap" ;;
+  aarch64) export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C relocation-model=static $remap" ;;
+  *) echo "dev/release: unknown arch $arch" >&2; exit 2 ;;
+esac
+# The C parts (SQLite, aws-lc) must not record build paths either.
+cflags="-ffile-prefix-map=$repo=/build/twinlet -ffile-prefix-map=$target_abs=/build/target -ffile-prefix-map=$cargo_home=/cargo"
+export "CFLAGS_${target//-/_}=$cflags"
+cargo build --release --locked --target "$target" -p twinlet
+bin=$CARGO_TARGET_DIR/$target/release/twinlet
+
+echo "== 3/4 check"
+if [[ $arch == "$(uname -m)" ]]; then
+  ldd_out=$(ldd "$bin" 2>&1 || true)
+  grep -q "not a dynamic executable" <<<"$ldd_out" || { echo "dev/release: $bin is not static: $ldd_out" >&2; exit 1; }
+  echo "ldd: $ldd_out"
+  "$bin" --version | head -1
+fi
+
+echo "== 4/4 pack $asset"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+install -m 0755 "$bin" "$stage/twinlet"
+touch -d "@$SOURCE_DATE_EPOCH" "$stage/twinlet"
+tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --format=gnu -C "$stage" -cf - twinlet \
+  | gzip -n -9 >"$out/$asset"
+sha=$(sha256sum "$out/$asset" | cut -d' ' -f1)
+bytes=$(stat -c %s "$out/$asset")
+( cd "$out" && sha256sum -- *.tar.gz >SHA256SUMS )
+echo "$asset  sha256 $sha  bytes $bytes  (binary sha256 $(sha256sum "$bin" | cut -d' ' -f1))"
+
+url="https://github.com/lAvArt/twinlet/releases/download/v$version/$asset"
+if [[ $verify_lock == 1 ]]; then
+  python3 - "$arch" "$sha" "$bytes" "$url" <<'PY'
+import json, sys
+arch, sha, size, url = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+a = json.load(open("runtime.lock.json"))["artifacts"][arch]
+bad = [k for k, want, got in (("sha256", a["sha256"], sha), ("bytes", a["bytes"], size), ("url", a["url"], url)) if want != got]
+if bad:
+    sys.exit(f"dev/release: the build does not match runtime.lock.json ({', '.join(bad)}): lock {a}, built {sha} {size} {url}")
+print("dev/release: matches runtime.lock.json")
+PY
+fi
+if [[ $write_lock == 1 ]]; then
+  python3 - "$arch" "$sha" "$bytes" "$url" "$version" <<'PY'
+import json, sys
+arch, sha, size, url, version = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+p = "runtime.lock.json"
+d = json.load(open(p))
+d["version"] = version
+d["artifacts"][arch] = {"url": url, "sha256": sha, "bytes": size}
+open(p, "w").write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+print(f"dev/release: runtime.lock.json artifacts.{arch} = {sha} ({size} bytes)")
+PY
+fi

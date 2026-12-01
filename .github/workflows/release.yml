@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Release from a version tag (vX.Y.Z). Not run before publication.
+#
+# How the hashes get into runtime.lock.json: the lock is committed BEFORE the tag. On the release commit the maintainer
+# runs `dev/release --arch x86_64 --write-lock` (and the same for aarch64, or lets the `lock` job below print the
+# values), which writes artifacts.<arch>.url = https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>,
+# sha256 and bytes. The build is reproducible (paths remapped, SOURCE_DATE_EPOCH from the commit, pinned toolchain
+# and Zig, checksum-verified web libraries), so this job rebuilds on the tag with `dev/release --verify-lock` and
+# refuses to upload anything whose SHA-256 differs from the committed lock. The plugin at that tag therefore pins
+# exactly the bytes on the release page, and bin/twinlet-bootstrap verifies them again on every install.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Toolchain (the version the lock was made with) and Zig for the musl C parts
+        run: |
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
+          rustup target add ${{ matrix.arch }}-unknown-linux-musl
+          curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz"
+          echo "$(cat .github/zig.sha256)  /tmp/zig.tar.xz" | sha256sum -c -
+          mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo /opt/zig >> "$GITHUB_PATH"
+      - name: Build and verify against runtime.lock.json
+        run: dev/release --arch ${{ matrix.arch }} --verify-lock --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.arch }}
+          path: dist/*.tar.gz
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: cd dist && sha256sum -- *.tar.gz | tee SHA256SUMS
+      - name: Release (draft; the maintainer publishes it by hand after checking)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Twinlet $GITHUB_REF_NAME" --notes-file /dev/null dist/*

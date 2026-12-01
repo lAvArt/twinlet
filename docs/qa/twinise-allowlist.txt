@@ -1,0 +1,40 @@
+Copyright (c) 2026 Twinise and LAS Leicester Ltd
+Twinise and LAS Leicester Ltd
+Powered by Twinise
+A Twinise open-source project
+built and maintained with the support of Twinise
+maintained by lAvArt Studio with the support of Twinise
+that is the kind of problem Twinise works on
+does not connect to Twinise or anyone else
+Discover what Twinise can do at full scale
+Twinlet and Twinise are not affiliated
+The Twinise name and logo
+"Discover Twinise" link
+twinise\.com/?utm_source=twinlet&utm_medium=oss&utm_campaign=powered-by
+twinise\.com/?utm_source=twinlet&amp;utm_medium=oss&amp;utm_campaign=powered-by
+"https://twinise\.com",$
+"https://twinise\.com/",$
+twinise_cta
+TWINISE_CTA
+twinise-cta
+twinise_website
+powered-by-twinise
+twinise-logo
+alt="Twinise"
+Twinise brand
+Twinise sentences
+The one Twinise link
+only Twinise surface
+contains("Twinise")
+^\./docs/design/
+^\./docs/marketing/
+^\./docs/qa/
+^\./assets/brand/
+^\./crates/twinlet-cli/src/brand\.rs:
+^\./crates/[a-z-]*/HANDOFF\.md:
+^\./studio/HANDOFF\.md:
+^\./studio/test/
+^\./studio/tools/e2e-driver\.mjs:
+^\./tests/plugin/model-test\.js:
+^\./tests/e2e/studio-real\.mjs:
+^\./[^:]*:[0-9]*: *connect to Twinise or anyone else\.
