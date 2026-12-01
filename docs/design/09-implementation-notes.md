@@ -165,3 +165,40 @@ WP3's scope implements it).
 `dev/release` is the only way the artifact is built; see its header. The tarball's time stamp is fixed (1980-01-01), so the
 archive depends only on the binary and pinning the hashes (or a documentation commit) does not change them. Two builds of the same commit in
 different folders and target directories produce the same bytes (docs/qa/REPORT.md has the hashes).
+
+## UI pass · Serial monitor, port cards, compact lists (2026-12-02)
+
+No contract change. What the studio and the panel now share, and how the code reads the docs where they were silent:
+
+- **One logic, two copies, held equal.** The studio is an ES module tree served to a browser; the plugin's models are
+  a QML JavaScript resource. The serial and list logic therefore lives in `studio/lib/monitor.js` (+ three helpers in
+  `studio/lib/models.js`) and in `lib/model.js` under the same names, and `tests/plugin/parity-test.mjs` (also run by
+  `tests/plugin/model-test.js`) feeds both the fixtures in `tests/fixtures/ui/scenes.json` plus edge cases and
+  requires identical answers: `portStatus` (state, glyph, one main action), `boardChoice` (chosen / identified / ask
+  with the first candidate as the likely one / unknown), `mergePorts` (an open port that vanishes stays `away`; the
+  panel now does this too), `classifyLine` / `parseValues` (rx, data, tx, info, error), `metricSeries`, `lineRate`,
+  `statusBar`, `logText`, the send history, `deviceAttention`, `transportBadge`, `contextState`.
+- **Line kinds.** `error`: ESP-IDF's `E (n)` prefix or the words error, fail(ed/ure), fatal, panic, abort(ed),
+  exception, Guru Meditation, brownout, backtrace, assert(ion) failed as whole words. `data`: a JSON object with
+  numbers, or `name=value` / `name: value` pairs whose number is not followed by a letter, digit or dot (so `rst:0x1`
+  and `uptime=61s` are not readings). The live chart plots a metric only once it has been seen twice.
+- **Filtering** is case-insensitive in both (the studio's was case-sensitive). The studio highlights the matching
+  characters with `<mark>` built from text nodes; the panel draws plain text only, so it tints the matching lines.
+- **Sending** appends the chosen ending in the client (`newline: false`) in both, so the choice works whatever the
+  port was opened with (the studio used to rely on the port's `line_ending`).
+- **Restart the board** is `serial.open {reset: true}` (the only DTR/RTS control the contract has); boot/download mode
+  is explained in words rather than driven, because there is no method for it and flashing already does it.
+- **Board choice in the panel** now uses `serial.set_board` (WP7 had left it to the studio); a passive
+  `board.identify` that settles on one board stores it the same way.
+- **Remembered state.** Studio (this browser's localStorage): unfolded rows (`twinlet.sidebar.expanded`), unfolded
+  port cards, view toggles (times, ending, live values), send history (30), drawer size. Panel: the same in memory
+  while the shell runs (the plugin folder is read-only and nothing else is written).
+- **Panel log copy** goes to `wl-copy` as one argument and is capped at the newest 100,000 characters; the panel has no
+  Save (it writes no files); the studio's Save is a browser download (`blob:`), allowed by the page policy.
+- **Devices needing a look** while folded: a triggered rule scoped to the device, `status: pending`, `status:
+  offline` (in that order). Approvals carry no device id in the contract, so a pending approval is flagged on the
+  Activity tab and the bar, not on a row. The panel reads `rule.list` for this (on connect, `context.changed {what:
+  "rules"}` and `rule_*` events) and `device.logs {limit: 3}` when a row unfolds.
+- **Screenshots** for review: `studio/tools/ui-shots.sh` and `tests/plugin/panel-shots.sh` (offscreen Quickshell
+  drawing into a `FloatingWindow` and `grabToImage`), both against mock-control in a sandbox, dark and light Omarchy
+  themes from `tests/fixtures/ui/colors-{dark,light}.toml`; output in `docs/qa/out/ui/` (not committed).

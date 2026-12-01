@@ -19,10 +19,28 @@
 ## Commands that pass
 
 ```
-node --test studio/test/                      # 72 tests
-studio/test/e2e.sh                            # 14 checks, screenshots in studio/test/out/
+node --test studio/test/                      # 93 tests
+studio/test/e2e.sh                            # 21 checks, screenshots in studio/test/out/
+studio/tools/ui-shots.sh [--tag before|after] # Serial drawer + device list, dark/light, into docs/qa/out/ui/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
 ```
+
+## UI pass (2026-12-02): Serial drawer, port cards, compact lists
+
+- `ui/serial.js`: port cards folded to one line (state shape + word, name, board or "Which board?", one main action:
+  Open / Close / Allow access / Try again / Waiting…); unfolded: adapter, VID:PID, serial, by-id, the board choice
+  (likely board first, the rest under Other…, remembered by the daemon) and the port's actions (Make this a device,
+  Flash a sketch…, Restart the board explained in words, boot-mode note). Monitor: line kinds (gutter glyph + colour),
+  times on by default, follow + "Jump to latest · N new", pause/resume, case-insensitive filter with `<mark>`
+  highlights and a count, Copy (selection or shown lines), Save (download), Clear, live values with sparklines, send
+  box with ↑ ↓ history, line-ending choice in words, quick-send chips, status bar (state, baud, lines, lines/s, last
+  line age). Pure logic in `lib/monitor.js`, kept equal to the plugin's `lib/model.js` by
+  `tests/plugin/parity-test.mjs`.
+- `ui/sidebar.js`: device and context rows folded to one line (badge, first value, age, attention mark/edge);
+  unfolded inline detail; click/Enter/→ unfold, ←/Esc fold; Expand all / Collapse all; remembered in localStorage.
+- Drawer: resizable from its top edge (mouse or keyboard), Maximise/Restore, size remembered (`app.js`).
+- `ctx.serialView` / `ctx.sidebar` expose `select`, `setExpanded`, `expandAll`, `collapseAll` for the e2e test and the
+  screenshot tool.
 
 ## Stubbed or interim
 
