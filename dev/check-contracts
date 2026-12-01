@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# 1. contracts/validate.py: the contracts are consistent with each other (prints "OK ...").
+# 2. dev/gen-proto --check: the Rust types in crates/twinlet-proto/src/generated/ match the contracts.
+#
+# Uses `uv run --with jsonschema` (no account; a cached jsonschema is used offline, otherwise uv
+# downloads it once from PyPI), or a system python3 that already has jsonschema.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+validate() {
+  if command -v uv >/dev/null 2>&1; then
+    uv run --quiet --offline --with jsonschema python contracts/validate.py contracts 2>/dev/null \
+      || uv run --quiet --with jsonschema python contracts/validate.py contracts
+  elif python3 -c "import jsonschema" 2>/dev/null; then
+    python3 contracts/validate.py contracts
+  else
+    echo "dev/check-contracts: need uv (https://docs.astral.sh/uv/) or python3 with jsonschema" >&2
+    return 1
+  fi
+}
+
+validate
+dev/gen-proto --check

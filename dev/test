@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Run every workspace test with the environment the rules require: a throw-away TWINLET_HOME and
+# TWINLET_NO_NETWORK=1. Extra arguments go to `cargo test` (e.g. `dev/test -p twinlet-proto`).
+# Tests never touch real serial ports, the desktop, or anything outside their temp directories.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+TWINLET_HOME="$(mktemp -d -t twinlet-test.XXXXXX)"
+trap 'rm -rf "$TWINLET_HOME"' EXIT
+export TWINLET_HOME
+export TWINLET_NO_NETWORK=1
+
+if [ "$#" -eq 0 ]; then
+  cargo test --workspace
+else
+  cargo test "$@"
+fi

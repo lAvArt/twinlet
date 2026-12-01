@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Build the whole workspace (all targets) and the release binary target/release/twinlet.
+#   dev/build           host build
+#   dev/build --musl    additionally the static release binary for x86_64-unknown-linux-musl, checked
+#                       to be "not a dynamic executable" (needs a musl C compiler: see dev/musl-cc)
+# Never builds or writes outside target/ (the repository is also the plugin folder).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cargo build --workspace --all-targets
+cargo build --release -p twinlet
+
+if [ "${1:-}" = "--musl" ]; then
+  cargo build --release --target x86_64-unknown-linux-musl -p twinlet
+  bin=target/x86_64-unknown-linux-musl/release/twinlet
+  if ldd "$bin" 2>&1 | grep -q "not a dynamic executable"; then
+    echo "dev/build: $bin is static"
+  else
+    echo "dev/build: $bin is NOT static:" >&2
+    ldd "$bin" >&2 || true
+    exit 1
+  fi
+fi

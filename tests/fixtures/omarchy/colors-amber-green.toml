@@ -1,0 +1,35 @@
+# Fixture: an Omarchy theme colors.toml in which the colour NAMES are not semantic: `green` is amber
+# (#FFC107) and `yellow` is dark red (#b91c1c). This is the theme that was active on the target machine
+# on 2026-12-01 (01-architecture.md, ground truth). Theme derivation (05-ux.md) must not read `green`
+# as "ok" blindly.
+mode = "dark"
+
+accent = "#e68e0d"
+selection = "#2a2a2a"
+muted = "#333333"
+
+background = "#121212"
+dark_background = "#0d0d0d"
+darker_background = "#090909"
+lighter_background = "#1e1e1e"
+
+foreground = "#bebebe"
+dark_foreground = "#555555"
+light_foreground = "#8a8a8d"
+bright_foreground = "#bebebe"
+
+red = "#D35F5F"
+yellow = "#b91c1c"
+orange = "#c63d3d"
+green = "#FFC107"
+cyan = "#bebebe"
+blue = "#e68e0d"
+magenta = "#D35F5F"
+brown = "#631e1e"
+
+bright_red = "#B91C1C"
+bright_yellow = "#b90a0a"
+bright_green = "#FFC107"
+bright_cyan = "#eaeaea"
+bright_blue = "#f59e0b"
+bright_magenta = "#B91C1C"
