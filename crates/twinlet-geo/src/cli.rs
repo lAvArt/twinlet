@@ -58,6 +58,13 @@ enum Cmd {
         /// Unix milliseconds recorded as `fetched_at` (default: now).
         #[arg(long)]
         fetched_at: Option<i64>,
+        /// Leave out roads of this class (major, minor, path, rail); repeatable. Used to trim the
+        /// bundled demo under the marketplace scanner's 512 KiB-per-file limit.
+        #[arg(long)]
+        drop_road_class: Vec<String>,
+        /// Round coordinates to this many decimals (at most 7, the contract's precision).
+        #[arg(long, default_value_t = 7)]
+        decimals: u32,
     },
     /// Convert an OBJ file into a model directory.
     ImportObj {
@@ -96,6 +103,18 @@ fn parse_bbox(s: &str) -> Result<Bounds, String> {
     Ok([v[0], v[1], v[2], v[3]])
 }
 
+fn round_coords(v: &mut Value, k: f64) {
+    match v {
+        Value::Number(n) => {
+            if let Some(x) = n.as_f64() {
+                *v = serde_json::json!((x * k).round() / k);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| round_coords(x, k)),
+        _ => {}
+    }
+}
+
 fn fail(e: ApiError) -> ExitCode {
     eprintln!("twinlet geo: {}\n  {}", e.message(), e.hint());
     ExitCode::FAILURE
@@ -129,6 +148,8 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             source,
             attribution,
             fetched_at,
+            drop_road_class,
+            decimals,
         } => {
             let source = match source.as_str() {
                 "overpass" => AreaSource::Overpass,
@@ -140,7 +161,24 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                 Ok(d) => d,
                 Err(e) => return fail(e),
             };
-            let layers = layers::build(&data.candidates, bbox);
+            let mut layers = layers::build(&data.candidates, bbox);
+            layers.roads.retain(|f| {
+                let class = f["properties"]["class"].as_str().unwrap_or("");
+                !drop_road_class.iter().any(|d| d == class)
+            });
+            if decimals < 7 {
+                let k = 10f64.powi(decimals as i32);
+                for (_, feats) in [
+                    (0, &mut layers.buildings),
+                    (1, &mut layers.roads),
+                    (2, &mut layers.water),
+                    (3, &mut layers.green),
+                ] {
+                    for f in feats.iter_mut() {
+                        round_coords(&mut f["geometry"]["coordinates"], k);
+                    }
+                }
+            }
             let Some(bounds) = bbox.or_else(|| layers.bounds()) else {
                 return fail(readers::unreadable(&input, "nothing to draw was found"));
             };

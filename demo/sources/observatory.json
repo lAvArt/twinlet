@@ -1,0 +1,163 @@
+{
+  "title": "Newcastle Urban Observatory snapshot for the Twinlet demo",
+  "publisher": "Urban Observatory, Newcastle University",
+  "licence": "CC BY 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "terms_url": "https://newcastle.urbanobservatory.ac.uk/legal",
+  "api_docs": "https://api.v2.urbanobservatory.ac.uk/docs/api",
+  "dataset_doi": "10.17634/154300-19",
+  "recorded_utc": {
+    "start": "2026-11-30T00:00:00Z",
+    "end": "2026-12-01T00:00:00Z"
+  },
+  "retrieved_utc": "2026-12-01T16:49:48Z",
+  "resampling": "mean of unflagged readings per 15-minute step; empty steps carry the previous value",
+  "sensors": [
+    {
+      "device_id": "uo-queen-victoria-rd",
+      "name": "Queen Victoria Road air monitor",
+      "observatory_sensor": "PER_AIRMON_MONITOR1135100",
+      "broker": "aq_mesh_api",
+      "lat": 54.979118,
+      "lon": -1.617676,
+      "height_above_ground_m": 2.0,
+      "metrics": [
+        {
+          "key": "temp",
+          "observatory_variable": "Temperature",
+          "unit": "C"
+        },
+        {
+          "key": "hum",
+          "observatory_variable": "Humidity",
+          "unit": "%"
+        },
+        {
+          "key": "no2",
+          "observatory_variable": "NO2",
+          "unit": "ug/m3"
+        },
+        {
+          "key": "pm25",
+          "observatory_variable": "PM2.5",
+          "unit": "ug/m3"
+        }
+      ],
+      "source_url": "https://api.v2.urbanobservatory.ac.uk/sensors/PER_AIRMON_MONITOR1135100/data/json?start=2026-11-30T00%3A00%3A00&end=2026-12-01T00%3A00%3A00&limit=-1",
+      "readings_used": 378,
+      "readings_flagged_and_dropped": 0,
+      "buckets_filled_from_neighbour": {
+        "temp": 1,
+        "hum": 1,
+        "no2": 3,
+        "pm25": 1
+      },
+      "replay_file": "replay/uo-queen-victoria-rd.csv"
+    },
+    {
+      "device_id": "uo-bigg-market",
+      "name": "Bigg Market air monitor",
+      "observatory_sensor": "PER_AIRMON_MESH1968150",
+      "broker": "aq_mesh_api",
+      "lat": 54.97149,
+      "lon": -1.614848,
+      "height_above_ground_m": 2.0,
+      "metrics": [
+        {
+          "key": "temp",
+          "observatory_variable": "Temperature",
+          "unit": "C"
+        },
+        {
+          "key": "hum",
+          "observatory_variable": "Humidity",
+          "unit": "%"
+        },
+        {
+          "key": "no2",
+          "observatory_variable": "NO2",
+          "unit": "ug/m3"
+        },
+        {
+          "key": "o3",
+          "observatory_variable": "O3",
+          "unit": "ppb"
+        }
+      ],
+      "source_url": "https://api.v2.urbanobservatory.ac.uk/sensors/PER_AIRMON_MESH1968150/data/json?start=2026-11-30T00%3A00%3A00&end=2026-12-01T00%3A00%3A00&limit=-1",
+      "readings_used": 5538,
+      "readings_flagged_and_dropped": 257,
+      "buckets_filled_from_neighbour": {
+        "temp": 0,
+        "hum": 0,
+        "no2": 0,
+        "o3": 0
+      },
+      "replay_file": "replay/uo-bigg-market.csv"
+    },
+    {
+      "device_id": "uo-st-james-blvd",
+      "name": "St James' Boulevard NO2 monitor",
+      "observatory_sensor": "PER_AIRMON_MONITOR1157100",
+      "broker": "aq_mesh_api",
+      "lat": 54.970093,
+      "lon": -1.623043,
+      "height_above_ground_m": 2.0,
+      "metrics": [
+        {
+          "key": "no2",
+          "observatory_variable": "NO2",
+          "unit": "ug/m3"
+        }
+      ],
+      "source_url": "https://api.v2.urbanobservatory.ac.uk/sensors/PER_AIRMON_MONITOR1157100/data/json?start=2026-11-30T00%3A00%3A00&end=2026-12-01T00%3A00%3A00&limit=-1",
+      "readings_used": 92,
+      "readings_flagged_and_dropped": 3,
+      "buckets_filled_from_neighbour": {
+        "no2": 4
+      },
+      "replay_file": "replay/uo-st-james-blvd.csv"
+    },
+    {
+      "device_id": "uo-gateshead-hwy",
+      "name": "Gateshead Highway air monitor",
+      "observatory_sensor": "PER_AIRMON_MONITOR1056100",
+      "broker": "aq_mesh_api",
+      "lat": 54.96565,
+      "lon": -1.60341,
+      "height_above_ground_m": 2.0,
+      "metrics": [
+        {
+          "key": "temp",
+          "observatory_variable": "Temperature",
+          "unit": "C"
+        },
+        {
+          "key": "hum",
+          "observatory_variable": "Humidity",
+          "unit": "%"
+        },
+        {
+          "key": "no2",
+          "observatory_variable": "NO2",
+          "unit": "ug/m3"
+        },
+        {
+          "key": "pm25",
+          "observatory_variable": "PM2.5",
+          "unit": "ug/m3"
+        }
+      ],
+      "source_url": "https://api.v2.urbanobservatory.ac.uk/sensors/PER_AIRMON_MONITOR1056100/data/json?start=2026-11-30T00%3A00%3A00&end=2026-12-01T00%3A00%3A00&limit=-1",
+      "readings_used": 377,
+      "readings_flagged_and_dropped": 2,
+      "buckets_filled_from_neighbour": {
+        "temp": 1,
+        "hum": 1,
+        "no2": 3,
+        "pm25": 2
+      },
+      "replay_file": "replay/uo-gateshead-hwy.csv"
+    }
+  ]
+}

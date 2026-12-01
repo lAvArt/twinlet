@@ -1,0 +1,25 @@
+{
+  "id": "demo",
+  "name": "Newcastle upon Tyne",
+  "bbox": [
+    -1.6255,
+    54.965,
+    -1.6025,
+    54.9835
+  ],
+  "source": "bundled",
+  "fetched_at": 1796143775000,
+  "counts": {
+    "buildings": 1090,
+    "roads": 1982,
+    "water": 7,
+    "green": 180
+  },
+  "layers": [
+    "buildings",
+    "roads",
+    "water",
+    "green"
+  ],
+  "attribution": "© OpenStreetMap contributors · Sensor data: Urban Observatory, Newcastle University, CC BY 4.0, recorded 30 Nov 2026, replayed, not live"
+}

@@ -1,0 +1,34 @@
+Twinlet demo data: notices and credits
+======================================
+
+The files in this folder (except the tools/ scripts, which are MIT like the rest of Twinlet,
+Copyright (c) 2026 Twinise and LAS Leicester Ltd) contain third-party data under these terms.
+
+1. Map data: areas/demo/*.geojson
+   (c) OpenStreetMap contributors. Available under the Open Database Licence (ODbL) 1.0,
+   https://www.openstreetmap.org/copyright
+   Extracted from the public Overpass API (overpass-api.de) on 2026-12-01 (data timestamp
+   2026-12-01T16:49:35Z), converted to Twinlet's layer format and trimmed (footpaths left out,
+   coordinates rounded to 6 decimals). The converted layers are a Derivative Database under the ODbL.
+
+2. Sensor data: replay/*.csv and sources/observatory.json
+   Urban Observatory, Newcastle University. Licensed under the Creative Commons Attribution 4.0
+   International licence (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+   Terms as stated by the Observatory: https://newcastle.urbanobservatory.ac.uk/legal
+   ("You may use data accessible through our API services and web portal, subject to the terms laid
+   out in the Creative Commons Attribution 4.0 licence ... we recommend linking to
+   www.urbanobservatory.ac.uk and crediting the 'Urban Observatory at Newcastle University'.")
+   Dataset citation, as published by Newcastle University (data.ncl.ac.uk, CC BY 4.0):
+   James, PM; Dawson, RJ; Harris, N; Joncyzk, J (2014). Urban Observatory Environment.
+   Newcastle University. Dataset. https://doi.org/10.17634/154300-19
+   Recorded: 30 November 2026, 00:00 to 24:00 UTC, retrieved 2026-12-01 from
+   https://api.v2.urbanobservatory.ac.uk (exact URLs in sources/observatory.json).
+   Changes made: 15-minute means of the unflagged readings; empty steps carry the previous value;
+   only four environmental air-quality monitors operated by the Observatory are included.
+   The data is replayed by simulated devices on this computer. It is not live.
+
+3. Sample model: models/sample-shed and sources/sample-shed.obj
+   Written by hand for Twinlet. MIT, Copyright (c) 2026 Twinise and LAS Leicester Ltd.
+
+Twinlet is not affiliated with or endorsed by Newcastle University or the Urban Observatory,
+nor by the OpenStreetMap Foundation.

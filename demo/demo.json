@@ -1,0 +1,31 @@
+{
+  "title": "Newcastle upon Tyne demo",
+  "chip": "Demo: recorded public data, replayed. Not live.",
+  "recorded": {
+    "date": "2026-11-30",
+    "start_utc": "2026-11-30T00:00:00Z",
+    "end_utc": "2026-12-01T00:00:00Z",
+    "retrieved_utc": "2026-12-01T16:49:48Z"
+  },
+  "attribution": [
+    {
+      "text": "Map data © OpenStreetMap contributors (ODbL 1.0)",
+      "url": "https://www.openstreetmap.org/copyright"
+    },
+    {
+      "text": "Sensor data © Urban Observatory, Newcastle University, CC BY 4.0, recorded 30 Nov 2026 and replayed on this computer",
+      "url": "https://newcastle.urbanobservatory.ac.uk/legal",
+      "citation": "James, PM; Dawson, RJ; Harris, N; Joncyzk, J (2014). Urban Observatory Environment. Newcastle University. Dataset. https://doi.org/10.17634/154300-19",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/"
+    }
+  ],
+  "no_affiliation": "Twinlet is not affiliated with or endorsed by Newcastle University or the Urban Observatory.",
+  "live_refresh": {
+    "available": false,
+    "note": "The demo ships as an offline recording. The Observatory's own terms (https://newcastle.urbanobservatory.ac.uk/legal) put API data under CC BY 4.0; a live refresh is not implemented."
+  },
+  "sources": {
+    "osm": "sources: Overpass API query in demo/tools/fetch-osm.sh",
+    "observatory": "sources/observatory.json"
+  }
+}

@@ -1,0 +1,26 @@
+# Garden shed, Y up, centimetres: a 200 x 150 cm box with a pentagon gable at each end.
+# Written by hand as the sample model of the Twinlet demo (quads, n-gon gables, a material file).
+mtllib sample-shed.mtl
+o shed
+v 0 0 0
+v 200 0 0
+v 200 0 -150
+v 0 0 -150
+v 0 180 0
+v 200 180 0
+v 200 180 -150
+v 0 180 -150
+v 0 240 -75
+v 200 240 -75
+vn 0 1 0
+vt 0 0
+usemtl walls
+f 1/1/1 2/1/1 6/1/1 5/1/1
+f 3 4 8 7
+f 2 3 7 10 6
+f 4 1 5 9 8
+usemtl roof
+f 5 6 10 9
+f -4 -3 -2 -1
+usemtl floor
+f 1 4 3 2

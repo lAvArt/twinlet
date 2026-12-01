@@ -1,0 +1,14 @@
+{
+  "id": "sample-shed",
+  "name": "Sample model (garden shed)",
+  "source_file": "sample-shed.obj",
+  "triangles": 16,
+  "size_m": [
+    2.0,
+    1.5,
+    2.4
+  ],
+  "up_axis": "y",
+  "has_colors": true,
+  "imported_at": 1796083200000
+}

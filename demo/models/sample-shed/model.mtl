@@ -1,0 +1,7 @@
+# Twinlet: diffuse colours from the imported model.
+newmtl floor
+Kd 0.4 0.4 0.4
+newmtl roof
+Kd 0.2 0.22 0.25
+newmtl walls
+Kd 0.55 0.42 0.3
