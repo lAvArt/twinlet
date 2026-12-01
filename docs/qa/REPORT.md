@@ -10,8 +10,8 @@ opened, nothing was pushed or published.
 | | |
 | --- | --- |
 | Asset | `twinlet-0.1.0-x86_64-linux-musl.tar.gz` (one file, `twinlet`) |
-| SHA-256 | `5c8a2d9de005389f6a58f308a39a0d3f66c311f6e1dd39b4454e0e1cd0624399` |
-| Bytes | 9 146 741 (binary sha256 9e0f0d57…87cc9) |
+| SHA-256 | `c1fa7ede613b2a8891b513517f34f79c140f2a0bf4d4ba73e2641c6440a87bf9` (rebuilt 2026-12-02 for the UI pass; was `5c8a2d9d…4399`) |
+| Bytes | 9 164 548 (binary sha256 d5682245…0dc69) |
 | Static | `ldd`: "not a dynamic executable" |
 | Pinned in | `runtime.lock.json` → `artifacts.x86_64` (GitHub release URL for v0.1.0) |
 | Reproducible | `dev/release --verify-lock` on a fresh clone in another folder with another target directory produced the same bytes ("dev/release: matches runtime.lock.json") |
@@ -19,6 +19,17 @@ opened, nothing was pushed or published.
 The release job (`.github/workflows/release.yml`) rebuilds on the `v0.1.0` tag with `dev/release --verify-lock`,
 refuses to upload unless the asset equals the committed lock, then creates a **draft** release with the assets and
 `SHA256SUMS`. aarch64 is not built (its lock entry is still the 64-zero placeholder = "no ready-made build").
+
+## UI pass (2026-12-02): Serial monitor, port cards, folded device lists
+
+Studio Serial drawer and the panel's Serial and Devices tabs redesigned (docs/design/05-ux.md, 09-implementation-notes.md
+§ UI pass). Before/after pictures, dark and light Omarchy theme, a port open, a port with no access, the "Which board?"
+prompt, the empty state and the device list folded/unfolded: `docs/qa/out/ui/{before,after}-{studio,panel}-*.png`
+(`studio/tools/ui-shots.sh`, `tests/plugin/panel-shots.sh`; not committed). Checks after the pass: `dev/test` 221 passed;
+`node --test studio/test/` 93; `studio/test/e2e.sh` 21/21; `node tests/plugin/model-test.js` 56 (includes the new
+studio/panel parity test, 27 checks); `panel-test.sh` 33, `service-test.sh` 32, `bootstrap-test.sh` 47, `qmllint.sh`
+clean; `tests/e2e/*.sh` all pass (fresh-install 16, studio 17, conformance 79, first-device 17, full-flow 15, privacy 19);
+`check_repo.py --binary` OK. Only simulated devices, mock-control and fixtures were used; no serial device was opened.
 
 ## Verified (command → result)
 
