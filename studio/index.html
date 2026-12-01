@@ -31,13 +31,13 @@
     </div>
     <section class="list-section">
       <h2 class="list-head"><span data-i18n="side.devices">Devices</span> <span id="device-count" class="count"></span></h2>
-      <ul id="device-list" class="rows" role="listbox" tabindex="0" aria-labelledby="device-list-label"></ul>
+      <ul id="device-list" class="rows" tabindex="-1" aria-labelledby="device-list-label"></ul>
       <span id="device-list-label" class="sr-only" data-i18n="side.devices">Devices</span>
       <div id="device-empty" class="empty" hidden></div>
     </section>
     <section class="list-section">
       <h2 class="list-head"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></h2>
-      <ul id="context-list" class="rows" role="listbox" tabindex="0" aria-labelledby="context-list-label"></ul>
+      <ul id="context-list" class="rows" aria-labelledby="context-list-label"></ul>
       <span id="context-list-label" class="sr-only" data-i18n="side.contexts">Contexts</span>
       <div id="context-empty" class="empty" hidden></div>
     </section>
@@ -56,12 +56,16 @@
   <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off"></aside>
 
   <section id="drawer" class="drawer" aria-label="Drawer">
-    <div class="drawer-tabs" role="tablist">
-      <button type="button" role="tab" id="tab-serial" aria-controls="pane-serial" aria-keyshortcuts="L" data-drawer="serial" data-i18n="drawer.serial">Serial</button>
-      <button type="button" role="tab" id="tab-sketch" aria-controls="pane-sketch" aria-keyshortcuts="E" data-drawer="sketch" data-i18n="drawer.sketch">Sketch</button>
-      <button type="button" role="tab" id="tab-events" aria-controls="pane-events" aria-keyshortcuts="V" data-drawer="events" data-i18n="drawer.events">Events</button>
+    <div id="drawer-grip" class="drawer-grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Drawer height" data-i18n-label="drawer.resize"></div>
+    <div class="drawer-bar">
+      <div class="drawer-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-serial" aria-controls="pane-serial" aria-keyshortcuts="L" data-drawer="serial" data-i18n="drawer.serial">Serial</button>
+        <button type="button" role="tab" id="tab-sketch" aria-controls="pane-sketch" aria-keyshortcuts="E" data-drawer="sketch" data-i18n="drawer.sketch">Sketch</button>
+        <button type="button" role="tab" id="tab-events" aria-controls="pane-events" aria-keyshortcuts="V" data-drawer="events" data-i18n="drawer.events">Events</button>
+      </div>
       <span class="spacer"></span>
       <span class="drawer-keys" aria-hidden="true">L · E · V</span>
+      <button type="button" id="drawer-max" class="ghost small" aria-pressed="false" data-i18n="drawer.maximise">Maximise</button>
     </div>
     <div id="pane-serial" class="pane" role="tabpanel" aria-labelledby="tab-serial" hidden></div>
     <div id="pane-sketch" class="pane" role="tabpanel" aria-labelledby="tab-sketch" hidden></div>

@@ -57,6 +57,7 @@ class Element extends Node {
   focus() { this.ownerDocument.activeElement = this; }
   blur() {}
   select() {}
+  setSelectionRange() {}
   scrollIntoView() {}
   matches() { return false; }
   contains(el) { for (let n = el; n; n = n.parentNode) if (n === this) return true; return false; }
@@ -64,12 +65,16 @@ class Element extends Node {
   set innerHTML(_) { throw new Error('innerHTML is not allowed'); }
   get innerHTML() { throw new Error('innerHTML is not allowed'); }
   insertAdjacentHTML() { throw new Error('insertAdjacentHTML is not allowed'); }
-  /** Supports `[attr="value"]` only, which is all the views use. */
+  /** Supports `[attr="value"]` (data-* attributes read from dataset), `.class` and `tag.class`: all the views use. */
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   querySelectorAll(sel) {
-    const m = sel.match(/^\[([\w-]+)="([^"]*)"\]$/);
+    const m = sel.match(/^\[([\w-]+)="((?:[^"\\]|\\.)*)"\]$/);
+    const c = sel.match(/^([a-z]*)\.([\w-]+)$/);
+    const attr = (el, k) => (k.startsWith('data-') ? el.dataset[k.slice(5).replace(/-([a-z])/g, (_, x) => x.toUpperCase())] ?? el.getAttribute(k) : el.getAttribute(k));
+    const hit = (el) => (m ? attr(el, m[1]) === m[2].replace(/\\(.)/g, '$1')
+      : c ? (!c[1] || el.tagName === c[1].toUpperCase()) && el.className.split(' ').includes(c[2]) : false);
     const out = [];
-    const walk = (n) => { for (const c of n.children) { if (m && c.getAttribute(m[1]) === m[2]) out.push(c); walk(c); } };
+    const walk = (n) => { for (const ch of n.children) { if (hit(ch)) out.push(ch); walk(ch); } };
     walk(this);
     return out;
   }

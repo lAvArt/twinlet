@@ -6,7 +6,10 @@
 //   1. the approval sheet appears (mock-control pushes one approval.changed), Approve is not focused, and Enter —
 //      on the sheet and on the Approve button itself — does not approve (no approval.decide is sent);
 //   2. the device list renders after creating a simulated device from the sidebar;
-//   3. the serial drawer (key L) lists the example ports, opens /dev/ttyACM0 and shows the example lines;
+//   2b. device rows are folded to one line and unfold/fold with a click and the arrow keys;
+//   3. the serial drawer (key L) lists the example ports as one-line cards with one main action each, unfolds a card
+//      with the board question, opens /dev/ttyACM0 and shows the example lines with their kinds, the status bar,
+//      filter highlighting, pause/resume, and the drawer's maximise and keyboard resize;
 //   4. About (F1) shows the brand block with the tagged link; Settings opens;
 //   5. no request left the page's origin (every Network.requestWillBeSent / webSocketCreated URL is checked).
 // Screenshots go to --out. Exit code 0 only if every check passed.
@@ -119,7 +122,7 @@ const shot = async (name) => {
 };
 const key = async (k, code = k, extra = {}) => {
   const text = k.length === 1 ? k : k === 'Enter' ? '\r' : undefined;
-  const vk = { Enter: 13, Escape: 27, F1: 112 }[k] ?? (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0);
+  const vk = { Enter: 13, Escape: 27, F1: 112, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[k] ?? (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0);
   await page('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, text, ...extra });
   await page('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, ...extra });
 };
@@ -164,22 +167,61 @@ try {
   check('inspector shows the selected device', inspected, inspected ? await evaluate(`document.querySelector('#inspector h2').textContent`) : '');
   await shot('02-devices.png');
 
+  // 2b. compact device rows: one line until unfolded (click, →), folded again with ←; expand all / collapse all
+  const rowHead = `#device-list li.row .row-head`;
+  const folded = await evaluate(`document.querySelectorAll('#device-list .row-detail').length === 0 && document.querySelector('${rowHead}')?.getAttribute('aria-expanded') === 'false'`);
+  await click(rowHead);
+  const unfolded = await waitFor(`!!document.querySelector('#device-list .row-detail') && document.querySelector('${rowHead}').getAttribute('aria-expanded') === 'true'`, 2000);
+  await evaluate(`document.querySelector('${rowHead}').focus()`);
+  await key('ArrowLeft', 'ArrowLeft');
+  const refolded = await waitFor(`document.querySelectorAll('#device-list .row-detail').length === 0`, 2000);
+  const allBtn = await evaluate(`[...document.querySelectorAll('.all-toggle')].map(b => b.textContent)`);
+  check('device rows start folded, unfold on click, fold with ←; expand-all control present', folded && unfolded && refolded && allBtn.includes('Expand all'), JSON.stringify({ folded, unfolded, refolded, allBtn }));
+
   // 3. serial drawer
   await evaluate(`document.activeElement && document.activeElement.blur()`);
   await key('l', 'KeyL');
   const drawer = await waitFor(`!document.getElementById('pane-serial').hidden`, 3000);
   const ports = drawer && await waitFor(`!!document.querySelector('.port[data-port="/dev/ttyACM0"]')`, 5000);
-  check('serial drawer opens with L and lists the example ports', drawer && ports,
-    ports ? (await evaluate(`[...document.querySelectorAll('.port .p-name')].map(e => e.textContent).join(', ')`)) : '');
+  check('serial drawer opens with L and lists the example ports as one-line cards', drawer && ports && await evaluate(`document.querySelectorAll('.pc-detail').length === 0`),
+    ports ? (await evaluate(`[...document.querySelectorAll('.port .pc-name')].map(e => e.textContent).join(', ')`)) : '');
   if (ports) {
-    await click('.port[data-port="/dev/ttyACM0"]');
+    const mains = await evaluate(`Object.fromEntries([...document.querySelectorAll('.port')].map(li => [li.dataset.port, li.querySelector('.pc-main').textContent]))`);
+    check('each port has one main action for its state (no access → Allow access, closed → Open)', mains['/dev/ttyUSB0'] === 'Allow access' && mains['/dev/ttyACM0'] === 'Open', JSON.stringify(mains));
+    await click('.port[data-port="/dev/ttyACM0"] .pc-head');
+    const pick = await waitFor(`!!document.querySelector('.port[data-port="/dev/ttyACM0"] .board-pick.ask')`, 3000);
+    const likely = pick ? await evaluate(`document.querySelector('.board-pick.ask button.primary').textContent`) : '';
+    check('a click unfolds the card: board question with the likely board first, the rest under Other…', pick && likely === 'Use ESP32S3 Dev Module', likely);
     await waitFor(`!!document.getElementById('serial-open')`, 3000);
     await click('#serial-open');
     const lines = await waitFor(`(() => { const t = document.querySelector('.log')?.textContent || ''; return t.includes('temp=21.4 hum=40') && t.includes('— released for upload —'); })()`, 5000);
-    const text = await evaluate(`[...document.querySelectorAll('.log .ln')].map(e => e.textContent).join(' | ')`);
-    check('serial drawer shows the example lines', lines, text);
-    const which = await evaluate(`!!document.querySelector('.which')`);
-    check('board pick-list offered for a port with several candidates', which);
+    const text = await evaluate(`[...document.querySelectorAll('.log .ln')].map(e => e.className + ': ' + e.textContent).join(' | ')`);
+    check('serial drawer shows the example lines, values and Twinlet notes set apart', lines && await evaluate(`!!document.querySelector('.log .ln.data .v') && !!document.querySelector('.log .ln.info')`), text);
+    const closes = await evaluate(`[...document.querySelectorAll('#pane-serial button')].filter(b => b.textContent === 'Close port').length`);
+    check('"Close port" appears once, as the open port\'s main action', closes === 1, `${closes}`);
+    const bar = await evaluate(`document.querySelector('.status-bar')?.textContent || ''`);
+    check('status bar shows state, baud, lines and rate', /open/.test(bar) && /115200 baud/.test(bar) && /lines\/s/.test(bar), bar);
+    // Filter with highlighted matches, then clear it.
+    await evaluate(`(() => { const f = document.querySelector('.mon-head input[type="search"]'); f.focus(); f.value = 'HUM'; f.dispatchEvent(new Event('input')); })()`);
+    const marked = await waitFor(`[...document.querySelectorAll('.log mark')].some(m => m.textContent === 'hum')`, 2000);
+    check('filter is case-insensitive and highlights matches', marked);
+    await evaluate(`(() => { const f = document.querySelector('.mon-head input[type="search"]'); f.value = ''; f.dispatchEvent(new Event('input')); f.blur(); })()`);
+    // Pause and resume.
+    await evaluate(`[...document.querySelectorAll('.mon-head button')].find(b => b.textContent === 'Pause').click()`);
+    const paused = await waitFor(`/Paused/.test(document.querySelector('.status-bar').textContent)`, 2000);
+    await evaluate(`[...document.querySelectorAll('.mon-head button')].find(b => b.textContent.startsWith('Resume')).click()`);
+    check('pause freezes the view and says so; resume continues', paused && await evaluate(`!/Paused/.test(document.querySelector('.status-bar').textContent)`));
+    // Drawer: maximise and back, and the grip resizes from the keyboard.
+    const h0 = await evaluate(`document.getElementById('drawer').getBoundingClientRect().height`);
+    await click('#drawer-max');
+    const h1 = await evaluate(`document.getElementById('drawer').getBoundingClientRect().height`);
+    await click('#drawer-max');
+    await evaluate(`document.getElementById('drawer-grip').focus()`);
+    await key('ArrowUp', 'ArrowUp');
+    const h2 = await evaluate(`document.getElementById('drawer').getBoundingClientRect().height`);
+    check('the drawer maximises, restores, and grows with ↑ on its grip', h1 > h0 + 200 && h2 > h0, JSON.stringify({ h0, h1, h2 }));
+    await evaluate(`window.__twinlet.ctx.drawerSize.set(null)`);
+    await evaluate(`document.activeElement && document.activeElement.blur()`);
   }
   await shot('03-serial-drawer.png');
 

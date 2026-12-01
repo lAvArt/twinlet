@@ -73,6 +73,37 @@ export function deviceRow(device, latest, now, t) {
   };
 }
 
+/**
+ * Why a device needs a look, even while its row is folded: a rule about it is triggered, it waits for approval
+ * (a new LAN device), or it went offline. Most urgent first. `rules` is an iterable of Rule objects.
+ */
+export function deviceAttention(device, rules) {
+  const reasons = [];
+  if (!device) return { flag: false, reasons, mark: '' };
+  for (const r of rules || []) {
+    if (r && r.state === 'triggered' && r.scope?.device_id === device.id) { reasons.push('rule'); break; }
+  }
+  if (device.status === 'pending') reasons.push('pending');
+  if (device.status === 'offline') reasons.push('offline');
+  const mark = reasons[0] === 'rule' ? '▲' : reasons[0] === 'pending' ? '!' : reasons[0] === 'offline' ? '○' : '';
+  return { flag: reasons.length > 0, reasons, mark };
+}
+
+/** How the device is connected, as a short badge: sim | usb | net | ssh | '' (the words come from i18n). */
+export function transportBadge(device) {
+  if (!device) return '';
+  if (device.simulated) return 'sim';
+  const type = device.transport?.type;
+  return type === 'serial' ? 'usb' : type === 'tcp' ? 'net' : type === 'ssh' ? 'ssh' : '';
+}
+
+/** A context's folded row: member count and one state mark (▲ a rule is triggered, ▣ otherwise). */
+export function contextState(context, summary, rules) {
+  const triggered = [...(rules || [])].some((r) => r && r.state === 'triggered' && r.scope?.context_id === context?.id);
+  const total = Number.isFinite(summary?.devices?.total) ? summary.devices.total : (context?.members || []).length;
+  return { triggered, members: total, online: summary?.devices?.online ?? null, mark: triggered ? '▲' : '▣' };
+}
+
 /** Sort: online first, then simulated, pending, offline, never seen; then by name. */
 export function sortDevices(devices) {
   const order = { pending: 0, online: 1, simulated: 2, offline: 3, never_seen: 4 };

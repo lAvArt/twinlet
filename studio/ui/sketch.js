@@ -6,7 +6,8 @@
 // beside it so flash → boot messages → telemetry is one glance (05-ux.md). The file on disk is the truth: it is
 // re-read while the drawer is open, and when it changed under unsaved edits the person chooses which to keep.
 
-import { lineText, slug } from '../lib/models.js';
+import { slug } from '../lib/models.js';
+import { lineNode } from './serial.js';
 
 const POLL_MS = 3000;
 const KEYWORDS = new Set(['void', 'int', 'float', 'double', 'bool', 'char', 'long', 'unsigned', 'const', 'static', 'return', 'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'true', 'false', 'include', 'define', 'struct', 'class', 'public', 'private', 'uint8_t', 'uint16_t', 'uint32_t', 'int32_t', 'String', 'auto', 'nullptr', 'def', 'import', 'from', 'None', 'True', 'False', 'and', 'or', 'not', 'in', 'as', 'with', 'try', 'except']);
@@ -332,7 +333,7 @@ export function mountSketch(ctx) {
     side.appendChild(h('div', { class: 'mon-bar' }, h('strong', { text: port ? t('sketch.side_title', port) : t('sketch.side_none') })));
     const log = h('pre', { class: 'log', role: 'log', 'aria-live': 'off', 'aria-label': port ? t('serial.log_label', port) : t('drawer.serial') });
     const r = port ? ctx.store.state.serial.get(port) : null;
-    for (const l of (r?.lines || []).slice(-400)) log.appendChild(h('span', { class: ['ln', l.dir], text: lineText(l) }));
+    for (const l of (r?.lines || []).slice(-400)) log.appendChild(lineNode(ctx, l));
     side.appendChild(log);
     log.scrollTop = log.scrollHeight;
   }

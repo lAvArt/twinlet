@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { h } from '../lib/dom.js';
+import { h, s as svg } from '../lib/dom.js';
 import { createI18n } from '../lib/i18n.js';
 import { startView } from '../lib/models.js';
 import { Store } from '../lib/store.js';
@@ -39,6 +39,7 @@ function makeCtx(answers = {}) {
   const ctx = {
     doc, store, t: createI18n({ en }, 'en'),
     h: (tag, attrs, ...children) => h(doc, tag, attrs, ...children),
+    s: (tag, attrs, ...children) => svg(doc, tag, attrs, ...children),
     clear: (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; },
     el: (id) => doc.getElementById(id),
     win: { opened: [], open(...a) { this.opened.push(a); }, localStorage: { getItem: () => null, setItem() {} }, requestAnimationFrame: (f) => f() },
@@ -192,17 +193,24 @@ test('the board choice is stored with serial.set_board and shown from SerialPort
   ctx.store.update(['ports'], (s) => { s.ports = new Map([[PORT.port, { ...PORT }]]); });
   const serial = mountSerial(ctx);
   const pane = ctx.el('pane-serial');
+  // Folded, the card only says it needs an answer; unfolded, it asks with the likely board first.
+  assert.ok(pane.textContent.includes(en['serial.which_short']));
+  assert.ok(!pane.textContent.includes(en['serial.which_title']));
+  serial.select(PORT.port, { expand: true });
   assert.ok(pane.textContent.includes(en['serial.which_title']));
-  const s3 = find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === 'ESP32-S3');
+  const s3 = find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === 'Use ESP32-S3');
   fire(s3, 'click');
   await tick();
   assert.deepEqual(calls.find((c) => c.method === 'serial.set_board'), { method: 'serial.set_board', params: { port: PORT.port, fqbn: 'esp32:esp32:esp32s3' } });
   assert.equal(serial.boardFor(PORT.port), 'esp32:esp32:esp32s3');
-  assert.ok(pane.textContent.includes('ESP32-S3 (chosen)'));
+  assert.ok(pane.textContent.includes(en['serial.board_yours']));
   assert.ok(!calls.some((c) => c.method === 'device.update'), 'not a device yet');
 
-  // "Something else" forgets it (fqbn null).
-  fire(find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === en['serial.something_else']), 'click');
+  // Change → "Other…" → "Something else" forgets it (fqbn null).
+  fire(find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === en['serial.board_change']), 'click');
+  const other = find(pane, (e) => e.tagName === 'SELECT' && e.getAttribute('aria-label') === en['serial.board_other']);
+  other.value = '-';
+  fire(other, 'change');
   await tick();
   assert.deepEqual(calls.filter((c) => c.method === 'serial.set_board').at(-1).params, { port: PORT.port, fqbn: null });
   assert.equal(serial.boardFor(PORT.port), null);
@@ -214,8 +222,12 @@ test('a choice made elsewhere arrives in serial.ports_changed; a device port als
   ctx.store.notify('serial.ports_changed', { ports: [{ ...PORT, device_id: 'bench', state: 'device', board: 'esp32:esp32:esp32c3' }] });
   const pane = ctx.el('pane-serial');
   assert.equal(serial.boardFor(PORT.port), 'esp32:esp32:esp32c3');
-  assert.ok(pane.textContent.includes('ESP32-C3 (chosen)'));
-  fire(find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === 'ESP32-S3'), 'click');
+  assert.ok(pane.textContent.includes('ESP32-C3'));
+  serial.select(PORT.port, { expand: true });
+  fire(find(pane, (e) => e.tagName === 'BUTTON' && e.textContent === en['serial.board_change']), 'click');
+  const other = find(pane, (e) => e.tagName === 'SELECT' && e.getAttribute('aria-label') === en['serial.board_other']);
+  other.value = 'esp32:esp32:esp32s3';
+  fire(other, 'change');
   await tick();
   await tick();
   assert.deepEqual(calls.filter((c) => c.method !== 'serial.read').map((c) => c.method), ['serial.set_board', 'device.update']);

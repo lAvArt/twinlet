@@ -170,10 +170,11 @@ try {
     await shot(`${theme}-serial-open`);
     await pick('/dev/ttyUSB0', true);
     await shot(`${theme}-serial-no-access`);
+    if (api) await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyUSB0', { expand: false })`);
     await pick('/dev/ttyACM1', true);
     await shot(`${theme}-serial-which-board`);
     await evaluate(`window.__twinlet.store.notify('serial.ports_changed', { ports: [] })`);
-    await evaluate(`(() => { const s = window.__twinlet.store; for (const r of s.state.serial.values()) r.clear(); s.update(['ports']); })()`);
+    await evaluate(`(() => { const s = window.__twinlet.store; for (const r of s.state.serial.values()) r.clear(); s.update(['ports'], (st) => st.ports.clear()); })()`);
     await sleep(300);
     await shot(`${theme}-serial-empty`);
     // ---- Device list ----

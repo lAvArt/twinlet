@@ -33,6 +33,10 @@ function translateStatic(t) {
     const key = node.getAttribute('data-i18n');
     if (t.has(key)) node.textContent = t(key);
   }
+  for (const node of doc.querySelectorAll('[data-i18n-label]')) {
+    const key = node.getAttribute('data-i18n-label');
+    if (t.has(key)) node.setAttribute('aria-label', t(key));
+  }
 }
 
 function viewDevices(state) {
@@ -280,6 +284,49 @@ async function main() {
   };
   for (const tab of doc.querySelectorAll('[data-drawer]')) tab.addEventListener('click', () => ctx.drawer.toggle(tab.dataset.drawer));
 
+  // ----- drawer size: drag the grip (or focus it: ↑ ↓ 32 px, Home/End, Enter maximises); remembered here -----
+  const DRAWER_KEY = 'twinlet.drawer';
+  const grip = ctx.el('drawer-grip');
+  const maxBtn = ctx.el('drawer-max');
+  const size = { px: null, max: false };
+  try { const d = JSON.parse(win.localStorage.getItem(DRAWER_KEY) || '{}') || {}; if (Number.isFinite(d.px)) size.px = d.px; size.max = d.max === true; } catch { /* defaults */ }
+  const limits = () => ({ min: 160, max: Math.max(220, win.innerHeight - 110) });
+  function applyDrawer(store = true) {
+    const { min, max } = limits();
+    const px = size.max ? max : size.px === null ? null : Math.max(min, Math.min(max, size.px));
+    if (px === null) doc.documentElement.style.removeProperty('--drawer-size');
+    else doc.documentElement.style.setProperty('--drawer-size', `${px}px`);
+    const now = ctx.el('drawer').getBoundingClientRect().height - 36;
+    grip.setAttribute('aria-valuemin', String(min));
+    grip.setAttribute('aria-valuemax', String(max));
+    grip.setAttribute('aria-valuenow', String(Math.round(px ?? now)));
+    maxBtn.setAttribute('aria-pressed', String(size.max));
+    maxBtn.textContent = size.max ? t('drawer.restore') : t('drawer.maximise');
+    doc.body.classList.toggle('drawer-max', size.max);
+    if (store) try { win.localStorage.setItem(DRAWER_KEY, JSON.stringify(size)); } catch { /* private window */ }
+  }
+  function resizeTo(px) { size.max = false; size.px = Math.round(px); applyDrawer(); }
+  grip.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    grip.setPointerCapture?.(ev.pointerId);
+    const move = (e) => resizeTo(win.innerHeight - e.clientY - 36);
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('dblclick', () => { size.max = !size.max; applyDrawer(); });
+  grip.addEventListener('keydown', (ev) => {
+    const cur = Number(grip.getAttribute('aria-valuenow')) || 300;
+    const { min, max } = limits();
+    const k = { ArrowUp: cur + 32, ArrowDown: cur - 32, PageUp: cur + 120, PageDown: cur - 120, Home: min, End: max }[ev.key];
+    if (k !== undefined) { ev.preventDefault(); resizeTo(k); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); size.max = !size.max; applyDrawer(); }
+  });
+  maxBtn.addEventListener('click', () => { size.max = !size.max; if (!openDrawer) ctx.drawer.open('serial'); applyDrawer(); });
+  win.addEventListener('resize', () => applyDrawer(false));
+  ctx.drawerSize = { apply: applyDrawer, set: (px, max = false) => { size.px = px; size.max = max; applyDrawer(); } };
+
   // ----- panels -----
   const sidebar = mountSidebar(ctx);
   mountInspector(ctx);
@@ -290,6 +337,7 @@ async function main() {
   const dialogs = mountDialogs(ctx);
   mountFirstRun(ctx);
   ctx.drawer.close();
+  applyDrawer(false);
   ctx.el('btn-new-sim').addEventListener('click', async () => {
     const r = await ctx.prompt({ title: t('sim.title'), fields: [
       { name: 'preset', label: t('sim.preset'), type: 'select', value: 'climate', options: ['climate', 'blink', 'door', 'power', 'motion'].map((p) => ({ value: p, label: t(`sim.preset.${p}`) })) },
@@ -318,6 +366,7 @@ async function main() {
     // Views captured `t` itself, which now answers in the new language: ask them to repaint. An approval sheet that
     // is already showing is left alone (repainting it would move focus and re-arm Approve); open dialogs keep their
     // words until they are opened again.
+    applyDrawer(false);
     store.update(['lang', 'devices', 'telemetry', 'contexts', 'rules', 'summaries', 'events', 'jobs', 'ports', 'sims', 'status']);
     if (store.state.conn !== 'open') ctx.rpc.onState(store.state.conn);
   }
