@@ -116,6 +116,7 @@ code { font-family: var(--mono); }
 .map-stub[data-mode="place_device"], .map-stub[data-mode="draw_context"] { cursor: crosshair; }
 
 .first-run { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: color-mix(in srgb, var(--bg) 88%, transparent); padding: 24px; text-align: center; }
+.first-run[hidden] { display: none; }
 .first-run h2 { margin: 0; font-size: 20px; }
 .doors { display: grid; grid-template-columns: repeat(3, minmax(160px, 220px)); gap: 12px; }
 .door { display: flex; flex-direction: column; gap: 8px; text-align: start; padding: 14px; background: var(--surface); border: 1px solid var(--line); min-height: 120px; }

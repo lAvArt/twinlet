@@ -75,7 +75,7 @@ export function checkCamera(c, where = 'camera') {
   );
 }
 
-const THEME_KEYS = ['mode', 'background', 'surface', 'raised', 'line', 'foreground', 'muted', 'accent', 'on_accent', 'ok', 'warn', 'bad', 'series', 'radius', 'font', 'mono'];
+const THEME_KEYS = ['mode', 'background', 'surface', 'raised', 'line', 'foreground', 'muted', 'accent', 'on_accent', 'ok', 'warn', 'bad', 'series', 'radius', 'font', 'mono', 'language'];
 const THEME_REQUIRED = ['mode', 'background', 'surface', 'line', 'foreground', 'muted', 'accent', 'on_accent', 'ok', 'warn', 'bad', 'series'];
 
 export function checkTheme(t) {
@@ -87,7 +87,7 @@ export function checkTheme(t) {
     }
     if (!Array.isArray(t.series) || t.series.length !== 6 || !t.series.every((c) => isStr(c) && HEX.test(c))) return 'theme.series: six #rrggbb colours';
     if ('radius' in t && !isNum(t.radius)) return 'theme.radius: must be a number';
-    for (const k of ['font', 'mono']) if (k in t && !isStr(t[k])) return `theme.${k}: must be text`;
+    for (const k of ['font', 'mono', 'language']) if (k in t && !isStr(t[k])) return `theme.${k}: must be text`;
     return null;
   });
 }
