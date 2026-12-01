@@ -1,0 +1,29 @@
+{
+  "detected_ports": [
+    {
+      "matching_boards": [
+        {
+          "name": "ESP32 Family Device",
+          "fqbn": "esp32:esp32:esp32_family",
+          "is_hidden": true
+        },
+        {
+          "name": "Ozobot DRVKit",
+          "fqbn": "esp32:esp32:ozobot_drvkit"
+        }
+      ],
+      "port": {
+        "address": "/dev/ttyACM0",
+        "label": "/dev/ttyACM0",
+        "protocol": "serial",
+        "protocol_label": "Serial Port (USB)",
+        "properties": {
+          "pid": "0x1001",
+          "serialNumber": "AA:BB:CC:DD:EE:FF",
+          "vid": "0x303A"
+        },
+        "hardware_id": "AA:BB:CC:DD:EE:FF"
+      }
+    }
+  ]
+}

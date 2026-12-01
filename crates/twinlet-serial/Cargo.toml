@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "twinlet-serial"
-description = "Twinlet runtime: serial port broker, chip table, bridge parser. WP3."
+description = "Twinlet runtime: serial port broker, board catalogue, bridge parser. WP3."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,21 +11,20 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# WP1 declares every dependency this crate is expected to need, so that Cargo.lock and the local
-# registry cache already hold them and the owning work package can build without network access.
-# Remove what turns out to be unused; add new crates only with a note in HANDOFF.md.
 [dependencies]
 twinlet-proto.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 async-trait.workspace = true
-futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
-serialport.workspace = true
 nix.workspace = true
+sha2.workspace = true
+hex.workspace = true
+# `Bridge.ignore` is a regular expression (contract). `regex` is already in Cargo.lock and the local registry
+# (through jsonschema); not yet in [workspace.dependencies]: see HANDOFF.md.
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode-perl"] }
 
 [dev-dependencies]
 jsonschema.workspace = true

@@ -1,67 +1,1359 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-//! STUB created by work package 1. Work package 3 replaces this crate with the serial port broker
-//! (`docs/design/07-work-packages.md` § WP3).
+//! Twinlet's serial side (work package 3): the port broker behind every `serial.*` control-API method, the
+//! data-driven board catalogue, the bridge for boards that only print, and the [`PortLease`] that lends a port
+//! to the uploader.
 //!
-//! Interface the rest of the runtime relies on:
-//! * `service(env)` returns one value that is both the `Service` for every `serial.*` method and the
-//!   `PortLease` given to `twinlet_forge::service`. The daemon does
-//!   `let s = twinlet_serial::service(env); let lease: Arc<dyn PortLease> = s.clone(); let svc: Arc<dyn Service> = s;`
-//! * `main(args)` for `twinlet serial call <method> <params-json>` (full argv; `args[0]` is the program).
+//! Interface the rest of the runtime relies on (`09-implementation-notes.md`):
+//! * `service(env)` returns one [`SerialService`] that is both the `Service` for every `serial.*` method and
+//!   the `PortLease` given to `twinlet_forge::service`;
+//! * `main(args)` handles `twinlet serial call <method> [params-json]` and `twinlet serial doctor`.
+//!
+//! Hardware safety: listing ports never opens one (sysfs, `/dev/serial/by-id`, `access(2)` and `/proc` only).
+//! A port is opened only by `serial.open`/`serial.adopt`, quietly (no DTR/RTS pulse) unless `reset` is asked.
 
+#![warn(missing_docs)]
+
+pub mod access;
+pub mod bridge;
+pub mod broker;
+pub mod catalog;
+pub mod lines;
+pub mod ring;
+pub mod sysfs;
+pub mod tty;
+
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::time::Duration;
 
-use twinlet_proto::api::SERIAL_SERVICE_METHODS;
-use twinlet_proto::{ApiError, CallCtx, Env, Lease, PortLease, Service, StubService, async_trait};
+use serde_json::{Value, json};
+use tokio::sync::{broadcast, mpsc, oneshot};
+use twinlet_proto::api::{
+    Notification, SERIAL_SERVICE_METHODS, SerialAdoptParams, SerialAdoptResult, SerialAdoptResultMode,
+    SerialCloseParams, SerialCloseResult, SerialOpenParams, SerialOpenParamsLineEnding, SerialOpenResult,
+    SerialPortsChangedNotification, SerialPortsParams, SerialPortsResult, SerialPortsResultAccess, SerialReadParams,
+    SerialReadResult, SerialReadResultState, SerialRequestAccessDone, SerialRequestAccessDoneAccess,
+    SerialRequestAccessParams, SerialRequestAccessParamsMethod, SerialWriteDone, SerialWriteParams, method,
+};
+use twinlet_proto::model::{
+    CommandDecl, Device, DeviceKind, DeviceStatus, Firmware, MetricDecl, MetricKind, SerialPort, SerialPortAccess,
+    SerialPortCandidatesItem, SerialPortState, Transport, TransportSerial,
+};
+use twinlet_proto::service::{NOTIFICATION_CAPACITY, typed};
+use twinlet_proto::{
+    ApiError, Approvable, CallCtx, CancellationToken, Env, ErrorCode, JobSink, Lease, LinkHub, NullLinkHub, PortLease,
+    Service, async_trait,
+};
 
-/// The serial service (stub: every call answers UNSUPPORTED).
-pub struct SerialService {
-    inner: StubService,
-    _env: Arc<Env>,
+pub use access::{CommandRunner, SystemRunner};
+pub use broker::{LineEnding, Mode, PState, PortShared};
+pub use catalog::{ArduinoMatch, Candidate, Catalog, CatalogInfo};
+pub use sysfs::{Identity, RawPort, SysRoot};
+
+use broker::{Cmd, Ctx, now_ms, open_tty, reported_state};
+
+/// The fix shown when no port is present (`05-ux.md` § Error copy).
+pub const FIX_NO_PORTS: &str = "No board found yet. Plug one in and it will show up here. Some cables only charge: \
+     try another. A board in its boot loader (RP2040 BOOTSEL, ESP32 download mode) may need its reset button.";
+/// The fix shown when a port is not accessible (as in the contract example).
+pub const FIX_DENIED: &str = "Twinlet may not use USB ports yet. Call serial_request_access, or press \"Allow USB \
+     access\" in the Twinlet panel; the user confirms once with their password.";
+
+/// Tunables; [`Options::system`] in production, shortened timeouts in tests.
+#[derive(Clone)]
+pub struct Options {
+    /// Where sysfs, /dev and /proc are.
+    pub root: SysRoot,
+    /// Runs the one privileged command.
+    pub runner: Arc<dyn CommandRunner>,
+    /// How long a vanished board may stay away (`serial.reenumeration_wait_s`).
+    pub reenumeration_wait: Duration,
+    /// Plug/unplug polling period.
+    pub poll: Duration,
+    /// Polling period while waiting for a board to come back.
+    pub away_poll: Duration,
+    /// How long adoption waits for the host's `welcome` (and, without a bridge, for a `hello`).
+    pub adopt_wait: Duration,
+    /// Ring capacity per port.
+    pub ring_lines: usize,
+    /// How long `board_identify` with `probe: reset` listens for a ROM banner.
+    pub banner_wait: Duration,
 }
 
-/// Create the serial service and port lease.
+impl Options {
+    /// Production values from `project.json`.
+    pub fn system() -> Options {
+        let p = &twinlet_proto::contracts::project()["serial"];
+        Options {
+            root: SysRoot::system(),
+            runner: Arc::new(SystemRunner),
+            reenumeration_wait: Duration::from_secs(p["reenumeration_wait_s"].as_u64().unwrap_or(10)),
+            poll: Duration::from_secs(1),
+            away_poll: Duration::from_millis(250),
+            adopt_wait: Duration::from_secs(3),
+            ring_lines: p["ring_lines"].as_u64().unwrap_or(5000) as usize,
+            banner_wait: Duration::from_secs(4),
+        }
+    }
+}
+
+/// The default baud (`serial.default_baud`).
+pub fn default_baud() -> u32 {
+    twinlet_proto::contracts::project()["serial"]["default_baud"]
+        .as_u64()
+        .unwrap_or(115_200) as u32
+}
+
+/// The serial service and port lease.
+pub struct SerialService {
+    env: Arc<Env>,
+    opts: Options,
+    catalog: Arc<RwLock<Arc<Catalog>>>,
+    catalog_info: Mutex<CatalogInfo>,
+    ports: Mutex<Vec<Arc<PortShared>>>,
+    tx: broadcast::Sender<Notification>,
+    link: Arc<Mutex<Arc<dyn LinkHub>>>,
+    poller: AtomicBool,
+    last_emitted: Mutex<Option<Value>>,
+    me: Mutex<Weak<SerialService>>,
+}
+
+static REGISTRY: Mutex<Vec<(usize, Weak<SerialService>)>> = Mutex::new(Vec::new());
+
+/// Create the serial service and port lease (production options).
 pub fn service(env: Arc<Env>) -> Arc<SerialService> {
-    Arc::new(SerialService {
-        inner: StubService::new(SERIAL_SERVICE_METHODS, "work package 3"),
-        _env: env,
-    })
+    SerialService::with_options(env, Options::system())
+}
+
+/// The broker behind a `PortLease` handed to another crate, if it is this crate's [`SerialService`].
+/// `twinlet-forge` uses it for ROM banners, reset probes and waiting for a flashed board's `hello`.
+pub fn broker_of(ports: &Arc<dyn PortLease>) -> Option<Arc<SerialService>> {
+    let addr = Arc::as_ptr(ports) as *const () as usize;
+    let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+    reg.retain(|(_, w)| w.strong_count() > 0);
+    reg.iter().find(|(a, _)| *a == addr).and_then(|(_, w)| w.upgrade())
+}
+
+/// What `board_identify` learns about a port.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Identification {
+    /// The port path.
+    pub port: String,
+    /// USB identity.
+    pub usb: Option<twinlet_proto::model::UsbId>,
+    /// Adapter family.
+    pub adapter: Option<String>,
+    /// Plain-language family.
+    pub board_guess: Option<String>,
+    /// Chip named by a ROM banner.
+    pub chip: Option<String>,
+    /// Candidates, best first (already narrowed by the banner when there is one).
+    pub candidates: Vec<Candidate>,
+    /// Human-readable evidence.
+    pub evidence: Vec<String>,
+}
+
+fn port_err(code: ErrorCode, port: &str) -> ApiError {
+    ApiError::new(code).with("port", port)
+}
+
+impl SerialService {
+    /// Create with explicit options (tests inject a fake sysfs tree and a recording runner).
+    pub fn with_options(env: Arc<Env>, opts: Options) -> Arc<SerialService> {
+        let (cat, info) = Catalog::load(&env.paths);
+        let (tx, _) = broadcast::channel(NOTIFICATION_CAPACITY);
+        let s = Arc::new(SerialService {
+            env,
+            opts,
+            catalog: Arc::new(RwLock::new(Arc::new(cat))),
+            catalog_info: Mutex::new(info),
+            ports: Mutex::new(Vec::new()),
+            tx,
+            link: Arc::new(Mutex::new(Arc::new(NullLinkHub) as Arc<dyn LinkHub>)),
+            poller: AtomicBool::new(false),
+            last_emitted: Mutex::new(None),
+            me: Mutex::new(Weak::new()),
+        });
+        *s.me.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&s);
+        let addr = Arc::as_ptr(&s) as *const () as usize;
+        let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        reg.retain(|(_, w)| w.strong_count() > 0);
+        reg.push((addr, Arc::downgrade(&s)));
+        s
+    }
+
+    fn arc(&self) -> Option<Arc<SerialService>> {
+        self.me.lock().unwrap_or_else(|e| e.into_inner()).upgrade()
+    }
+
+    /// The environment.
+    pub fn env(&self) -> &Arc<Env> {
+        &self.env
+    }
+
+    /// The options in use.
+    pub fn options(&self) -> &Options {
+        &self.opts
+    }
+
+    /// The board catalogue in use.
+    pub fn catalog(&self) -> Arc<Catalog> {
+        self.catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Where the catalogue came from.
+    pub fn catalog_info(&self) -> CatalogInfo {
+        self.catalog_info.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Re-read the catalogue layers (after `twinlet forge catalog update` or an edit of boards.local.json).
+    pub fn reload_catalog(&self) -> CatalogInfo {
+        let (cat, info) = Catalog::load(&self.env.paths);
+        *self.catalog.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(cat);
+        *self.catalog_info.lock().unwrap_or_else(|e| e.into_inner()) = info.clone();
+        info
+    }
+
+    fn set_link(&self, link: &Arc<dyn LinkHub>) {
+        *self.link.lock().unwrap_or_else(|e| e.into_inner()) = link.clone();
+    }
+
+    fn ctx(&self) -> Arc<Ctx> {
+        let me = self.me.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Arc::new(Ctx {
+            root: self.opts.root.clone(),
+            link: self.link.clone(),
+            tx: self.tx.clone(),
+            catalog: self.catalog.clone(),
+            reenumeration_wait: self.opts.reenumeration_wait,
+            away_poll: self.opts.away_poll,
+            on_change: Arc::new(move || {
+                if let Some(s) = me.upgrade() {
+                    s.emit_ports_changed();
+                }
+            }),
+        })
+    }
+
+    /// A port name as the caller wrote it -> the node path (`ttyACM0`, `/dev/ttyACM0`, a by-id link).
+    pub fn resolve(&self, port: &str) -> String {
+        let p = port.trim();
+        if !p.contains('/') {
+            return self.opts.root.dev_path(p);
+        }
+        let path = Path::new(p);
+        if path.parent().is_some_and(|d| d.ends_with("serial/by-id"))
+            && let Ok(t) = std::fs::read_link(path)
+            && let Some(name) = t.file_name()
+        {
+            return self.opts.root.dev_path(&name.to_string_lossy());
+        }
+        p.to_string()
+    }
+
+    /// The entry for a port path, if Twinlet knows it.
+    pub fn entry(&self, port: &str) -> Option<Arc<PortShared>> {
+        let path = self.resolve(port);
+        let ports = self.ports.lock().unwrap_or_else(|e| e.into_inner());
+        ports.iter().find(|p| p.answers_to(&path)).cloned()
+    }
+
+    fn entry_for(&self, raw: &RawPort) -> Option<Arc<PortShared>> {
+        let ports = self.ports.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = ports.iter().find(|p| p.answers_to(&raw.path)) {
+            return Some(p.clone());
+        }
+        let id = Identity::of(raw)?;
+        ports
+            .iter()
+            .find(|p| p.lock().identity.as_ref().is_some_and(|i| i.same_as(&id)))
+            .cloned()
+    }
+
+    fn native_usb(&self, raw: &RawPort) -> bool {
+        let cat = self.catalog();
+        raw.usb
+            .as_ref()
+            .map(|u| {
+                let a = cat.adapter(&u.vid, &u.pid).is_some_and(|a| a.native_usb);
+                let b = cat
+                    .boards
+                    .iter()
+                    .any(|b| b.native_usb && b.usb.iter().any(|i| *i == format!("{}:{}", u.vid, u.pid)));
+                a || b
+            })
+            .unwrap_or(false)
+    }
+
+    /// Describe one port (no holder scan unless `scan_holders`).
+    fn describe(&self, raw: &RawPort, scan_holders: bool) -> SerialPort {
+        let cat = self.catalog();
+        let entry = self.entry_for(raw);
+        let (adapter, mut cands) = match &raw.usb {
+            Some(u) => {
+                let (a, c) = cat.candidates_for_usb(&u.vid, &u.pid);
+                (a.cloned(), c)
+            }
+            None => (None, Vec::new()),
+        };
+        let mut st = SerialPortState::Closed;
+        let mut baud = None;
+        let mut device_id = None;
+        let mut holder = None;
+        if let Some(e) = &entry {
+            let d = e.lock();
+            if let Some((chip, line)) = &d.chip {
+                let why = format!("ROM banner \"{}\"", bridge::truncate_chars(line.trim(), 48));
+                cands = cat.narrow_by_chip(&cands, chip, &why);
+            }
+            st = match reported_state(&d) {
+                "monitor" => SerialPortState::Monitor,
+                "device" => SerialPortState::Device,
+                "flashing" => SerialPortState::Flashing,
+                _ => SerialPortState::Closed,
+            };
+            if d.state != PState::Closed {
+                baud = Some(d.baud as i64);
+                device_id = d.device_id.clone();
+            }
+            if d.state == PState::Flashing {
+                holder = Some("a Twinlet upload".to_string());
+            }
+        }
+        if st == SerialPortState::Closed
+            && scan_holders
+            && let Some(h) = access::holders(&self.opts.root.proc_, Path::new(&raw.path)).first()
+        {
+            st = SerialPortState::External;
+            holder = Some(h.name.clone());
+        }
+        let native = self.native_usb(raw);
+        SerialPort {
+            port: raw.path.clone(),
+            usb: raw.usb.clone(),
+            chip: adapter.as_ref().map(|a| a.name.clone()),
+            product: raw.product.clone(),
+            driver: raw.driver.clone(),
+            board_guess: adapter.as_ref().and_then(|a| a.board_guess.clone()),
+            candidates: Some(
+                cands
+                    .into_iter()
+                    .map(|c| SerialPortCandidatesItem {
+                        fqbn: c.fqbn,
+                        name: c.name,
+                        why: c.why,
+                    })
+                    .collect(),
+            ),
+            native_usb: Some(native),
+            access: if access::access_ok(Path::new(&raw.path)) {
+                SerialPortAccess::Ok
+            } else {
+                SerialPortAccess::Denied
+            },
+            state: st,
+            holder,
+            baud,
+            device_id,
+        }
+    }
+
+    /// Every port now, plus ports Twinlet holds that are momentarily off the bus (restarting or flashing).
+    pub fn port_list(&self, scan_holders: bool) -> Vec<SerialPort> {
+        let raws = sysfs::enumerate(&self.opts.root);
+        let mut out: Vec<SerialPort> = raws.iter().map(|r| self.describe(r, scan_holders)).collect();
+        let entries: Vec<Arc<PortShared>> = self.ports.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for e in entries {
+            let (path, raw, state) = {
+                let d = e.lock();
+                (d.path.clone(), d.raw.clone(), d.state)
+            };
+            if matches!(state, PState::Away | PState::Flashing)
+                && !out.iter().any(|p| p.port == path)
+                && let Some(raw) = raw
+            {
+                let mut p = self.describe(&raw, false);
+                p.port = path;
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    /// `serial.ports`.
+    pub fn ports(&self) -> SerialPortsResult {
+        let ports = self.port_list(true);
+        let (access, fix) = if ports.is_empty() {
+            (SerialPortsResultAccess::NoPorts, Some(FIX_NO_PORTS.to_string()))
+        } else if ports.iter().any(|p| p.access == SerialPortAccess::Denied) {
+            (SerialPortsResultAccess::Denied, Some(FIX_DENIED.to_string()))
+        } else {
+            (SerialPortsResultAccess::Ok, None)
+        };
+        SerialPortsResult { ports, access, fix }
+    }
+
+    /// True when no present port is refused to this user.
+    pub fn access_all_ok(&self) -> bool {
+        sysfs::enumerate(&self.opts.root)
+            .iter()
+            .all(|r| access::access_ok(Path::new(&r.path)))
+    }
+
+    /// Broadcast `serial.ports_changed` when the list differs from the last one sent.
+    pub fn emit_ports_changed(&self) {
+        let ports = self.port_list(false);
+        let v = serde_json::to_value(&ports).unwrap_or(Value::Null);
+        let mut last = self.last_emitted.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() != Some(&v) {
+            *last = Some(v);
+            let _ = self
+                .tx
+                .send(Notification::SerialPortsChanged(SerialPortsChangedNotification {
+                    ports,
+                }));
+        }
+    }
+
+    fn ensure_poller(&self) {
+        if self.poller.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Some(me) = self.arc() else { return };
+        let weak = Arc::downgrade(&me);
+        let poll = self.opts.poll;
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(poll).await;
+                let Some(s) = weak.upgrade() else { break };
+                s.poll_once();
+            }
+        });
+    }
+
+    /// One poll: notify plug/unplug, and tell actors whose node vanished without an I/O error.
+    pub fn poll_once(&self) {
+        let raws = sysfs::enumerate(&self.opts.root);
+        let entries: Vec<Arc<PortShared>> = self.ports.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for e in entries {
+            let (path, state) = {
+                let d = e.lock();
+                (d.path.clone(), d.state)
+            };
+            if state == PState::Open && !raws.iter().any(|r| r.path == path) {
+                e.send(Cmd::Vanished);
+            }
+        }
+        self.emit_ports_changed();
+    }
+
+    fn line_ending(le: Option<SerialOpenParamsLineEnding>) -> LineEnding {
+        match le {
+            Some(SerialOpenParamsLineEnding::Crlf) => LineEnding::Crlf,
+            Some(SerialOpenParamsLineEnding::Cr) => LineEnding::Cr,
+            Some(SerialOpenParamsLineEnding::None) => LineEnding::None,
+            _ => LineEnding::Lf,
+        }
+    }
+
+    /// `serial.open`.
+    pub async fn open(&self, p: SerialOpenParams) -> Result<SerialOpenResult, ApiError> {
+        let path = self.resolve(&p.port);
+        let baud = p.baud.unwrap_or(default_baud() as i64);
+        if !(300..=4_000_000).contains(&baud) {
+            return Err(ApiError::invalid_params(format!("baud {baud} is outside 300..4000000")));
+        }
+        let baud = baud as u32;
+        if let Some(e) = self.entry(&path) {
+            let (state, cur_baud) = {
+                let d = e.lock();
+                (d.state, d.baud)
+            };
+            match state {
+                PState::Flashing => {
+                    return Err(port_err(ErrorCode::PortBusy, &path).with("holder", "a Twinlet upload"));
+                }
+                PState::Open | PState::Away if e.has_actor() => {
+                    {
+                        let mut d = e.lock();
+                        if let Some(le) = p.line_ending {
+                            d.line_ending = Self::line_ending(Some(le));
+                        }
+                    }
+                    if cur_baud != baud {
+                        e.send(Cmd::SetBaud(baud));
+                    }
+                    if p.reset.unwrap_or(false) {
+                        let (tx, rx) = oneshot::channel();
+                        e.send(Cmd::Reset(tx));
+                        let _ = rx.await;
+                    }
+                    if p.adopt.unwrap_or(true) && e.lock().mode == Mode::Monitor {
+                        e.send(Cmd::StartTlp);
+                    }
+                    let raw = e.lock().raw.clone();
+                    let port = match raw {
+                        Some(r) => self.describe(&r, false),
+                        None => return Err(port_err(ErrorCode::PortNotFound, &path)),
+                    };
+                    let seq = e.lock().ring.next_seq();
+                    return Ok(SerialOpenResult { port, seq });
+                }
+                _ => {}
+            }
+        }
+        let raw = sysfs::enumerate(&self.opts.root).into_iter().find(|r| r.path == path);
+        if raw.is_none() && !Path::new(&path).exists() {
+            return Err(port_err(ErrorCode::PortNotFound, &path));
+        }
+        if !access::access_ok(Path::new(&path)) {
+            return Err(port_err(ErrorCode::PortPermission, &path));
+        }
+        if let Some(h) = access::holders(&self.opts.root.proc_, Path::new(&path)).first() {
+            return Err(port_err(ErrorCode::PortBusy, &path).with("holder", h.name.clone()));
+        }
+        let tty = open_tty(&self.opts.root, &path, baud)?;
+        let raw = raw.unwrap_or(RawPort {
+            name: path.rsplit('/').next().unwrap_or(&path).to_string(),
+            path: path.clone(),
+            usb: None,
+            product: None,
+            manufacturer: None,
+            driver: None,
+            usb_path: None,
+        });
+        let native = self.native_usb(&raw);
+        let shared = match self.entry_for(&raw) {
+            Some(e) => e,
+            None => {
+                let e = PortShared::new(path.clone(), Some(raw.clone()), native, self.opts.ring_lines, baud);
+                self.ports.lock().unwrap_or_else(|e| e.into_inner()).push(e.clone());
+                e
+            }
+        };
+        {
+            let mut d = shared.lock();
+            if d.path != path {
+                let old = std::mem::replace(&mut d.path, path.clone());
+                if !d.aliases.contains(&old) {
+                    d.aliases.push(old);
+                }
+            }
+            d.identity = Identity::of(&raw);
+            d.raw = Some(raw.clone());
+            d.native_usb = native;
+            d.state = PState::Open;
+            d.mode = Mode::Monitor;
+            d.baud = baud;
+            d.line_ending = Self::line_ending(p.line_ending);
+            d.adopt = p.adopt.unwrap_or(true);
+            d.hello = None;
+            d.welcomed = false;
+            d.device_id = None;
+        }
+        let seq = shared.lock().ring.next_seq();
+        let (tx, rx) = mpsc::unbounded_channel();
+        *shared.cmd.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        tokio::spawn(broker::run(self.ctx(), shared.clone(), tty, rx));
+        if p.reset.unwrap_or(false) {
+            let (tx, rx) = oneshot::channel();
+            shared.send(Cmd::Reset(tx));
+            let _ = rx.await;
+        }
+        self.ensure_poller();
+        self.emit_ports_changed();
+        Ok(SerialOpenResult {
+            port: self.describe(&raw, false),
+            seq,
+        })
+    }
+
+    /// `serial.close`.
+    pub async fn close(&self, p: SerialCloseParams) -> Result<SerialCloseResult, ApiError> {
+        let path = self.resolve(&p.port);
+        let e = self
+            .entry(&path)
+            .filter(|e| e.lock().state != PState::Closed)
+            .ok_or_else(|| port_err(ErrorCode::SerialNotOpen, &path))?;
+        let (tx, rx) = oneshot::channel();
+        if e.send(Cmd::Close(tx)) {
+            let _ = rx.await;
+        } else {
+            e.lock().state = PState::Closed;
+        }
+        self.emit_ports_changed();
+        Ok(SerialCloseResult { ok: Default::default() })
+    }
+
+    /// `serial.read`.
+    pub async fn read(&self, p: SerialReadParams) -> Result<SerialReadResult, ApiError> {
+        let path = self.resolve(&p.port);
+        let e = self
+            .entry(&path)
+            .ok_or_else(|| port_err(ErrorCode::SerialNotOpen, &path))?;
+        let max = p.max_lines.unwrap_or(100).clamp(1, 500) as usize;
+        let wait = p.wait_s.unwrap_or(0.0).clamp(0.0, 30.0);
+        let pattern = p.r#match.clone();
+        let since = p.since_seq;
+        let mut page = e.lock().ring.read(since, max, pattern.as_deref());
+        if page.lines.is_empty() && wait > 0.0 {
+            let mut rx = e.seq.subscribe();
+            let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(wait);
+            let mut cursor = page.next_seq.max(since.unwrap_or(0));
+            loop {
+                let r = tokio::time::timeout_at(deadline, rx.wait_for(|s| *s > cursor)).await;
+                if !matches!(r, Ok(Ok(_))) {
+                    break;
+                }
+                let more = e.lock().ring.read(Some(cursor), max, pattern.as_deref());
+                cursor = more.next_seq;
+                let dropped = page.dropped + more.dropped;
+                if !more.lines.is_empty() {
+                    page = more;
+                    page.dropped = dropped;
+                    break;
+                }
+                page.next_seq = more.next_seq;
+            }
+        }
+        let state = match e.reported_state() {
+            "monitor" => SerialReadResultState::Monitor,
+            "device" => SerialReadResultState::Device,
+            "flashing" => SerialReadResultState::Flashing,
+            _ => SerialReadResultState::Closed,
+        };
+        Ok(SerialReadResult {
+            lines: page.lines,
+            next_seq: page.next_seq,
+            dropped: page.dropped,
+            state,
+        })
+    }
+
+    /// `serial.write` (the daemon has already obtained the approval).
+    pub async fn write(&self, p: SerialWriteParams) -> Result<SerialWriteDone, ApiError> {
+        let path = self.resolve(&p.port);
+        let e = self
+            .entry(&path)
+            .ok_or_else(|| port_err(ErrorCode::SerialNotOpen, &path))?;
+        let ending = {
+            let d = e.lock();
+            match d.state {
+                PState::Flashing => {
+                    return Err(port_err(ErrorCode::PortBusy, &path).with("holder", "a Twinlet upload"));
+                }
+                PState::Closed => return Err(port_err(ErrorCode::SerialNotOpen, &path)),
+                _ => d.line_ending,
+            }
+        };
+        let mut bytes = p.data.clone().into_bytes();
+        if p.newline.unwrap_or(true) {
+            bytes.extend_from_slice(ending.bytes());
+        }
+        let written = bytes.len() as i64;
+        let (tx, rx) = oneshot::channel();
+        if !e.send(Cmd::Write(bytes, p.data.clone(), tx)) {
+            return Err(port_err(ErrorCode::SerialNotOpen, &path));
+        }
+        let seq = rx.await.map_err(|_| port_err(ErrorCode::SerialNotOpen, &path))??;
+        Ok(SerialWriteDone { written, seq })
+    }
+
+    /// `serial.adopt`.
+    pub async fn adopt(&self, p: SerialAdoptParams) -> Result<SerialAdoptResult, ApiError> {
+        let path = self.resolve(&p.port);
+        let need_open = self
+            .entry(&path)
+            .is_none_or(|e| e.lock().state == PState::Closed || !e.has_actor());
+        if need_open {
+            self.open(SerialOpenParams {
+                port: path.clone(),
+                adopt: Some(p.bridge.is_none()),
+                ..Default::default()
+            })
+            .await?;
+        }
+        let e = self
+            .entry(&path)
+            .ok_or_else(|| port_err(ErrorCode::SerialNotOpen, &path))?;
+        if e.lock().state == PState::Flashing {
+            return Err(port_err(ErrorCode::PortBusy, &path).with("holder", "a Twinlet upload"));
+        }
+        let mut bridge_cfg = p.bridge.clone();
+        if bridge_cfg.is_none() && e.lock().hello.is_none() {
+            // No bridge asked for: give a protocol board the chance to answer a challenge first.
+            e.send(Cmd::StartTlp);
+            let deadline = tokio::time::Instant::now() + self.opts.adopt_wait;
+            while tokio::time::Instant::now() < deadline && e.lock().hello.is_none() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if e.lock().hello.is_none() {
+                // It did not speak the protocol: read its prints instead (`auto` finds the format).
+                bridge_cfg = Some(twinlet_proto::model::Bridge {
+                    format: twinlet_proto::model::BridgeFormat::Auto,
+                    columns: None,
+                    units: None,
+                    commands: None,
+                    ignore: None,
+                });
+            }
+        }
+        let mode = if let Some(b) = bridge_cfg.clone() {
+            let (usb, recent) = {
+                let d = e.lock();
+                let recent: Vec<(String, i64)> = d
+                    .ring
+                    .iter()
+                    .filter(|l| l.dir == twinlet_proto::model::SerialLineDir::Rx)
+                    .rev()
+                    .take(20)
+                    .map(|l| (l.text.clone(), l.ts))
+                    .collect();
+                (broker::usb_of(&d), recent)
+            };
+            let uid = bridge::bridge_uid(usb.as_ref(), &path);
+            let mut bs = bridge::BridgeSession::new(b, uid, p.id.clone(), p.name.clone(), p.board.clone())
+                .map_err(ApiError::invalid_params)?;
+            // Learn the metrics (and settle `auto`) from what the board already printed: a live preview.
+            for (text, ts) in recent.into_iter().rev() {
+                bs.on_port_line(&text, ts);
+            }
+            e.send(Cmd::StartBridge(Box::new(bs)));
+            SerialAdoptResultMode::Bridge
+        } else {
+            e.send(Cmd::StartTlp);
+            SerialAdoptResultMode::Tlp
+        };
+        let deadline = tokio::time::Instant::now() + self.opts.adopt_wait;
+        loop {
+            let ready = {
+                let d = e.lock();
+                d.welcomed && (mode == SerialAdoptResultMode::Bridge) == (d.mode == Mode::Bridge)
+            };
+            if ready || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(self.adopt_result(&e, &p, mode))
+    }
+
+    fn adopt_result(
+        &self,
+        e: &Arc<PortShared>,
+        p: &SerialAdoptParams,
+        mode: SerialAdoptResultMode,
+    ) -> SerialAdoptResult {
+        let d = e.lock();
+        let usb = broker::usb_of(&d);
+        let uid = match (&d.hello, mode) {
+            (Some(h), SerialAdoptResultMode::Tlp) => h.uid.clone(),
+            _ => bridge::bridge_uid(usb.as_ref(), &d.path),
+        };
+        let hello = if mode == SerialAdoptResultMode::Tlp {
+            d.hello.clone()
+        } else {
+            None
+        };
+        let id = d
+            .device_id
+            .clone()
+            .filter(|_| d.welcomed)
+            .or_else(|| p.id.clone())
+            .or_else(|| hello.as_ref().and_then(|h| h.id.clone()))
+            .unwrap_or_else(|| bridge::slug_id(&uid));
+        let cat = self.catalog();
+        let default_name = d
+            .raw
+            .as_ref()
+            .and_then(|r| r.usb.as_ref())
+            .and_then(|u| cat.adapter(&u.vid, &u.pid))
+            .and_then(|a| a.board_guess.clone())
+            .unwrap_or_else(|| "Serial board".into());
+        let name: String = p
+            .name
+            .clone()
+            .or_else(|| hello.as_ref().and_then(|h| h.name.clone()))
+            .unwrap_or(default_name)
+            .chars()
+            .take(60)
+            .collect();
+        let (metrics, commands) = match &hello {
+            Some(h) => (
+                h.metrics
+                    .iter()
+                    .flatten()
+                    .map(|m| MetricDecl {
+                        key: m.k.clone(),
+                        unit: m.u.clone(),
+                        kind: m.kind.unwrap_or(MetricKind::Number),
+                        label: m.label.clone(),
+                    })
+                    .collect(),
+                h.cmds
+                    .iter()
+                    .flatten()
+                    .map(|c| CommandDecl {
+                        name: c.n.clone(),
+                        label: c.label.clone(),
+                        args: c.args.clone(),
+                    })
+                    .collect(),
+            ),
+            None => (
+                d.bridge_metrics
+                    .iter()
+                    .map(|m| MetricDecl {
+                        key: m.k.clone(),
+                        unit: m.u.clone(),
+                        kind: m.kind.unwrap_or(MetricKind::Number),
+                        label: None,
+                    })
+                    .collect(),
+                d.bridge
+                    .iter()
+                    .flat_map(|b| b.commands.iter().flatten())
+                    .map(|c| CommandDecl {
+                        name: c.name.clone(),
+                        label: None,
+                        args: c.args.clone(),
+                    })
+                    .collect(),
+            ),
+        };
+        let sample = if mode == SerialAdoptResultMode::Bridge {
+            d.bridge_sample.as_ref().map(|m| {
+                let mut o = serde_json::Map::new();
+                for (k, v) in m {
+                    o.insert(k.clone(), serde_json::to_value(v).unwrap_or(Value::Null));
+                }
+                o
+            })
+        } else {
+            None
+        };
+        let board = p.board.clone().or_else(|| {
+            hello
+                .as_ref()
+                .and_then(|h| h.board.clone())
+                .filter(|b| cat.is_exact(b) && cat.board(b).is_some())
+        });
+        let now = now_ms();
+        SerialAdoptResult {
+            device: Device {
+                id,
+                name,
+                kind: if mode == SerialAdoptResultMode::Tlp {
+                    DeviceKind::Arduino
+                } else {
+                    DeviceKind::Other
+                },
+                simulated: false,
+                uid: Some(uid),
+                board,
+                transport: Transport::Serial(TransportSerial {
+                    port: d.path.clone(),
+                    baud: Some(d.baud as i64),
+                    usb,
+                }),
+                status: if d.welcomed {
+                    DeviceStatus::Online
+                } else {
+                    DeviceStatus::NeverSeen
+                },
+                last_seen: d.last_rx,
+                firmware: hello.as_ref().map(|h| Firmware {
+                    name: h.fw.name.clone(),
+                    ver: h.fw.ver.clone(),
+                    build: h.fw.build.clone(),
+                    sketch_id: None,
+                }),
+                metrics,
+                commands,
+                position: None,
+                bridge: if mode == SerialAdoptResultMode::Bridge {
+                    d.bridge.clone()
+                } else {
+                    None
+                },
+                interval_ms: Some(5000),
+                tags: Some(Vec::new()),
+                notes: Some(String::new()),
+                created_at: now,
+            },
+            mode,
+            sample,
+        }
+    }
+
+    /// `serial.request_access`: runs exactly `serial.grant_command` (through the injected runner) only when a
+    /// present port is refused, or when no port is present and the user asks anyway.
+    pub async fn request_access(&self, p: SerialRequestAccessParams) -> Result<SerialRequestAccessDone, ApiError> {
+        let raws = sysfs::enumerate(&self.opts.root);
+        let denied = raws.iter().any(|r| !access::access_ok(Path::new(&r.path)));
+        if !raws.is_empty() && !denied {
+            return Ok(SerialRequestAccessDone {
+                access: SerialRequestAccessDoneAccess::Ok,
+                method: None,
+                note: Some("USB ports are already usable; nothing was changed.".into()),
+            });
+        }
+        if p.method == Some(SerialRequestAccessParamsMethod::Group) {
+            let alt = twinlet_proto::contracts::project()["serial"]["alternative"]
+                .as_str()
+                .unwrap_or("sudo usermod -aG uucp $USER")
+                .to_string();
+            return Ok(SerialRequestAccessDone {
+                access: SerialRequestAccessDoneAccess::Denied,
+                method: Some("group".into()),
+                note: Some(format!(
+                    "Run this in a terminal yourself, then log out and back in: {alt}. Twinlet only runs the udev \
+                     rule command through the system's password prompt."
+                )),
+            });
+        }
+        let rule_file = self.env.paths.udev_rule_file();
+        write_rule_file(&rule_file).map_err(|e| ApiError::internal(format!("cannot write the rule file: {e}")))?;
+        let argv = access::grant_argv(&rule_file).map_err(ApiError::internal)?;
+        let runner = self.opts.runner.clone();
+        let code = tokio::task::spawn_blocking(move || runner.run(&argv))
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .map_err(|e| ApiError::internal(format!("could not start pkexec: {e}")))?;
+        if code != Some(0) {
+            let note = match code {
+                Some(126) | Some(127) => {
+                    "The password prompt was closed or refused, so nothing was changed.".to_string()
+                }
+                Some(c) => format!("The system did not apply the rule (exit status {c}); nothing was changed."),
+                None => "The password prompt was interrupted, so nothing was changed.".to_string(),
+            };
+            return Ok(SerialRequestAccessDone {
+                access: SerialRequestAccessDoneAccess::Denied,
+                method: Some("udev".into()),
+                note: Some(note),
+            });
+        }
+        // udev applies the ACL asynchronously after the trigger.
+        let mut ok = false;
+        for _ in 0..30 {
+            if self.access_all_ok() {
+                ok = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.emit_ports_changed();
+        Ok(SerialRequestAccessDone {
+            access: if ok {
+                SerialRequestAccessDoneAccess::Ok
+            } else {
+                SerialRequestAccessDoneAccess::Denied
+            },
+            method: Some("udev".into()),
+            note: Some(if ok {
+                "USB access allowed. It works from now on, no log-out needed.".into()
+            } else {
+                "The rule is installed but the port is still refused. Unplug the board and plug it in again; if that \
+                 does not help, use the uucp group method and log out and back in."
+                    .into()
+            }),
+        })
+    }
+
+    /// Identify the board on a port: USB id, catalogue, and any ROM banner seen; with `reset`, restart it first
+    /// and listen for the banner (the port is opened quietly for this if it was closed, and closed again).
+    pub async fn identify(&self, port: &str, reset: bool) -> Result<Identification, ApiError> {
+        let path = self.resolve(port);
+        let mut opened_here = false;
+        if reset {
+            let open = self
+                .entry(&path)
+                .is_some_and(|e| e.lock().state == PState::Open && e.has_actor());
+            if !open {
+                self.open(SerialOpenParams {
+                    port: path.clone(),
+                    adopt: Some(false),
+                    ..Default::default()
+                })
+                .await?;
+                opened_here = true;
+            }
+            let e = self
+                .entry(&path)
+                .ok_or_else(|| port_err(ErrorCode::SerialNotOpen, &path))?;
+            let start_seq = e.lock().ring.last_seq();
+            let (tx, rx) = oneshot::channel();
+            e.send(Cmd::Reset(tx));
+            let reset_result = rx.await.unwrap_or_else(|_| Err("the port closed".into()));
+            if reset_result.is_ok() {
+                let cat = self.catalog();
+                let deadline = tokio::time::Instant::now() + self.opts.banner_wait + self.opts.reenumeration_wait;
+                let mut seq_rx = e.seq.subscribe();
+                loop {
+                    let seen = e
+                        .lock()
+                        .ring
+                        .iter()
+                        .any(|l| l.seq > start_seq && cat.rom_banner(&l.text).is_some());
+                    if seen {
+                        break;
+                    }
+                    let quiet_for = self.opts.banner_wait;
+                    let r = tokio::time::timeout(quiet_for, seq_rx.changed()).await;
+                    if tokio::time::Instant::now() >= deadline || r.is_err() && e.lock().state != PState::Away {
+                        break;
+                    }
+                }
+            }
+            if opened_here {
+                let _ = self.close(SerialCloseParams { port: path.clone() }).await;
+            }
+        }
+        let raw = sysfs::enumerate(&self.opts.root)
+            .into_iter()
+            .find(|r| r.path == path)
+            .or_else(|| self.entry(&path).and_then(|e| e.lock().raw.clone()))
+            .ok_or_else(|| port_err(ErrorCode::PortNotFound, &path))?;
+        let cat = self.catalog();
+        let mut evidence = Vec::new();
+        let (adapter, mut cands) = match &raw.usb {
+            Some(u) => {
+                let (a, c) = cat.candidates_for_usb(&u.vid, &u.pid);
+                evidence.push(match a {
+                    Some(a) => format!("USB id {}:{} is {}", u.vid, u.pid, a.name),
+                    None => format!("USB id {}:{} is not in the board catalogue", u.vid, u.pid),
+                });
+                (a.cloned(), c)
+            }
+            None => {
+                evidence.push("no USB identity (not a USB serial port)".into());
+                (None, Vec::new())
+            }
+        };
+        let mut chip = None;
+        if let Some(e) = self.entry(&path) {
+            let d = e.lock();
+            if let Some((c, line)) = &d.chip {
+                let why = format!("ROM banner \"{}\"", bridge::truncate_chars(line.trim(), 48));
+                evidence.push(format!(
+                    "the board printed its start-up line: {}",
+                    bridge::truncate_chars(line.trim(), 80)
+                ));
+                cands = cat.narrow_by_chip(&cands, c, &why);
+                chip = Some(c.clone());
+            }
+        }
+        if chip.is_none() {
+            evidence.push(if reset {
+                "no ROM start-up line was seen after the reset".into()
+            } else {
+                "no ROM start-up line seen yet (board_identify with probe: reset can read it)".into()
+            });
+        }
+        Ok(Identification {
+            port: path,
+            usb: raw.usb.clone(),
+            adapter: adapter.as_ref().map(|a| a.name.clone()),
+            board_guess: adapter.as_ref().and_then(|a| a.board_guess.clone()),
+            chip,
+            candidates: cands,
+            evidence,
+        })
+    }
+
+    /// Wait until the board on `port` says `hello` with firmware build `build` (after a flash).
+    pub async fn wait_for_build(&self, port: &str, build: &str, timeout: Duration) -> bool {
+        let Some(e) = self.entry(port) else { return false };
+        let mut rx = e.seq.subscribe();
+        let start = e.lock().ring.last_seq();
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let found = e.lock().ring.iter().any(|l| {
+                l.seq > start
+                    && l.dir == twinlet_proto::model::SerialLineDir::Rx
+                    && matches!(twinlet_proto::tlp::decode_line(&l.text),
+                        Ok(twinlet_proto::tlp::Message::Hello(h)) if h.fw.build.as_deref() == Some(build))
+            });
+            if found {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline, rx.changed()).await.is_err() {
+                return false;
+            }
+        }
+    }
+
+    /// Software resets performed on a port (tests check that opening does not reset).
+    pub fn resets(&self, port: &str) -> u32 {
+        self.entry(port).map(|e| e.lock().resets).unwrap_or(0)
+    }
+
+    /// `system.doctor` checks contributed by the serial side (shape of a `checks[]` item).
+    pub fn doctor_checks(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        let ports = self.port_list(true);
+        let denied: Vec<&SerialPort> = ports.iter().filter(|p| p.access == SerialPortAccess::Denied).collect();
+        out.push(json!({
+            "id": "serial.ports", "ok": true, "title": "USB serial ports",
+            "detail": if ports.is_empty() { "No board is plugged in right now.".to_string() }
+                      else { ports.iter().map(|p| format!("{} ({})", p.port, p.chip.clone().unwrap_or_else(|| "unknown adapter".into()))).collect::<Vec<_>>().join(", ") }
+        }));
+        let mut access = json!({"id": "serial.access", "ok": denied.is_empty(), "title": "Permission to use USB serial ports",
+            "detail": if denied.is_empty() { "Every present port can be opened by this user.".to_string() }
+                      else { format!("Refused: {}", denied.iter().map(|p| p.port.clone()).collect::<Vec<_>>().join(", ")) }});
+        if !denied.is_empty() {
+            access["fix"] = json!(FIX_DENIED);
+        }
+        out.push(access);
+        let rule = Path::new(
+            twinlet_proto::contracts::project()["serial"]["udev_rule_path"]
+                .as_str()
+                .unwrap_or(""),
+        );
+        let revoke = access::revoke_argv()
+            .map(|a| format!("{} {} {} '{}'", a[0], a[1], a[2], a[3]))
+            .unwrap_or_default();
+        out.push(
+            json!({"id": "serial.udev_rule", "ok": true, "title": "Twinlet USB access rule",
+            "detail": if rule.exists() { format!("Installed at {}. To remove it: {revoke}", rule.display()) }
+                      else { "Not installed (only needed when a port is refused).".to_string() }}),
+        );
+        let busy: Vec<String> = ["ModemManager", "brltty"]
+            .iter()
+            .filter(|n| process_running(&self.opts.root.proc_, n))
+            .map(|s| s.to_string())
+            .collect();
+        let mut mm = json!({"id": "serial.probers", "ok": busy.is_empty(), "title": "Programs that grab serial boards",
+            "detail": if busy.is_empty() { "None running.".to_string() } else { format!("Running: {}", busy.join(", ")) }});
+        if !busy.is_empty() {
+            mm["fix"] = json!(
+                "These programs probe new serial ports and can reset or hold boards. Stop them while using boards, or install Twinlet's USB access rule (it marks ports to be ignored by ModemManager)."
+            );
+        }
+        out.push(mm);
+        let info = self.catalog_info();
+        let mut cat = json!({"id": "serial.catalog", "ok": info.warnings.is_empty(), "title": "Board catalogue",
+            "detail": format!("revision {} ({}){}", info.revision, info.source,
+                info.local.as_ref().map(|l| format!(", plus your additions in {l}")).unwrap_or_default())});
+        if !info.warnings.is_empty() {
+            cat["fix"] = json!(info.warnings.join(" "));
+        }
+        out.push(cat);
+        out
+    }
+}
+
+fn process_running(proc_root: &Path, name: &str) -> bool {
+    std::fs::read_dir(proc_root)
+        .map(|rd| {
+            rd.flatten()
+                .any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == name))
+        })
+        .unwrap_or(false)
+}
+
+fn write_rule_file(path: &PathBuf) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension("rules.tmp");
+    std::fs::write(&tmp, access::udev_rule())?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+    std::fs::rename(&tmp, path)
 }
 
 #[async_trait]
 impl Service for SerialService {
     fn methods(&self) -> &'static [&'static str] {
-        self.inner.methods()
+        SERIAL_SERVICE_METHODS
     }
 
-    async fn call(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-        ctx: &CallCtx,
-    ) -> Result<serde_json::Value, ApiError> {
-        self.inner.call(method, params, ctx).await
+    async fn call(&self, m: &str, params: Value, ctx: &CallCtx) -> Result<Value, ApiError> {
+        self.set_link(&ctx.link);
+        match m {
+            "serial.ports" => {
+                typed::<method::SerialPorts, _, _>(params, |_: SerialPortsParams| async { Ok(self.ports()) }).await
+            }
+            "serial.open" => typed::<method::SerialOpen, _, _>(params, |p| self.open(p)).await,
+            "serial.close" => typed::<method::SerialClose, _, _>(params, |p| self.close(p)).await,
+            "serial.read" => typed::<method::SerialRead, _, _>(params, |p| self.read(p)).await,
+            "serial.write" => {
+                typed::<method::SerialWrite, _, _>(params, |p| async { self.write(p).await.map(Approvable::Done) })
+                    .await
+            }
+            "serial.adopt" => typed::<method::SerialAdopt, _, _>(params, |p| self.adopt(p)).await,
+            "serial.request_access" => {
+                typed::<method::SerialRequestAccess, _, _>(params, |p| async {
+                    self.request_access(p).await.map(Approvable::Done)
+                })
+                .await
+            }
+            other => Err(ApiError::unsupported(format!("{other} is not a serial method"))),
+        }
     }
 
-    fn notifications(&self) -> tokio::sync::broadcast::Receiver<twinlet_proto::api::Notification> {
-        self.inner.notifications()
+    async fn start(&self, ctx: &CallCtx) -> Result<(), ApiError> {
+        self.set_link(&ctx.link);
+        self.ensure_poller();
+        Ok(())
+    }
+
+    fn notifications(&self) -> broadcast::Receiver<Notification> {
+        self.tx.subscribe()
     }
 }
 
 #[async_trait]
 impl PortLease for SerialService {
     async fn release(&self, port: &str) -> Result<Lease, ApiError> {
-        Err(ApiError::unsupported(format!(
-            "Releasing {port} is not implemented yet (work package 3)."
-        )))
+        let path = self.resolve(port);
+        let raw = sysfs::enumerate(&self.opts.root).into_iter().find(|r| r.path == path);
+        let entry = self.entry(&path);
+        let held_by_us = entry
+            .as_ref()
+            .is_some_and(|e| matches!(e.lock().state, PState::Open | PState::Away) && e.has_actor());
+        if let Some(e) = &entry
+            && e.lock().state == PState::Flashing
+        {
+            return Err(port_err(ErrorCode::PortBusy, &path).with("holder", "another Twinlet upload"));
+        }
+        if raw.is_none() && !held_by_us {
+            return Err(port_err(ErrorCode::PortNotFound, &path));
+        }
+        if !held_by_us && let Some(h) = access::holders(&self.opts.root.proc_, Path::new(&path)).first() {
+            return Err(port_err(ErrorCode::PortBusy, &path).with("holder", h.name.clone()));
+        }
+        let by_id = raw
+            .as_ref()
+            .and_then(|r| r.usb.as_ref())
+            .and_then(|u| u.by_id.clone())
+            .or_else(|| {
+                entry
+                    .as_ref()
+                    .and_then(|e| broker::usb_of(&e.lock()).and_then(|u| u.by_id))
+            });
+        let upload_path = match by_id {
+            Some(b) => self
+                .opts
+                .root
+                .dev
+                .join("serial")
+                .join("by-id")
+                .join(b)
+                .display()
+                .to_string(),
+            None => path.clone(),
+        };
+        let shared = if held_by_us {
+            let e = entry.expect("held");
+            let (tx, rx) = oneshot::channel();
+            if !e.send(Cmd::Release(tx)) {
+                return Err(port_err(ErrorCode::SerialNotOpen, &path));
+            }
+            rx.await.map_err(|_| port_err(ErrorCode::SerialNotOpen, &path))??;
+            e
+        } else {
+            // Not open in Twinlet: remember it as lent so the monitor cannot grab it mid-upload.
+            let raw = raw.expect("present");
+            let e = match self.entry_for(&raw) {
+                Some(e) => e,
+                None => {
+                    let native = self.native_usb(&raw);
+                    let e = PortShared::new(
+                        path.clone(),
+                        Some(raw.clone()),
+                        native,
+                        self.opts.ring_lines,
+                        default_baud(),
+                    );
+                    self.ports.lock().unwrap_or_else(|e| e.into_inner()).push(e.clone());
+                    e
+                }
+            };
+            {
+                let mut d = e.lock();
+                d.state = PState::Flashing;
+                d.raw = Some(raw);
+                d.path = path.clone();
+            }
+            e
+        };
+        self.emit_ports_changed();
+        let handle = tokio::runtime::Handle::current();
+        let me = self.me.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(Lease::new(path, upload_path, move || {
+            if !shared.send(Cmd::Return) {
+                // Nobody had it open: just mark it closed again.
+                let mut d = shared.lock();
+                if d.state == PState::Flashing {
+                    d.state = PState::Closed;
+                }
+            }
+            if let Some(s) = me.upgrade() {
+                handle.spawn(async move { s.emit_ports_changed() });
+            }
+        }))
     }
 }
 
-/// `twinlet serial call ...`. The stub reports that it is not implemented and exits with status 1.
+/// `twinlet serial call <method> [params-json]` and `twinlet serial doctor` (full argv; `args[0]` is the program).
 pub async fn main(args: Vec<String>) -> ExitCode {
-    let _ = args;
-    eprintln!("twinlet serial: not implemented yet (work package 3).");
-    ExitCode::FAILURE
+    let rest: Vec<&str> = args
+        .iter()
+        .skip_while(|a| a.as_str() != "serial")
+        .skip(1)
+        .map(String::as_str)
+        .collect();
+    let env = Arc::new(Env::from_env());
+    let svc = service(env.clone());
+    match rest.as_slice() {
+        ["call", method, more @ ..] => {
+            let params: Value = match more.first() {
+                Some(p) => match serde_json::from_str(p) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("twinlet serial: params are not valid JSON: {e}");
+                        return ExitCode::from(2);
+                    }
+                },
+                None => json!({}),
+            };
+            let ctx = CallCtx {
+                env,
+                jobs: JobSink::discard(),
+                cancel: CancellationToken::new(),
+                link: Arc::new(NullLinkHub),
+            };
+            match svc.call(method, params, &ctx).await {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{}", serde_json::to_string_pretty(&e.to_object()).unwrap_or_default());
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        ["doctor"] => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"checks": svc.doctor_checks()})).unwrap_or_default()
+            );
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!(
+                "usage: twinlet serial call <method> [params-json]   (methods: {})\n       twinlet serial doctor",
+                SERIAL_SERVICE_METHODS.join(", ")
+            );
+            ExitCode::from(2)
+        }
+    }
 }
