@@ -38,13 +38,13 @@ export const THIRD_PARTY = [
   { name: 'Space Grotesk', licence: 'SIL Open Font License 1.1', note: 'The words of the "Powered by" mark, as outlines.' },
 ];
 
-// CR3 / 06 § Newcastle demo rules. The recording date comes from the demo's own metadata (WP4); until it is known the
-// sentence simply leaves the date out rather than showing a placeholder.
+// CR3 / 06 § Newcastle demo rules. The recording date and the citation (as published by Newcastle University) come from
+// the demo's own metadata, demo/demo.json; a unit test keeps them in step. Without a date the sentence leaves it out.
 export const DEMO = {
   chip: 'Demo: recorded public data, replayed. Not live.',
   credit: 'Sensor data © Newcastle University, Urban Observatory, CC BY 4.0.',
-  citation: 'James, Dawson, Harris, Jonczyk (Newcastle University). Urban Observatory Environment. doi:10.17634/154300-19',
+  citation: 'James, PM; Dawson, RJ; Harris, N; Joncyzk, J (2014). Urban Observatory Environment. Newcastle University. Dataset. doi:10.17634/154300-19',
   replayed: (date) => (date ? `Recorded ${date} and replayed on this computer.` : 'Recorded and replayed on this computer.'),
   noAffiliation: 'Twinlet and Twinise are not affiliated with or endorsed by Newcastle University or the Urban Observatory.',
-  recorded: null,
+  recorded: '30 November 2026',
 };

@@ -119,6 +119,17 @@ test('no outside host is referenced by the page\'s code except the click-only li
   assert.deepEqual(found, []);
 });
 
+test('the demo credit matches the demo\'s own metadata (demo/demo.json)', async (t) => {
+  let demo;
+  try { demo = json('demo/demo.json'); } catch { t.skip('demo/ not present'); return; }
+  const { DEMO } = await import('../lib/notices.js');
+  assert.equal(DEMO.chip, demo.chip);
+  const d = new Date(`${demo.recorded.date}T12:00:00Z`);
+  assert.equal(DEMO.recorded, d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
+  const citation = demo.attribution.find((a) => a.citation).citation.replace('https://doi.org/', 'doi:');
+  assert.equal(DEMO.citation, citation);
+});
+
 test('the studio\'s copy of the lockup is the brand file', () => {
   assert.equal(readFileSync(join(studio, 'brand/powered-by-twinise-dark.svg'), 'utf8'), readFileSync(join(repo, 'assets/brand/powered-by-twinise-dark.svg'), 'utf8'));
 });
