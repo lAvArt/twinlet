@@ -99,7 +99,7 @@ export function mountSketch(ctx) {
       h('span', { class: 'name', text: sk.id }),
       h('span', { class: 'sub', text: [sk.template, sk.board].filter(Boolean).join(' · ') || sk.kind })));
     }
-    if (!sketches.length) listEl.appendChild(h('div', { class: 'empty', text: t('sketch.none') }));
+    if (!sketches.length) listEl.appendChild(h('div', { class: 'empty' }, h('p', { text: t('sketch.none') }), h('p', { class: 'hint', text: t('sketch.none_hint') })));
     listEl.appendChild(h('div', { class: 'side-actions' }, h('button', { type: 'button', text: t('sketch.new'), onclick: newSketch })));
   }
 
@@ -283,13 +283,16 @@ export function mountSketch(ctx) {
       render();
     } }, targetOptions().map((o) => h('option', { value: o.value, text: o.label,
       selected: o.value === (target.deviceId ? `device:${target.deviceId}` : target.port ? `port:${target.port}` : '') })));
-    bar.appendChild(h('strong', { text: current ? `${current.sketch.id} / ${current.path}${current.dirty ? ' •' : ''}` : t('sketch.pick') }));
-    bar.appendChild(h('span', { class: 'spacer' }));
+    const title = current ? `${current.sketch.id} / ${current.path}` : t('sketch.pick');
+    // The title gives way first; an unsaved file says so in words as well as with the dot.
+    bar.appendChild(h('span', { class: 'sk-title', title },
+      h('strong', { text: title }),
+      current?.dirty ? h('span', { class: 'sk-dirty', title: t('sketch.unsaved'), text: ` • ${t('sketch.unsaved')}` }) : null));
     bar.appendChild(sel);
-    bar.appendChild(h('span', { class: 'hint', text: target.board ? target.board : t('sketch.board_unknown') }));
-    bar.appendChild(h('button', { type: 'button', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', text: busy === 'compile' ? t('sketch.compiling') : t('sketch.compile'), onclick: compile }));
-    bar.appendChild(h('button', { type: 'button', class: 'primary', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', text: busy === 'flash' ? t('sketch.flashing') : t('sketch.flash'), onclick: flash }));
-    bar.appendChild(h('label', { class: 'field-row' }, h('input', { type: 'checkbox', checked: split, onchange: (ev) => { split = ev.target.checked; render(); } }), h('span', { text: t('sketch.split') })));
+    bar.appendChild(h('span', { class: ['hint', 'mono', 'sk-board'], title: target.board || t('sketch.board_unknown'), text: target.board ? target.board : t('sketch.board_unknown') }));
+    bar.appendChild(h('button', { type: 'button', class: 'small', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : t('sketch.compile'), onclick: compile }));
+    bar.appendChild(h('button', { type: 'button', class: 'small primary', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', title: t('sketch.flash_hint'), text: busy === 'flash' ? t('sketch.flashing') : t('sketch.flash'), onclick: flash }));
+    bar.appendChild(h('button', { type: 'button', class: ['small', 'toggle'], 'aria-pressed': String(split), title: t('sketch.split_hint'), text: t('sketch.split'), onclick: () => { split = !split; render(); } }));
   }
 
   function renderDiags() {
@@ -330,10 +333,17 @@ export function mountSketch(ctx) {
     clear(side);
     if (!split) return;
     const port = target.port || (target.deviceId && ctx.store.state.devices.get(target.deviceId)?.transport?.port) || null;
-    side.appendChild(h('div', { class: 'mon-bar' }, h('strong', { text: port ? t('sketch.side_title', port) : t('sketch.side_none') })));
-    const log = h('pre', { class: 'log', role: 'log', 'aria-live': 'off', 'aria-label': port ? t('serial.log_label', port) : t('drawer.serial') });
+    side.appendChild(h('div', { class: 'mon-bar' },
+      h('strong', { class: 'mono', text: port ? t('sketch.side_title', port) : t('sketch.side_none') }),
+      port ? h('button', { type: 'button', class: 'small ghost', title: t('sketch.side_open_hint'), text: t('sketch.side_open'), onclick: () => ctx.drawer.open('serial', { port }) }) : null));
     const r = port ? ctx.store.state.serial.get(port) : null;
-    for (const l of (r?.lines || []).slice(-400)) log.appendChild(lineNode(ctx, l));
+    const lines = (r?.lines || []).slice(-400);
+    if (!lines.length) {
+      side.appendChild(h('div', { class: 'mon-empty' }, h('p', { class: 'hint', text: port ? t('sketch.side_quiet') : t('sketch.side_none_hint') })));
+      return;
+    }
+    const log = h('pre', { class: 'log wrap dim-boot', role: 'log', 'aria-live': 'off', 'aria-label': port ? t('serial.log_label', port) : t('drawer.serial') });
+    for (const l of lines) log.appendChild(lineNode(ctx, l, { sentTitle: t('serial.sent_title') }));
     side.appendChild(log);
     log.scrollTop = log.scrollHeight;
   }
@@ -343,11 +353,14 @@ export function mountSketch(ctx) {
     const job = jobs[jobs.length - 1];
     progress.hidden = !job;
     if (job) {
-      const pct = typeof job.percent === 'number' ? Math.max(0, Math.min(100, job.percent)) : 100;
+      const known = typeof job.percent === 'number';
+      const pct = known ? Math.max(0, Math.min(100, job.percent)) : 100;
       progress.firstChild.style.width = `${pct}%`;
+      progress.classList.toggle('unknown', !known);
       progress.setAttribute('role', 'progressbar');
-      progress.setAttribute('aria-valuenow', String(Math.round(pct)));
+      if (known) progress.setAttribute('aria-valuenow', String(Math.round(pct))); else progress.removeAttribute('aria-valuenow');
       progress.setAttribute('aria-label', job.phase || job.kind);
+      progress.title = known ? `${job.phase || job.kind} · ${Math.round(pct)}%` : job.phase || job.kind;
     }
   }
 
@@ -360,7 +373,11 @@ export function mountSketch(ctx) {
     if (current) {
       wrap.appendChild(editor);
     } else {
-      wrap.appendChild(h('div', { class: 'empty' }, h('p', { text: t('sketch.pick_hint') })));
+      wrap.appendChild(h('div', { class: 'mon-empty sk-empty' },
+        h('strong', { text: t('sketch.pick_title') }),
+        h('p', { text: t('sketch.pick_hint') }),
+        h('div', { class: 'field-row' }, h('button', { type: 'button', class: 'primary', text: t('sketch.new'), onclick: newSketch })),
+        h('p', { class: 'hint', text: t('sketch.keys_hint') })));
     }
     renderDiags();
     wrap.appendChild(diagsEl);

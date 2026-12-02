@@ -228,6 +228,21 @@ try {
     if (api) await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyUSB0', { expand: false })`);
     await pick('/dev/ttyACM1', true);
     await shot(`${theme}-serial-which-board`);
+    if (layoutApi) {
+      // Sketch drawer: nothing picked yet, then the mock's example sketch open, aimed at the open port.
+      if (api) await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyACM1', { expand: false })`);
+      await evaluate(`window.__twinlet.ctx.drawer.open('sketch', { port: '/dev/ttyACM0', board: 'esp32:esp32:esp32s3' })`);
+      await sleep(700);
+      await shot(`${theme}-sketch-empty`);
+      const opened = await evaluate(`(() => { const r = document.querySelector('.sketch-list .row'); if (r) r.click(); return !!r; })()`);
+      if (opened) {
+        await waitFor(`!!document.querySelector('.code-box textarea') && document.querySelector('.code-box textarea').value.length > 0`, 3000);
+        await sleep(300);
+        await shot(`${theme}-sketch-open`);
+      }
+      await evaluate(`window.__twinlet.ctx.drawer.open('serial')`);
+      await sleep(400);
+    }
     await evaluate(`window.__twinlet.store.notify('serial.ports_changed', { ports: [] })`);
     await evaluate(`(() => { const s = window.__twinlet.store; for (const r of s.state.serial.values()) r.clear(); s.update(['ports'], (st) => st.ports.clear()); })()`);
     await sleep(300);
