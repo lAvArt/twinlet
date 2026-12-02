@@ -1,0 +1,323 @@
+// Copyright (c) 2026 Twinise and LAS Leicester Ltd
+// SPDX-License-Identifier: MIT
+//
+// End-to-end checks of the map and its chrome (run by studio/test/e2e.sh after e2e-driver.mjs), in headless
+// Chromium (studio/tools/cdp.mjs: SwiftShader, no window) against serve.mjs --data demo in front of
+// `twinlet mock-control --ws`. The demo workspace is staged into the page's store as the daemon would load it.
+// Checks: the empty state and its actions, toolbar buttons and their keys, layer toggles and map styles remembered
+// across a reload, live theme changes through a style, label decluttering (no two ordinary labels overlap; alerts
+// and the selection always in full; hover discloses), the context hover summary, reduced motion, focus rings and
+// text contrast of the chrome in dark and light themes, the plan view without WebGL, and that nothing left the
+// origin. Prints PASS/FAIL lines; exit 0 only if every check passed.
+//
+//   node studio/tools/map-e2e.mjs --url http://127.0.0.1:N/ --out studio/test/out [--chromium chromium]
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launch, outsideOrigin, sleep } from './cdp.mjs';
+import { fixtureThemes } from './omarchy-theme.mjs';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
+  if (a.startsWith('--')) acc.push([a.slice(2), all[i + 1]]);
+  return acc;
+}, []));
+const out = args.out || 'studio/test/out';
+const origin = new URL(args.url).origin;
+const themes = fixtureThemes();
+mkdirSync(out, { recursive: true });
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  map: ${name}${detail ? '  — ' + detail : ''}`);
+};
+
+const STAGE = `async (empty) => {
+  const tw = window.__twinlet;
+  const ws = await (await fetch('/data/workspace.json')).json();
+  const now = Date.now();
+  const latest = new Map(ws.devices.map((d, i) => [d.id, new Map([['temp', { value: 10 + i, ts: now - 2000 }]])]));
+  const devices = ws.devices.map((d) => ({ ...d, status: 'online', simulated: true, last_seen: now - 2000, metrics: [{ key: 'temp', unit: 'C' }] }));
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    devices.push({ id: 'crowd-' + i, name: 'Crowded test device number ' + i, kind: 'sim', simulated: true, status: 'online', last_seen: now,
+      position: { lat: 54.9716 + Math.sin(a) * 0.0004, lon: -1.6147 + Math.cos(a) * 0.0006, height_m: 2 }, metrics: [{ key: 'temp', unit: 'C' }] });
+    latest.set('crowd-' + i, new Map([['temp', { value: 20 + i, ts: now }]]));
+  }
+  const rules = ws.rules.map((r) => ({ ...r, state: r.id === 'grainger-town-no2' || r.id === 'queen-victoria-rd-silent' ? 'triggered' : 'ok' }));
+  rules.push({ id: 'crowd-rule', name: 'x', scope: { device_id: 'crowd-3' }, kind: 'threshold', metric: 'temp', op: 'gt', value: 1, state: 'triggered' });
+  document.getElementById('approval-sheet').close();
+  tw.store.update(['status', 'devices', 'telemetry', 'contexts', 'rules', 'map:areas', 'models', 'approvals', 'jobs'], (s) => {
+    s.status = { ...(s.status || {}), first_run: false };
+    s.devices = new Map(empty ? [] : devices.map((d) => [d.id, d]));
+    s.latest = latest;
+    s.contexts = new Map(empty ? [] : ws.contexts.map((c) => [c.id, c]));
+    s.rules = new Map(empty ? [] : rules.map((r) => [r.id, r]));
+    s.map = empty ? { home: null, areas: [], network: false, attribution: '' } : { home: ws.home, areas: ws.areas, network: false, attribution: ws.areas[0].attribution };
+    s.models = { models: [], instances: [] };
+    s.approvals.clear();
+  });
+  await tw.ctx.map.call('setCamera', { camera: { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 }, animate: false });
+  await tw.ctx.map.call('whenIdle');
+  return true;
+}`;
+
+// Text contrast of chrome elements against the colour actually behind them (walks up to the first opaque background).
+const CONTRAST = `(selectors) => {
+  const rgb = (c) => { const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const v = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 }; };
+  const lum = ({ r, g, b }) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c && c.a > 0.85) return c; } return rgb(getComputedStyle(document.body).backgroundColor); };
+  const outp = [];
+  for (const sel of selectors) for (const el of document.querySelectorAll(sel)) {
+    if (!el.offsetParent || !el.textContent.trim()) continue;
+    const fg = rgb(getComputedStyle(el).color);
+    outp.push({ sel, text: el.textContent.trim().slice(0, 24), ratio: +ratio(fg, bgOf(el)).toFixed(2) });
+  }
+  return outp;
+}`;
+
+async function session(extra = []) {
+  const b = await launch({ chromium: args.chromium, extraArgs: extra });
+  await b.page('Page.navigate', { url: args.url });
+  if (!(await b.waitFor(`!!window.__twinlet && window.__twinlet.store.state.conn === 'open'`, 15000))) throw new Error('studio did not connect');
+  await b.waitFor(`document.getElementById('approval-sheet').open`, 3000);
+  await b.evaluate(`(() => { const d = document.getElementById('approval-sheet'); if (d.open) d.close(); window.__twinlet.store.update(['approvals'], (s) => s.approvals.clear()); })()`);
+  await sleep(1200);
+  return b;
+}
+const cam = (b) => b.evaluate(`window.__twinlet.ctx.map.call('getCamera')`);
+const blur = (b) => b.evaluate(`document.activeElement && document.activeElement.blur()`);
+
+let code = 1;
+const browsers = [];
+try {
+  const b = await session();
+  browsers.push(b);
+  await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes.dark)} })`);
+  check('the real 3D map is loaded (WebGL through SwiftShader)', await b.evaluate(`window.__twinlet.ctx.mapIsReal`));
+
+  // ---- empty map ----
+  await b.evaluate(`(${STAGE})(true)`);
+  const emptyShown = await b.waitFor(`!document.getElementById('map-empty').hidden && !!document.getElementById('map-load-demo')`, 3000);
+  const navHidden = await b.evaluate(`getComputedStyle(document.querySelector('.map-toolbar')).display === 'none'`);
+  check('no area yet: the map explains itself and offers Search a place and Load the demo (navigation hidden)', emptyShown && navHidden);
+  const offlineNote = await b.evaluate(`!!document.querySelector('#map-empty .me-offline') && document.getElementById('map-load-demo').classList.contains('primary')`);
+  check('offline: the note says why, and the bundled demo becomes the main action', offlineNote);
+  await b.shot(join(out, 'map-01-empty.png'));
+  await b.evaluate(`(() => { const i = document.getElementById('map-search'); i.value = 'Newcastle'; i.form.requestSubmit(); })()`);
+  await b.waitFor(`!document.querySelector('#map-empty button[type=submit]').disabled`, 4000);
+  const searched = await b.evaluate(`window.__twinlet.rpc.log.some((e) => e.method === 'map.search' && e.params.query === 'Newcastle')`);
+  const answered = await b.evaluate(`!!document.querySelector('#map-empty .me-results, #map-empty .me-error, #map-empty [role=status]')`);
+  check('Search a place asks map.search and shows the places or the reason it could not', searched && answered,
+    await b.evaluate(`(document.querySelector('#map-empty .me-results, #map-empty .me-error, #map-empty [role=status]')||{}).textContent || ''`));
+  await b.click('#map-load-demo');
+  await sleep(500);
+  check('Load the demo asks workspace.import for the bundled demo (merge)', await b.evaluate(`window.__twinlet.rpc.log.some((e) => e.method === 'workspace.import' && e.params.path === 'demo' && e.params.mode === 'merge')`));
+  await b.evaluate(`(() => { const d = document.getElementById('approval-sheet'); if (d.open) d.close(); window.__twinlet.store.update(['approvals'], (s) => s.approvals.clear()); })()`);
+
+  // ---- the demo, crowded ----
+  await b.evaluate(`(${STAGE})(false)`);
+  await sleep(800);
+  check('with an area the empty state goes away and the toolbar is back', await b.evaluate(`document.getElementById('map-empty').hidden && getComputedStyle(document.querySelector('.map-toolbar')).display !== 'none'`));
+  const unlabelled = await b.evaluate(`[...document.querySelectorAll('.map-toolbar button, .map-firsthint button, .map-banner button')].filter((x) => !x.getAttribute('aria-label') && !x.textContent.trim()).length`);
+  check('every map control has an accessible name', unlabelled === 0, `${unlabelled} without`);
+
+  // Labels: ordinary full/short labels never overlap; alerts and the selection are in full.
+  const overlaps = `(() => {
+    const boxes = [...document.querySelectorAll('.tw-device:not(.tw-l-none):not(.tw-triggered):not(.tw-selected):not(.tw-hover) .tw-label, .tw-context-label:not(.tw-l-none):not(.tw-triggered)')]
+      .filter((n) => getComputedStyle(n).visibility !== 'hidden' && getComputedStyle(n).display !== 'none').map((n) => n.getBoundingClientRect());
+    let hits = 0;
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], c = boxes[j];
+      if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) hits++;
+    }
+    const modes = {}; for (const d of document.querySelectorAll('.tw-device')) { const m = [...d.classList].find((x) => x.startsWith('tw-l-')); modes[m] = (modes[m] || 0) + 1; }
+    return { shown: boxes.length, hits, modes };
+  })()`;
+  const lay = await b.evaluate(overlaps);
+  check('crowded labels are decluttered: none of the shown labels overlap, some fall back to chips or hide', lay.hits === 0 && (lay.modes['tw-l-short'] || 0) + (lay.modes['tw-l-none'] || 0) > 0, JSON.stringify(lay));
+  const alert = await b.evaluate(`(() => { const m = document.getElementById('map').getBoundingClientRect();
+    const on = [...document.querySelectorAll('.tw-device.tw-triggered')].filter((d) => { const r = d.querySelector('.tw-mark').getBoundingClientRect(); return r.x > m.x && r.x < m.right && r.y > m.y && r.y < m.bottom; });
+    return on.map((d) => [...d.classList].find((c) => c.startsWith('tw-l-'))); })()`);
+  check('devices with a triggered rule are drawn as alerts with their full labels', alert.length > 0 && alert.every((m) => m === 'tw-l-full'), JSON.stringify(alert));
+  await b.shot(join(out, 'map-02-crowded.png'));
+
+  // Selection: focus ring + full label; the camera eases to a device outside the middle of the view.
+  await b.evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'uo-gateshead-hwy' })`);
+  await sleep(700);
+  const sel = await b.evaluate(`(() => { const d = [...document.querySelectorAll('.tw-device.tw-selected')]; return d.length === 1 && d[0].classList.contains('tw-l-full'); })()`);
+  const c1 = await cam(b);
+  check('the selected device gets a focus ring and its full label, and the camera eases to it (zoom and tilt kept)', sel && Math.abs(c1.lon - -1.60341) < 0.003 && Math.abs(c1.zoom - 15.6) < 0.01 && Math.abs(c1.pitch - 40) < 0.5, JSON.stringify(c1));
+  await b.evaluate(`window.__twinlet.ctx.select(null)`);
+  await b.evaluate(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 }, animate: false })`);
+  await sleep(400);
+
+  // Hover discloses the full label of a hidden or short one.
+  const target = await b.evaluate(`(() => { const m = document.getElementById('map').getBoundingClientRect();
+    for (const d of document.querySelectorAll('.tw-device.tw-l-none .tw-mark, .tw-device.tw-l-short .tw-mark')) {
+      const r = d.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (x > m.x + 10 && x < m.right - 60 && y > m.y + 10 && y < m.bottom - 40 && d.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null; })()`);
+  let hoverOk = false;
+  const under = target ? await b.evaluate(`(() => { const e = document.elementFromPoint(${target.x}, ${target.y}); return e ? e.className + ' < ' + (e.parentElement && e.parentElement.className) : 'nothing'; })()`) : 'no target';
+  if (target) {
+    await b.mouse('mouseMoved', target.x, target.y);
+    hoverOk = await b.waitFor(`!!document.querySelector('.tw-device.tw-hover.tw-l-full')`, 2000);
+    await b.mouse('mouseMoved', 5, 5);
+  }
+  check('pointing at a marker shows its full label', hoverOk, under);
+
+  // Context hover summary.
+  const ctr = await b.evaluate(`(async () => { const ws = await (await fetch('/data/workspace.json')).json(); const c = ws.contexts.find((x) => x.id === 'tyne-riverside'); const r = c.footprint.coordinates[0]; const lon = r.reduce((s, p) => s + p[0], 0) / r.length, lat = r.reduce((s, p) => s + p[1], 0) / r.length; const p = window.__twinlet.ctx.map.ext.project(lon, lat); const m = document.getElementById('map').getBoundingClientRect(); return { x: m.x + p.x, y: m.y + p.y }; })()`);
+  await b.evaluate(`window.__twinlet.ctx.map.call('fit', { context_id: 'tyne-riverside' })`);
+  await b.evaluate(`window.__twinlet.ctx.map.call('whenIdle')`);
+  const ctr2 = await b.evaluate(`(async () => { const ws = await (await fetch('/data/workspace.json')).json(); const c = ws.contexts.find((x) => x.id === 'tyne-riverside'); const r = c.footprint.coordinates[0]; const lon = r.reduce((s, p) => s + p[0], 0) / r.length, lat = r.reduce((s, p) => s + p[1], 0) / r.length; const p = window.__twinlet.ctx.map.ext.project(lon, lat); const m = document.getElementById('map').getBoundingClientRect(); return { x: m.x + p.x, y: m.y + p.y }; })()`);
+  void ctr;
+  await b.mouse('mouseMoved', ctr2.x, ctr2.y);
+  await sleep(100);
+  await b.mouse('mouseMoved', ctr2.x + 2, ctr2.y + 1);
+  const tip = await b.waitFor(`(() => { const t = document.querySelector('.tw-tooltip'); return t && !t.hidden && t.textContent.includes('Tyne riverside'); })()`, 2000);
+  check('hovering a context shows its summary (name, state, value)', tip, tip ? await b.evaluate(`document.querySelector('.tw-tooltip').textContent`) : '');
+  await b.mouse('mouseMoved', 5, 5);
+  await b.evaluate(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 }, animate: false })`);
+
+  // ---- toolbar and keys ----
+  await blur(b);
+  let c = await cam(b);
+  await b.click('#map-zoom-in');
+  await sleep(500);
+  const z1 = (await cam(b)).zoom;
+  await blur(b);
+  await b.key('-', 'Minus');
+  await sleep(500);
+  const z2 = (await cam(b)).zoom;
+  check('zoom in (button) and zoom out (-) change the zoom by one step', Math.abs(z1 - c.zoom - 1) < 0.05 && Math.abs(z1 - z2 - 1) < 0.05, `${c.zoom} → ${z1} → ${z2}`);
+  await b.key('r', 'KeyR');
+  await sleep(500);
+  const turned = (await cam(b)).bearing;
+  const needleTurned = await b.evaluate(`document.getElementById('map-north').classList.contains('turned')`);
+  await b.key('n', 'KeyN');
+  await sleep(500);
+  check('R turns the map, the compass shows it; N turns it back to north', Math.abs(turned) > 1 && needleTurned && Math.abs((await cam(b)).bearing) < 0.5, `bearing ${turned}`);
+  c = await cam(b);
+  await b.key('t', 'KeyT');
+  await sleep(500);
+  const p1 = (await cam(b)).pitch;
+  await b.click('#map-tilt');
+  await sleep(500);
+  const p2 = (await cam(b)).pitch;
+  check('T and the 2D/3D button switch between flat and tilted', c.pitch > 5 ? p1 < 1 && p2 > 50 : p1 > 50 && p2 < 1, `${c.pitch} → ${p1} → ${p2}`);
+  await b.key('a', 'KeyA');
+  await sleep(600);
+  const fitCalls = await b.evaluate(`window.__twinlet.ctx.map.call('getCamera')`);
+  check('A fits all devices and contexts', Math.abs(fitCalls.lat - 54.974) < 0.01, JSON.stringify(fitCalls));
+
+  // Layers: labels (3), contexts (2), buildings (1); remembered across a reload.
+  await b.key('3', 'Digit3');
+  await sleep(200);
+  const noLabels = await b.evaluate(`document.querySelector('.tw-map').classList.contains('tw-nolabels')`);
+  await b.key('2', 'Digit2');
+  await b.key('1', 'Digit1');
+  await sleep(300);
+  const lyr = await b.evaluate(`window.__twinlet.ctx.map.ext.getLayers()`);
+  check('1 2 3 hide buildings, contexts and labels', noLabels && lyr.buildings === false && lyr.contexts === false, JSON.stringify(lyr));
+  await b.shot(join(out, 'map-03-layers-off.png'));
+
+  // Style: Neon, then a live theme change still restyles through it.
+  await b.evaluate(`window.__twinlet.ctx.mapChrome.setStyle('neon')`);
+  await sleep(300);
+  const groundNeon = await b.evaluate(`document.querySelector('.tw-map').style.getPropertyValue('--tw-bg')`);
+  await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes.light)} })`);
+  await sleep(300);
+  const groundNeonLight = await b.evaluate(`document.querySelector('.tw-map').style.getPropertyValue('--tw-bg')`);
+  check('a map style restyles the map, and a live Omarchy theme change restyles it through the same style', groundNeon && groundNeonLight && groundNeon !== groundNeonLight, `${groundNeon} → ${groundNeonLight}`);
+  await b.key('g', 'KeyG');
+  await sleep(150);
+  const legend = await b.evaluate(`!document.getElementById('map-legend').hidden && document.getElementById('map-legend-btn').getAttribute('aria-pressed') === 'true'`);
+  check('G shows the legend (pressed state exposed)', legend);
+
+  // Reload: everything above is remembered.
+  await b.page('Page.reload', {});
+  await b.waitFor(`!!window.__twinlet && window.__twinlet.store.state.conn === 'open'`, 15000);
+  await sleep(800);
+  const kept = await b.evaluate(`({ style: window.__twinlet.ctx.mapChrome.style(), layers: window.__twinlet.ctx.mapChrome.layers(), legend: !document.getElementById('map-legend').hidden, hint: document.querySelector('.map-firsthint').hidden })`);
+  check('map style, layers, legend and the dismissed first-use hint are remembered across a reload', kept.style === 'neon' && !kept.layers.labels && !kept.layers.buildings && kept.legend && kept.hint, JSON.stringify(kept));
+  await b.evaluate(`(() => { localStorage.removeItem('twinlet.map'); })()`);
+
+  // ---- reduced motion, focus, contrast ----
+  await b.page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await b.page('Page.reload', {});
+  await b.waitFor(`!!window.__twinlet && window.__twinlet.store.state.conn === 'open'`, 15000);
+  await b.waitFor(`document.getElementById('approval-sheet').open`, 3000);
+  await b.evaluate(`(() => { const d = document.getElementById('approval-sheet'); if (d.open) d.close(); window.__twinlet.store.update(['approvals'], (s) => s.approvals.clear()); })()`);
+  await sleep(1000);
+  const firstHint = await b.evaluate(`!document.querySelector('.map-firsthint').hidden`);
+  await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes.dark)} })`);
+  await b.evaluate(`(${STAGE})(false)`);
+  await sleep(500);
+  const anim = await b.evaluate(`(() => { const r = document.querySelector('.tw-device.tw-triggered .tw-ring'); return r ? getComputedStyle(r).animationName : 'missing'; })()`);
+  check('reduced motion: the alert halo does not animate (it stays as a still ring)', anim === 'none', anim);
+  check('the first-use hint shows on a fresh profile', firstHint);
+  await b.mouse('mousePressed', 700, 450, { button: 'left', clickCount: 1 });
+  await b.mouse('mouseReleased', 700, 450, { button: 'left', clickCount: 1 });
+  await sleep(200);
+  check('... and goes away once the map is used', await b.evaluate(`document.querySelector('.map-firsthint').hidden`));
+  await b.page('Emulation.setEmulatedMedia', { features: [] });
+
+  await b.evaluate(`document.getElementById('map-zoom-in').focus()`);
+  await b.key('Tab', 'Tab');
+  const focusRing = await b.evaluate(`(() => { const a = document.activeElement; const s = getComputedStyle(a); return { id: a.id, outline: s.outlineStyle + ' ' + s.outlineWidth }; })()`);
+  check('Tab moves through the toolbar with a visible focus ring', focusRing.id === 'map-zoom-out' && !focusRing.outline.startsWith('none'), JSON.stringify(focusRing));
+  await b.evaluate(`window.__twinlet.ctx.mapChrome.toggleLegend(true); window.__twinlet.ctx.mapChrome.togglePanel(true)`);
+  const sels = ['.mc-btn .mc-text', '.mc-panel label span', '.mc-panel .hint', '.mc-panel-title', '.map-legend li span:not(.lg-shape)', '.map-legend h3', '.map-legend .hint', '.mc-scale-text', '.map-note', '.tw-device .tw-name', '.tw-device .tw-badge', '.tw-context-label .tw-name', '.tw-attribution'];
+  for (const theme of ['dark', 'light']) {
+    await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes[theme])} })`);
+    await sleep(300);
+    const r = await b.evaluate(`(${CONTRAST})(${JSON.stringify(sels)})`);
+    const low = r.filter((x) => x.ratio < 4.5);
+    check(`text on the map chrome and labels reads at 4.5:1 or more (${theme})`, r.length > 10 && low.length === 0, low.length ? JSON.stringify(low.slice(0, 4)) : `${r.length} texts, lowest ${Math.min(...r.map((x) => x.ratio))}`);
+    await b.shot(join(out, `map-04-chrome-${theme}.png`));
+  }
+  await b.evaluate(`window.__twinlet.ctx.mapChrome.toggleLegend(false); window.__twinlet.ctx.mapChrome.togglePanel(false)`);
+
+  const outside = outsideOrigin(b.requests, origin);
+  check('no request left the origin (3D map)', outside.length === 0, `${b.requests.length} requests; outside: ${JSON.stringify(outside.slice(0, 3))}`);
+  const errs = b.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(String(e)));
+  check('no uncaught errors (3D map)', errs.length === 0, errs.slice(0, 3).join(' / '));
+
+  // ---- plan view (no WebGL) ----
+  const s = await session(['--disable-webgl', '--disable-3d-apis']);
+  browsers.push(s);
+  await s.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes.dark)} })`);
+  await s.evaluate(`(${STAGE})(false)`);
+  await sleep(400);
+  const plan = await s.evaluate(`({ real: window.__twinlet.ctx.mapIsReal, note: !document.querySelector('.map-note').hidden, north: document.getElementById('map-north').disabled, tilt: document.getElementById('map-tilt').disabled,
+    labels: document.querySelectorAll('.map-stub .device .label').length, devices: document.querySelectorAll('.map-stub .device').length, hatch: document.querySelectorAll('.map-stub .context .hatch').length })`);
+  check('without WebGL the plan view says so, keeps zoom/fit/layers, disables only turn and tilt, and declutters labels',
+    !plan.real && plan.note && plan.north && plan.tilt && plan.labels > 0 && plan.labels < plan.devices && plan.hatch > 0, JSON.stringify(plan));
+  const before = await cam(s);
+  const underPlan = await s.evaluate(`(() => { const e = document.elementFromPoint(700, 450); return e ? e.tagName + '.' + e.getAttribute('class') : 'nothing'; })()`);
+  await s.mouse('mousePressed', 700, 450, { button: 'left', clickCount: 1, buttons: 1 });
+  await s.mouse('mouseMoved', 760, 480, { button: 'left', buttons: 1 });
+  await s.mouse('mouseMoved', 800, 500, { button: 'left', buttons: 1 });
+  await s.mouse('mouseReleased', 800, 500, { button: 'left', clickCount: 1 });
+  await sleep(200);
+  const after = await cam(s);
+  await s.click('#map-zoom-in');
+  await sleep(200);
+  const zoomed = await cam(s);
+  check('the plan view pans with a drag and zooms from the toolbar', Math.abs(after.lon - before.lon) > 1e-5 && Math.abs(zoomed.zoom - after.zoom - 1) < 0.01, `${underPlan}: ${JSON.stringify(before)} → ${JSON.stringify(after)} → zoom ${zoomed.zoom}`);
+  await s.shot(join(out, 'map-05-plan-view.png'));
+  const errs2 = s.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(String(e)));
+  check('no uncaught errors (plan view)', errs2.length === 0, errs2.slice(0, 3).join(' / '));
+
+  code = results.every((r) => r.ok) ? 0 : 1;
+} catch (err) {
+  console.error('map e2e error:', err);
+  try { await browsers[browsers.length - 1]?.shot(join(out, 'map-99-error.png')); } catch { /* gone */ }
+} finally {
+  writeFileSync(join(out, 'map-results.json'), JSON.stringify(results, null, 1) + '\n');
+  for (const b of browsers) await b.close();
+}
+process.exit(code);

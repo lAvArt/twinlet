@@ -44,5 +44,7 @@ echo "studio: $url"
 
 status=0
 node "$repo/studio/tools/e2e-driver.mjs" --url "$url" --out "$OUT" --chromium "$CHROMIUM" || status=$?
+# The map and its chrome (empty state, toolbar and keys, labels, styles, plan view): studio/tools/map-e2e.mjs.
+node "$repo/studio/tools/map-e2e.mjs" --url "$url" --out "$OUT" --chromium "$CHROMIUM" || status=$?
 echo "screenshots: $OUT"
 exit $status
