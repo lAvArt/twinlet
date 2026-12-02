@@ -146,13 +146,16 @@ try {
 
   // Selection: focus ring + full label; the camera eases to a device outside the middle of the view.
   await b.evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'uo-gateshead-hwy' })`);
-  await sleep(700);
-  const sel = await b.evaluate(`(() => { const d = [...document.querySelectorAll('.tw-device.tw-selected')]; return d.length === 1 && d[0].classList.contains('tw-l-full'); })()`);
+  // The inspector opens and narrows the map, the camera eases, the labels are laid out again: wait for all of it.
+  const sel = await b.waitFor(`(() => { const d = [...document.querySelectorAll('.tw-device.tw-selected')]; return d.length === 1 && d[0].classList.contains('tw-l-full'); })()`, 2500);
+  await b.evaluate(`window.__twinlet.ctx.map.call('whenIdle')`);
+  await sleep(300);
   const c1 = await cam(b);
   check('the selected device gets a focus ring and its full label, and the camera eases to it (zoom and tilt kept)', sel && Math.abs(c1.lon - -1.60341) < 0.003 && Math.abs(c1.zoom - 15.6) < 0.01 && Math.abs(c1.pitch - 40) < 0.5, JSON.stringify(c1));
   await b.evaluate(`window.__twinlet.ctx.select(null)`);
   await b.evaluate(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 }, animate: false })`);
-  await sleep(400);
+  await b.evaluate(`window.__twinlet.ctx.map.call('whenIdle')`);
+  await sleep(500); // the inspector has closed and the map widened: let the markers and labels settle
 
   // Hover discloses the full label of a hidden or short one.
   const target = await b.evaluate(`(() => { const m = document.getElementById('map').getBoundingClientRect();
@@ -184,10 +187,11 @@ try {
   await b.mouse('mouseMoved', 5, 5);
 
   // Fit (Fly to selection, Show on the map, device/context snapshots) keeps a whole context, its members and its
-  // label in view, flat and tilted, for a 25 m, a demo-sized and a 1 km context whose member lies outside it (the
-  // city prompt run's "City centre", docs/qa/city-prompt-run.md item 3); and MapLibre draws the points where
-  // geometry.js screenPoint (the framing maths) says.
-  const fitRes = await b.evaluate(`(async () => {
+  // label in the part of the map nobody covers, flat and tilted, for a 25 m, a demo-sized and a 1 km context whose
+  // member lies outside it (the city prompt run's "City centre", docs/qa/city-prompt-run.md item 3), with the
+  // inspector docked (wide window) or floating over the map (narrow), and the rail expanded or collapsed; and MapLibre
+  // draws the points where geometry.js screenPoint (the framing maths) says.
+  const FIT_RUN = `async (cases) => {
     const tw = window.__twinlet;
     const geo = await import('/map/geometry.js');
     const circle = (lat, lon, r) => { const ring = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * 2 * Math.PI; ring.push([lon + r * Math.sin(a) / (111320 * Math.cos(lat * Math.PI / 180)), lat + r * Math.cos(a) / 111320]); } return { type: 'Polygon', coordinates: [ring] }; };
@@ -197,36 +201,65 @@ try {
     ];
     tw.store.update(['contexts'], (s) => { for (const c of extra) s.contexts.set(c.id, c); });
     await new Promise((r) => setTimeout(r, 100));
-    const m = document.getElementById('map').getBoundingClientRect();
+    const settle = () => new Promise((r) => setTimeout(r, 450)); // the panels slide in 150 ms
     const out = [];
     let worst = 0;
-    for (const id of ['fit-small', 'grainger-town', 'fit-big']) {
-      for (const [pitch, bearing] of [[0, 0], [50, 0], [50, 30]]) {
-        await tw.ctx.map.call('setCamera', { camera: { lat: 54.9745, lon: -1.614, zoom: 15, pitch, bearing }, animate: false });
-        tw.ctx.select({ kind: 'context', id }); // as Fly to selection: the selection highlights the members
-        await tw.ctx.map.call('fit', { context_id: id });
-        await tw.ctx.map.call('whenIdle');
-        const cam = await tw.ctx.map.call('getCamera');
-        const c = tw.store.state.contexts.get(id);
-        const pts = geo.contextPoints(c, [...tw.store.state.devices.values()]);
-        const framed = tw.ctx.map.ext.frame({ context_id: id }).points.length;
-        const bad = [];
-        for (const p of pts) {
-          const s = tw.ctx.map.ext.project(p[0], p[1]);
-          const g = geo.screenPoint(cam, { width: m.width, height: m.height }, [p[0], p[1], 0]);
-          worst = Math.max(worst, Math.hypot(s.x - g[0], s.y - g[1]));
-          if (!(s.x >= 0 && s.x <= m.width && s.y >= 0 && s.y <= m.height)) bad.push(p.slice(0, 2).map((v) => v.toFixed(5)).join(',') + '@' + [s.x, s.y, g[0], g[1]].map((v) => v.toFixed(0)).join(','));
-        }
-        const label = [...document.querySelectorAll('.tw-context-label')].find((n) => n.textContent.includes(c.name));
-        const r = label && label.getBoundingClientRect();
-        const labelIn = !!r && r.left >= m.left - 1 && r.right <= m.right + 1 && r.top >= m.top - 1 && r.bottom <= m.bottom + 1;
-        out.push({ id, pitch, bearing, zoom: +cam.zoom.toFixed(2), bad: bad.length, labelIn, framed, need: pts.length + 1, why: bad.join(' ') });
+    for (const [id, pitch, bearing] of cases) {
+      tw.ctx.select(null);
+      await settle();
+      await tw.ctx.map.call('setCamera', { camera: { lat: 54.9745, lon: -1.614, zoom: 15, pitch, bearing }, animate: false });
+      tw.ctx.select({ kind: 'context', id }); // as Fly to selection: the inspector opens, the members are highlighted
+      await tw.ctx.map.call('fit', { context_id: id });
+      await tw.ctx.map.call('whenIdle');
+      await settle();
+      const cam = await tw.ctx.map.call('getCamera');
+      const m = document.querySelector('.tw-map').getBoundingClientRect();
+      // What is left to see: the map minus a floating inspector over its right side.
+      const ins = document.getElementById('inspector').getBoundingClientRect();
+      const visRight = ins.width && ins.left < m.right && ins.right > m.left ? ins.left : m.right;
+      const c = tw.store.state.contexts.get(id);
+      const pts = geo.contextPoints(c, [...tw.store.state.devices.values()]);
+      const framed = tw.ctx.map.ext.frame({ context_id: id }).points.length;
+      const bad = [];
+      for (const p of pts) {
+        const s = tw.ctx.map.ext.project(p[0], p[1]);
+        const g = geo.screenPoint(cam, { width: m.width, height: m.height }, [p[0], p[1], 0]);
+        worst = Math.max(worst, Math.hypot(s.x - g[0], s.y - g[1]));
+        const x = m.left + s.x;
+        if (!(x >= m.left && x <= visRight && s.y >= 0 && s.y <= m.height)) bad.push(p.slice(0, 2).map((v) => v.toFixed(5)).join(','));
       }
+      const label = [...document.querySelectorAll('.tw-context-label')].find((n) => n.textContent.includes(c.name));
+      const r = label && label.getBoundingClientRect();
+      const labelIn = !!r && r.left >= m.left - 1 && r.right <= visRight + 1 && r.top >= m.top - 1 && r.bottom <= m.bottom + 1;
+      out.push({ id, pitch, bearing, zoom: +cam.zoom.toFixed(2), bad: bad.length, labelIn, framed, need: pts.length + 1, why: bad.join(' '), map: Math.round(m.width), vis: Math.round(visRight - m.left) });
     }
     tw.store.update(['contexts'], (s) => { for (const c of extra) s.contexts.delete(c.id); });
     tw.ctx.select(null);
     return { out, worst };
-  })()`);
+  }`;
+  const wide = [['fit-small', 0, 0], ['fit-small', 50, 30], ['grainger-town', 0, 0], ['grainger-town', 50, 0], ['grainger-town', 50, 30], ['fit-big', 0, 0], ['fit-big', 50, 0], ['fit-big', 50, 30]];
+  const fitRes = await b.evaluate(`(${FIT_RUN})(${JSON.stringify(wide)})`);
+  const layouts = [];
+  // The rail collapsed (wide window, inspector docked), then a narrow window (inspector floats over the map).
+  await b.evaluate(`window.__twinlet.ctx.layout.setRail(false)`);
+  layouts.push(['rail collapsed', await b.evaluate(`(${FIT_RUN})(${JSON.stringify([['fit-big', 50, 0], ['grainger-town', 0, 0]])})`)]);
+  await b.evaluate(`window.__twinlet.ctx.layout.setRail(true)`);
+  await b.page('Emulation.setDeviceMetricsOverride', { width: 1000, height: 760, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  layouts.push(['narrow, inspector floating', await b.evaluate(`(${FIT_RUN})(${JSON.stringify([['fit-big', 50, 0], ['fit-big', 0, 0], ['grainger-town', 50, 30]])})`)]);
+  await b.evaluate(`window.__twinlet.ctx.layout.setRail(false)`);
+  layouts.push(['narrow, rail collapsed', await b.evaluate(`(${FIT_RUN})(${JSON.stringify([['fit-big', 50, 0]])})`)]);
+  await b.evaluate(`window.__twinlet.ctx.layout.setRail(true)`);
+  await b.page('Emulation.clearDeviceMetricsOverride', {});
+  await sleep(400);
+  for (const [name, res] of layouts) {
+    check(`fit keeps a context, its members and its label clear of the panels (${name})`,
+      res.out.every((r) => r.bad === 0 && r.labelIn && r.framed >= r.need),
+      JSON.stringify(res.out.map((r) => `${r.id}@${r.pitch}/${r.bearing}: z${r.zoom} map ${r.map} visible ${r.vis} out ${r.bad} label ${r.labelIn} ${r.why}`)));
+    fitRes.worst = Math.max(fitRes.worst, res.worst);
+  }
+  const floating = layouts[1][1].out[0];
+  check('with the inspector floating over a narrow map, fit frames the part it leaves visible', floating.vis < floating.map - 100, JSON.stringify(floating));
   check('fit keeps every point of a context and its members inside the view, flat and tilted, small to 1 km',
     fitRes.out.every((r) => r.bad === 0), JSON.stringify(fitRes.out.map((r) => `${r.id}@${r.pitch}/${r.bearing}: z${r.zoom} out ${r.bad} ${r.why}`)));
   check('fit frames a context\'s outline, its members and its label', fitRes.out.every((r) => r.framed >= r.need), JSON.stringify(fitRes.out.filter((r) => r.framed < r.need)));

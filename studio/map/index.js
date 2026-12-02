@@ -11,7 +11,8 @@
 // from devices and are never interpreted as markup). Labels are decluttered every frame the camera moves
 // (labels.js: alert > selected > hovered > the rest; full, short value chip, or none). Elements the host lays over
 // the map (a toolbar, a legend) can carry `data-map-obstacle` on any element inside the map element's parent, and
-// labels keep clear of them. Everything is loaded from this page's own origin: the vendored
+// labels keep clear of them; panels floated over the map (`data-map-cover`, anywhere in the page) are kept clear
+// of by `fit`. Everything is loaded from this page's own origin: the vendored
 // libraries (studio/map/vendor/, see fetch-vendor.sh) and the area/model files under `dataBase`. No glyphs, sprites,
 // tiles or fonts are fetched from anywhere, so the studio's `default-src 'self'` policy holds.
 
@@ -44,6 +45,8 @@ const FIT_MIN_ZOOM = 2;
 const FIT_MAX_ZOOM = 18.5;
 const DEVICE_SPAN_M = 300;
 const MIN_SPAN_M = 60;
+const MARKER_ANCHORS = new WeakMap(); // marker -> its anchor ('bottom', 'bottom-left', …), for labelBox
+const REFIT_MS = 4000; // how long after a fit (unless the map is moved) a resize of the map frames it again
 const MAX_DOM = 150;
 const CLUSTER_PX = 42;
 const rgba = (hex, a) => `rgba(${parseHex(hex).join(', ')}, ${a})`;
@@ -335,6 +338,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     if (!entry) {
       const parts = deviceElement(d.id);
       const marker = new maplibregl.Marker({ element: parts.host, anchor: 'bottom' }).setLngLat([d.position.lon, d.position.lat]).addTo(map);
+      MARKER_ANCHORS.set(marker, 'bottom');
       entry = { marker, parts, device: d, size: null, stemPx: 0, mode: 'full', offset: [0, 0] };
       markers.set(d.id, entry);
     }
@@ -491,6 +495,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         const host = el('div', 'tw-marker-host'); // MapLibre owns this element's classes and transform
         host.appendChild(node);
         entry = { node, host, marker: new maplibregl.Marker({ element: host, anchor: 'bottom-left', offset: [4, -2] }), size: null, mode: 'full' };
+        MARKER_ANCHORS.set(entry.marker, 'bottom-left');
         contextLabels.set(c.id, entry);
         entry.marker.setLngLat(labelPoint(c.footprint.coordinates[0])).addTo(map);
       }
@@ -854,6 +859,28 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
 
   map.on('moveend', () => emit('cameraChanged', camera()));
+
+  // A fit is often asked for together with a layout change (selecting opens the inspector, which
+  // narrows the map; the rail collapses): while the map's box keeps changing after a fit, and nobody has moved the
+  // map since, frame the same thing again for the new size. The map's box is watched directly (MapLibre's own
+  // resize observation can come a second later), and MapLibre is told at once.
+  let lastFit = null;
+  map.on('movestart', (e) => { if (e.originalEvent) lastFit = null; });
+  let boxSize = [root.clientWidth, root.clientHeight];
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const now = [root.clientWidth, root.clientHeight];
+      if (now[0] === boxSize[0] && now[1] === boxSize[1]) return;
+      boxSize = now;
+      if (!(now[0] > 0 && now[1] > 0)) return;
+      map.resize();
+      if (!lastFit || performance.now() - lastFit.at > REFIT_MS) return;
+      let cam = null;
+      try { cam = frameCamera(lastFit.p); } catch { lastFit = null; }
+      // Stop the fit's own ease first: it would otherwise finish at the framing for the old size.
+      if (cam) { map.stop(); map.jumpTo({ center: [cam.lon, cam.lat], zoom: cam.zoom }); }
+    }).observe(root);
+  }
   map.on('zoom', updateStems);
   map.on('pitch', updateStems);
 
@@ -915,11 +942,15 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
 
   /**
    * Screen pixels a DOM marker (a label) draws around its anchor, measured now: labels keep their pixel size while
-   * the map zooms. `fallback` when the marker is not drawn (clustered, hidden, or no layout yet).
+   * the map zooms. The anchor is read from the marker's own box (its `anchor` and offset), not from the map's
+   * projection, so the measure holds even when the markers have not caught up with a resize yet. `fallback` when
+   * the marker is not drawn (clustered, hidden, or no layout yet).
    */
   function labelBox(marker, fallback) {
     const host = marker?.getElement();
     if (!host || !host.isConnected || !(root.clientWidth > 0)) return fallback;
+    const hb = host.getBoundingClientRect();
+    if (!hb.width && !hb.height) return fallback;
     let r = null;
     for (const n of [host, ...host.querySelectorAll('*')]) {
       const q = n.getBoundingClientRect();
@@ -927,21 +958,56 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       r = r ? { left: Math.min(r.left, q.left), top: Math.min(r.top, q.top), right: Math.max(r.right, q.right), bottom: Math.max(r.bottom, q.bottom) } : { left: q.left, top: q.top, right: q.right, bottom: q.bottom };
     }
     if (!r) return fallback;
-    const a = map.project(marker.getLngLat());
-    const m = canvasHost.getBoundingClientRect();
-    const x = m.left + a.x;
-    const y = m.top + a.y;
+    const anchor = MARKER_ANCHORS.get(marker) || 'center';
+    const off = marker.getOffset();
+    const x = (anchor.includes('left') ? hb.left : anchor.includes('right') ? hb.right : (hb.left + hb.right) / 2) - off.x;
+    const y = (anchor.startsWith('top') ? hb.top : anchor.startsWith('bottom') ? hb.bottom : (hb.top + hb.bottom) / 2) - off.y;
     return { left: Math.max(0, x - r.left), right: Math.max(0, r.right - x), up: Math.max(0, y - r.top), down: Math.max(0, r.bottom - y) };
+  }
+
+  /**
+   * How much of each side of the map is hidden by panels the host floats over it (`data-map-cover` anywhere in the
+   * page, e.g. the inspector over a narrow window): a visible cover that hugs an edge and spans most of it hides
+   * that side up to its far edge. Covers beside the map (a docked panel) or small ones (use data-map-obstacle) add
+   * nothing.
+   */
+  function coverInsets() {
+    const ins = { top: 0, right: 0, bottom: 0, left: 0 };
+    const m = root.getBoundingClientRect();
+    if (!(m.width > 0 && m.height > 0)) return ins;
+    for (const el of element.ownerDocument.querySelectorAll('[data-map-cover]')) {
+      const r = el.getBoundingClientRect();
+      const w = Math.min(r.right, m.right) - Math.max(r.left, m.left);
+      const h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);
+      if (!(w > 1 && h > 1)) continue;
+      // Only a cover that is really on top (a snapshot draws the map over everything).
+      const top = element.ownerDocument.elementFromPoint(Math.max(r.left, m.left) + w / 2, Math.max(r.top, m.top) + h / 2);
+      if (!top || !el.contains(top)) continue;
+      // Never more than 60 % of a side, so a cover over most of the map still leaves something to frame in.
+      if (h >= m.height * 0.5 && r.right >= m.right - 8 && r.left > m.left) ins.right = Math.max(ins.right, Math.min(m.right - r.left, m.width * 0.6));
+      else if (h >= m.height * 0.5 && r.left <= m.left + 8 && r.right < m.right) ins.left = Math.max(ins.left, Math.min(r.right - m.left, m.width * 0.6));
+      else if (w >= m.width * 0.5 && r.bottom >= m.bottom - 8 && r.top > m.top) ins.bottom = Math.max(ins.bottom, Math.min(m.bottom - r.top, m.height * 0.6));
+      else if (w >= m.width * 0.5 && r.top <= m.top + 8 && r.bottom < m.bottom) ins.top = Math.max(ins.top, Math.min(r.bottom - m.top, m.height * 0.6));
+    }
+    return ins;
   }
 
   /** The camera that frames `p` at the current tilt and heading (labels and the credit line kept clear). */
   function frameCamera(p) {
+    // A panel that just opened or closed has resized the map's box, but MapLibre only hears of it on its next
+    // resize observation: catch up first so the projection, the measured labels and the box agree.
+    const width = root.clientWidth || canvasHost.clientWidth;
+    const height = root.clientHeight || canvasHost.clientHeight;
+    const cv = map.getCanvas();
+    if (Math.abs(cv.clientWidth - width) > 0.5 || Math.abs(cv.clientHeight - height) > 0.5) map.resize();
     const { points, minSpanM } = framePoints(p);
     const pitch = map.getPitch();
+    const cover = coverInsets();
     return fitView(points, {
-      width: root.clientWidth || canvasHost.clientWidth,
-      height: root.clientHeight || canvasHost.clientHeight,
+      width,
+      height,
       padding: FIT_PADDING,
+      cover,
       pitch,
       bearing: map.getBearing(),
       fov: typeof map.getVerticalFieldOfView === 'function' ? map.getVerticalFieldOfView() : undefined,
@@ -1133,6 +1199,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       return null;
     },
     async setCamera({ camera: c, animate = true }) {
+      lastFit = null;
       await moveTo(c, animate);
       return null;
     },
@@ -1141,6 +1208,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     },
     async fit(p) {
       const cam = frameCamera(p || {});
+      lastFit = { p: p || {}, at: performance.now() };
       if (cam) await moveTo({ lat: cam.lat, lon: cam.lon, zoom: cam.zoom }, true);
       return camera();
     },

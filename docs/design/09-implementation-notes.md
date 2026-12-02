@@ -243,3 +243,9 @@ close as well. Now:
   (`window.__twinletSnapshotCamera`). An explicit `camera` still wins. The home view is unchanged.
 - **Members.** The bridge's `ViewContext` has no member list, so `fit {context_id}` frames the devices the host
   highlights for the selected context (`ext.setHighlight`, request U1); the studio selects before it fits.
+- **With the panels (layout pass).** A selection opens the inspector, which narrows the map (docked, 1100 px and
+  wider) or floats over its right side (narrower); the rail collapses. MapLibre hears of a resize up to a second
+  late (its observer is throttled), so the view watches its own box, resizes MapLibre at once and, until the map is
+  moved by hand or a camera is set (at most 4 s after a fit), frames the same thing again for the new size. Panels
+  floated over the map carry `data-map-cover` (the inspector does); `fit` keeps the side they hide clear in full.
+  Label boxes are measured from each marker's own anchor, so they hold while markers catch up with a resize.

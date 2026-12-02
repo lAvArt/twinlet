@@ -130,3 +130,15 @@ test('contextPoints: the outline at its top plus every member with a place', () 
   assert.deepEqual(contextPoints(ctx, devices), [[0, 0, 12], [1, 0, 12], [1, 1, 12], [0, 0, 12], [6, 5, 3]]);
   assert.deepEqual(contextPoints({ ...ctx, height_m: null, base_m: 0 }, []).map((p) => p[2]), [0, 0, 0, 0]);
 });
+
+test('fitView keeps a floating panel\'s cover clear in full; only the margin shrinks in a narrow view', () => {
+  const view = { width: 744, height: 688 };
+  const cover = { right: 304 };
+  for (const pitch of [0, 50]) {
+    const cam = fitView(circle(HOME, 1000), { ...view, padding: { top: 40, right: 40, bottom: 48, left: 40 }, cover, pitch, minZoom: 2, maxZoom: 18.5 });
+    for (const p of circle(HOME, 1000)) {
+      const s = screenPoint(cam, view, p);
+      assert.ok(s[0] >= 0 && s[0] <= view.width - cover.right + 0.5 && s[1] >= 0 && s[1] <= view.height, `pitch ${pitch}: ${s} under the panel`);
+    }
+  }
+});

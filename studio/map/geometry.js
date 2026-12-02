@@ -136,9 +136,11 @@ const NO_BOX = {};
  * than `minSpanM` metres are grown to it around their middle (one device still shows its street). The zoom is
  * clamped to [minZoom, maxZoom]; when even minZoom cannot hold everything the camera is centred at minZoom.
  * A point's optional `box` {left, right, up, down} is screen pixels drawn around it (a label) that must fit too.
+ * `cover` {top, right, bottom, left} is pixels hidden by panels over the view: kept clear in full, before the
+ * padding.
  * Returns {lat, lon, zoom, pitch, bearing}, or null without points.
  */
-export function fitView(points, { width, height, padding = 48, pitch = 0, bearing = 0, fov = DEFAULT_FOV, minZoom = 1, maxZoom = 18, minSpanM = 0 } = {}) {
+export function fitView(points, { width, height, padding = 48, cover = null, pitch = 0, bearing = 0, fov = DEFAULT_FOV, minZoom = 1, maxZoom = 18, minSpanM = 0 } = {}) {
   let pts = (points || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (!pts.length || !(width > 0) || !(height > 0)) return null;
   const b = pointsBounds(pts);
@@ -156,9 +158,13 @@ export function fitView(points, { width, height, padding = 48, pitch = 0, bearin
     pts = pts.concat(extra);
   }
   const pad = paddingOf(padding);
-  // Never let the padding eat the whole viewport (tiny snapshots): at most a third of each side.
-  const k = Math.min(1, (width / 3) / Math.max(1, pad.left + pad.right), (height / 3) / Math.max(1, pad.top + pad.bottom));
-  const box = { left: pad.left * k, right: width - pad.right * k, top: pad.top * k, bottom: height - pad.bottom * k };
+  const cov = paddingOf(cover || 0);
+  // The covered parts are off limits as they are; the margin never eats more than a third of what is left (tiny
+  // snapshots, narrow windows).
+  const freeW = Math.max(1, width - cov.left - cov.right);
+  const freeH = Math.max(1, height - cov.top - cov.bottom);
+  const k = Math.min(1, (freeW / 3) / Math.max(1, pad.left + pad.right), (freeH / 3) / Math.max(1, pad.top + pad.bottom));
+  const box = { left: cov.left + pad.left * k, right: width - cov.right - pad.right * k, top: cov.top + pad.top * k, bottom: height - cov.bottom - pad.bottom * k };
   // A raised point counts with its foot and its top (tilted, the top stands up the screen; from above, it is nearer
   // the eye and drawn farther out).
   const raise = (list) => list.flatMap((p) => (p[2] > 0 ? [[p[0], p[1], 0], p] : [[p[0], p[1], 0, p[3]]]));
