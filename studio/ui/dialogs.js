@@ -3,10 +3,12 @@
 
 // Settings, About (F1) and the shortcuts sheet.
 
+import { dataFolderFrom, diagnosticsText, userFromPath } from '../lib/diagnostics.js';
+import { rerender } from '../lib/dom.js';
 import { KEYMAP } from '../lib/keys.js';
-import { BRAND, COPYRIGHT, DEMO, DISCLOSURE_HEAD, DISCLOSURE_ROWS, DISCLOSURE_TAIL, LICENCE, LIMITS, THIRD_PARTY, TRADEMARK } from '../lib/notices.js';
-import { OSM_COPYRIGHT, STUDIO_VERSION, TWINISE_CTA } from '../lib/version.js';
-import { externalLink } from './common.js';
+import { BRAND, COPYRIGHT, DEMO, DISCLOSURE_HEAD, DISCLOSURE_ROWS, DISCLOSURE_TAIL, EXTRA_PARTY, LICENCE, LIMITS, LINKS, THIRD_PARTY, TRADEMARK } from '../lib/notices.js';
+import { AGENT_COMMAND, CONTRACTS_VERSION, OSM_COPYRIGHT, STUDIO_VERSION, TWINISE_CTA } from '../lib/version.js';
+import { closeX, copyText, externalLink, showDialog } from './common.js';
 
 const APPROVAL_MODES = ['desktop', 'agent', 'off'];
 
@@ -18,36 +20,50 @@ export function mountDialogs(ctx) {
   const { h, clear, t } = ctx;
 
   // ---------- About ----------
+  // Short by default: who made it, the versions, three steps to get going, links, and the Powered-by block. What is
+  // running (with Copy diagnostics) and the licences and credits are one tab away.
   const about = ctx.el('dlg-about');
-  function openAbout() {
-    clear(about);
+  let aboutTab = 'overview';
+  let aboutInfo = {};
+
+  async function loadAboutInfo() {
+    const call = (m) => ctx.rpc.call(m, {}).catch(() => null);
+    const [status, settings, toolchain, sketches] = await Promise.all([call('system.status'), call('settings.show'), call('toolchain.status'), call('sketch.list')]);
+    const dir = (sketches?.sketches || []).map((x) => x.dir).find(Boolean) || '';
+    aboutInfo = { status: status || ctx.store.state.status, settings: settings?.settings || null, toolchain, dataDir: dataFolderFrom(dir), user: userFromPath(dir) };
+    if (about.open) paintAbout();
+  }
+
+  function info() {
     const st = ctx.store.state;
-    const daemon = st.status?.version;
-    const title = h('h2', { id: 'about-title', tabindex: '-1', text: t('about.title') });
-    const body = h('div', { class: 'about-body' },
-      title,
-      h('p', { text: t('about.what') }),
-      h('dl', { class: 'kv' },
-        h('dt', { text: t('about.studio_version') }), h('dd', { text: STUDIO_VERSION }),
-        h('dt', { text: t('about.runtime_version') }), h('dd', { id: 'about-runtime', text: daemon || t('about.unknown') })),
-      h('h3', { text: t('about.licence') }),
-      h('p', { text: `${LICENCE} ${COPYRIGHT}.` }),
-      h('p', { class: 'muted', text: TRADEMARK }),
-      h('h3', { text: t('about.notices') }),
-      h('ul', {}, THIRD_PARTY.map((n) => h('li', {}, h('strong', { text: n.name }), ` · ${n.licence} · ${n.note}`)),
-        h('li', {}, externalLink(ctx, OSM_COPYRIGHT, t('about.osm_link')))),
-      h('p', { class: 'muted', text: t('about.notices_file') }),
-      h('h3', { text: t('about.demo') }),
-      h('p', { text: `${DEMO.credit} ${DEMO.replayed(DEMO.recorded)}` }),
-      h('p', { class: 'muted', text: DEMO.citation }),
-      h('p', { class: 'muted', text: DEMO.noAffiliation }),
-      h('h3', { text: t('about.network') }),
-      h('table', { class: 'disclosure' },
-        h('thead', {}, h('tr', {}, DISCLOSURE_HEAD.map((c) => h('th', { scope: 'col', text: c })))),
-        h('tbody', {}, DISCLOSURE_ROWS.map((r) => h('tr', {}, r.map((c) => h('td', { text: c })))))),
-      h('p', { class: 'muted', text: DISCLOSURE_TAIL }),
-      h('h3', { text: t('about.limits') }),
-      h('p', { text: LIMITS }),
+    return {
+      studio: STUDIO_VERSION, contracts: CONTRACTS_VERSION, conn: st.conn, status: aboutInfo.status || st.status, settings: aboutInfo.settings,
+      toolchain: aboutInfo.toolchain, theme: st.theme, language: t.lang, address: ctx.win?.location?.origin || '', map3d: !!ctx.mapIsReal,
+      dataDir: aboutInfo.dataDir ? aboutInfo.dataDir.replace(/^(?:\/home|\/Users|\/var\/home)\/[^/]+/, '~') : '', user: aboutInfo.user,
+      userAgent: ctx.win?.navigator?.userAgent ? ctx.win.navigator.userAgent.replace(/\s*\(.*?\)\s*/g, ' ').trim() : '',
+    };
+  }
+
+  function overviewTab() {
+    const link = (href, label, id) => h('li', {}, externalLink(ctx, href, label, { id }));
+    return [
+      h('section', { class: 'about-steps', 'aria-labelledby': 'about-start' },
+        h('h3', { id: 'about-start', text: t('about.start') }),
+        h('ol', {},
+          h('li', {}, h('strong', { text: t('about.step1') }), ' ', h('span', { class: 'muted', text: t('about.step1_more') })),
+          h('li', {}, h('strong', { text: t('about.step2') }), ' ', h('span', { class: 'muted', text: t('about.step2_more') })),
+          h('li', {}, h('strong', { text: t('about.step3') }), ' ', h('code', { class: 'mono', text: AGENT_COMMAND }), ' ',
+            h('button', { type: 'button', class: 'small ghost', id: 'about-copy-agent', text: t('common.copy'), onclick: () => copyText(ctx, AGENT_COMMAND) })))),
+      h('section', { class: 'about-links', 'aria-labelledby': 'about-links-title' },
+        h('h3', { id: 'about-links-title', text: t('about.links') }),
+        h('ul', { class: 'link-list' },
+          link(LINKS.readme, t('about.link_readme'), 'about-readme'),
+          link(LINKS.agent, t('about.link_agent'), 'about-agent'),
+          link(LINKS.doctor, t('about.link_doctor'), 'about-doctor'),
+          link(LINKS.issue, t('about.link_issue'), 'about-issue'),
+          link(LINKS.licence, t('about.link_licence'), 'about-licence'),
+          link(LINKS.notices, t('about.link_notices'), 'about-notices'),
+          h('li', {}, h('button', { type: 'button', class: 'link', id: 'about-shortcuts', text: t('about.link_shortcuts'), onclick: () => { about.close(); openShortcuts(); } })))),
       // The brand block: the only Twinise surface in the studio. Twinise brand rules, not the desktop theme.
       h('section', { class: 'brand', 'aria-label': BRAND.mark },
         h('span', { class: 'corner c-tl', 'aria-hidden': 'true' }), h('span', { class: 'corner c-tr', 'aria-hidden': 'true' }),
@@ -56,10 +72,108 @@ export function mountDialogs(ctx) {
         h('p', { class: 'owner', text: BRAND.owner }),
         h('p', { class: 'clarifier', text: BRAND.clarifier }),
         externalLink(ctx, TWINISE_CTA, BRAND.cta, { id: 'twinise-cta' })),
-      h('div', { class: 'actions' }, closeButton(ctx, about)));
-    about.appendChild(body);
-    if (!about.open) about.showModal();
-    title.focus();
+    ];
+  }
+
+  function runningTab() {
+    const i = info();
+    const st = i.status || {};
+    const set = i.settings || {};
+    const tc = i.toolchain;
+    const nr = t('about.not_reported');
+    const rows = [
+      [t('about.run_service'), i.conn === 'open' ? (Number.isFinite(st.uptime_s) ? t('about.run_connected', Math.max(1, Math.round(st.uptime_s / 60))) : t('about.run_connected_short')) : t('conn.closed')],
+      [t('about.runtime_version'), st.version || nr],
+      [t('about.contracts_version'), String(st.contracts_version || CONTRACTS_VERSION)],
+      [t('about.run_address'), i.address || nr],
+      [t('about.run_data'), i.dataDir || nr],
+      [t('about.run_approval'), set.approval_mode || st.approval_mode ? t(`settings.approval_choice_${set.approval_mode || st.approval_mode}`) : nr],
+      [t('about.run_network'), set.network === undefined ? nr : set.network ? t('about.on') : t('about.off')],
+      [t('about.run_lan'), st.link?.lan ? t('about.on') : t('about.off')],
+      [t('about.run_toolchain'), tc ? (tc.arduino_cli ? `arduino-cli ${tc.arduino_cli.version}` : t('about.not_installed')) : nr],
+      [t('about.run_boards'), tc ? ((tc.platforms || []).map((p) => `${p.id} ${p.version}`).join(', ') || t('about.none')) : nr],
+      [t('about.run_catalogue'), nr],
+      [t('about.run_theme'), i.theme ? t('about.theme_desktop', t(`about.mode_${i.theme.mode}`)) : t('about.theme_default')],
+      [t('about.run_map'), i.map3d ? t('about.map_3d') : t('about.map_plan')],
+    ];
+    const note = h('p', { class: 'hint', id: 'diag-note', 'aria-live': 'polite' });
+    return [
+      h('dl', { class: 'kv about-running' }, rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: String(v) })])),
+      h('div', { class: 'actions start' },
+        h('button', { type: 'button', id: 'about-diagnostics', class: 'primary', text: t('about.copy_diag'), onclick: async () => {
+          const d = diagnosticsText(info(), t);
+          await copyText(ctx, d.text);
+          const n = about.querySelector('[id="diag-note"]');
+          if (n) n.textContent = t('about.diag_note');
+        } })),
+      h('p', { class: 'hint', text: t('about.diag_what') }),
+      note,
+    ];
+  }
+
+  function legalTab() {
+    return [
+      h('h3', { text: t('about.licence') }),
+      h('p', { text: `${LICENCE} ${COPYRIGHT}.` }),
+      h('p', { class: 'muted', text: TRADEMARK }),
+      h('h3', { text: t('about.limits') }),
+      h('p', { text: LIMITS }),
+      h('h3', { text: t('about.demo') }),
+      h('p', { text: `${DEMO.credit} ${DEMO.replayed(DEMO.recorded)}` }),
+      h('p', { class: 'muted', text: DEMO.citation }),
+      h('p', { class: 'muted', text: DEMO.noAffiliation }),
+      h('p', {}, externalLink(ctx, OSM_COPYRIGHT, t('about.osm_link'))),
+      h('details', { class: 'about-fold', id: 'about-third-party' },
+        h('summary', { text: t('about.notices') }),
+        h('ul', {}, [...THIRD_PARTY, ...EXTRA_PARTY].map((n) => h('li', {}, h('strong', { text: n.name }), ` · ${n.licence} · ${n.note}`))),
+        h('p', { class: 'muted', text: t('about.notices_file') })),
+      h('details', { class: 'about-fold', id: 'about-network' },
+        h('summary', { text: t('about.network') }),
+        h('table', { class: 'disclosure' },
+          h('thead', {}, h('tr', {}, DISCLOSURE_HEAD.map((c) => h('th', { scope: 'col', text: c })))),
+          h('tbody', {}, DISCLOSURE_ROWS.map((r) => h('tr', {}, r.map((c) => h('td', { text: c })))))),
+        h('p', { class: 'muted', text: DISCLOSURE_TAIL })),
+    ];
+  }
+
+  function paintAbout() {
+    const tabs = [['overview', t('about.tab_overview')], ['running', t('about.tab_running')], ['legal', t('about.tab_legal')]];
+    const st = ctx.store.state;
+    const runtime = (aboutInfo.status || st.status)?.version;
+    const body = { overview: overviewTab, running: runningTab, legal: legalTab }[aboutTab]();
+    rerender(about, () => [h('div', { class: 'about-body', dataset: { key: 'about-body' } },
+      h('div', { class: 'about-head dlg-head' },
+        h('img', { class: 'about-mark', src: 'brand/twinlet-mark.svg', alt: '', width: '40', height: '40' }),
+        h('div', { class: 'about-id' },
+          h('h2', { id: 'about-title', tabindex: '-1', text: t('about.title') }),
+          h('p', { class: 'about-what', text: t('about.what') }),
+          h('p', { class: 'muted about-versions' },
+            t('about.v_studio', STUDIO_VERSION), ' · ', t('about.v_runtime'), ' ', h('span', { id: 'about-runtime', text: runtime || t('about.unknown') }),
+            ' · ', t('about.v_contracts', CONTRACTS_VERSION))),
+        closeX(ctx, about)),
+      h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('about.title') }, tabs.map(([k, label]) => h('button', {
+        type: 'button', role: 'tab', id: `about-tab-${k}`, 'aria-selected': String(aboutTab === k), 'aria-controls': 'about-panel', tabindex: aboutTab === k ? '0' : '-1', text: label,
+        onclick: () => { aboutTab = k; paintAbout(); },
+        onkeydown: (ev) => {
+          const i = tabs.findIndex(([x]) => x === k);
+          const n = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1 : null;
+          if (n === null) return;
+          ev.preventDefault();
+          aboutTab = tabs[(n + tabs.length) % tabs.length][0];
+          paintAbout();
+          about.querySelector(`[id="about-tab-${aboutTab}"]`)?.focus();
+        },
+      }))),
+      h('div', { class: 'about-panel', id: 'about-panel', role: 'tabpanel', 'aria-labelledby': `about-tab-${aboutTab}`, dataset: { key: `panel:${aboutTab}` } }, body))]);
+  }
+
+  function openAbout(tab = 'overview') {
+    aboutTab = typeof tab === 'string' ? tab : 'overview';
+    clear(about);
+    paintAbout();
+    showDialog(ctx, about);
+    about.querySelector('[id="about-title"]')?.focus();
+    loadAboutInfo();
   }
 
   // ---------- Shortcuts ----------
@@ -72,16 +186,17 @@ export function mountDialogs(ctx) {
       h('p', { class: 'hint', text: t('keys.mouse_note') }),
       h('p', { class: 'hint', text: t('keys.q_note') }),
       h('div', { class: 'actions' }, closeButton(ctx, shortcuts))));
-    shortcuts.showModal();
+    shortcuts.firstChild.insertBefore(h('div', { class: 'dlg-head' }, shortcuts.querySelector('[id="shortcuts-title"]'), closeX(ctx, shortcuts)), shortcuts.firstChild.firstChild);
+    showDialog(ctx, shortcuts);
   }
 
   // ---------- Settings ----------
   const settings = ctx.el('dlg-settings');
   async function openSettings() {
     clear(settings);
-    const wrap = h('div', {}, h('h2', { id: 'settings-title', text: t('settings.title') }));
+    const wrap = h('div', {}, h('div', { class: 'dlg-head' }, h('h2', { id: 'settings-title', text: t('settings.title') }), closeX(ctx, settings)));
     settings.appendChild(wrap);
-    settings.showModal();
+    showDialog(ctx, settings);
 
     const [wifi, status, mapInfo, shown] = await Promise.all([
       ctx.rpc.call('wifi.list', {}).catch(() => ({ networks: [] })),
@@ -262,7 +377,7 @@ export function mountDialogs(ctx) {
     if (dd) dd.textContent = st.status?.version || t('about.unknown');
   });
 
-  ctx.el('btn-about').addEventListener('click', openAbout);
+  ctx.el('btn-about').addEventListener('click', () => openAbout());
   ctx.el('btn-shortcuts').addEventListener('click', openShortcuts);
   ctx.el('btn-settings').addEventListener('click', openSettings);
   return { openAbout, openShortcuts, openSettings };

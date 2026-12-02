@@ -45,6 +45,62 @@ export function createToaster(ctx) {
   };
 }
 
+// ---- dialogs: a close button in the corner, a click outside closes, Esc closes, the focus goes back -------------
+// For information dialogs (About, Settings, Shortcuts, pickers). The approval sheet is never dismissed this way (it
+// must be decided explicitly) and prompts keep their own buttons (a stray click must not throw away typed text).
+
+/** True when a pointer event on the <dialog> element landed on its backdrop (outside the dialog's box). */
+export function onBackdrop(dlg, ev) {
+  if (!ev || ev.target !== dlg) return false;
+  const r = dlg.getBoundingClientRect?.();
+  if (!r) return true;
+  return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+}
+
+/**
+ * Makes a <dialog> dismissible: a click that both starts and ends on the backdrop closes it (a drag that starts
+ * inside, e.g. selecting text, and ends outside does not), Esc closes it (the browser's own cancel), and when it
+ * closes the focus returns to whatever opened it.
+ */
+export function dismissible(dlg, { backdrop = true } = {}) {
+  if (dlg.__dismissible) return dlg;
+  dlg.__dismissible = true;
+  let downOutside = false;
+  if (backdrop) {
+    dlg.addEventListener('pointerdown', (ev) => { downOutside = onBackdrop(dlg, ev); });
+    dlg.addEventListener('click', (ev) => {
+      const up = onBackdrop(dlg, ev);
+      if (downOutside && up) dlg.close();
+      downOutside = false;
+    });
+  }
+  dlg.addEventListener('close', () => {
+    let opener = dlg.__opener;
+    dlg.__opener = null;
+    // Opened from a menu that has closed since: the menu's own button gets the focus.
+    const menu = opener?.closest?.('details');
+    if (menu && !menu.open) opener = menu.querySelector('summary') || opener;
+    if (opener && opener.isConnected !== false && typeof opener.focus === 'function') opener.focus();
+  });
+  return dlg;
+}
+
+/** Opens a dialog as a modal, remembering the opener for the focus to return to. */
+export function showDialog(ctx, dlg, opts) {
+  dismissible(dlg, opts);
+  if (!dlg.open) {
+    const a = ctx.doc.activeElement;
+    dlg.__opener = a && a !== ctx.doc.body ? a : null;
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.open = true;
+  }
+  return dlg;
+}
+
+/** The × in a dialog's corner. */
+export function closeX(ctx, dlg) {
+  return ctx.h('button', { type: 'button', class: 'dlg-x ghost', 'aria-label': ctx.t('common.close'), title: ctx.t('common.close'), text: '×', onclick: () => dlg.close() });
+}
+
 /** A modal prompt with labelled fields. Resolves to {name: value} or null when cancelled. */
 export function prompt(ctx, { title, intro, fields, submit, cancel }) {
   const { h, clear } = ctx;
@@ -83,7 +139,7 @@ export function prompt(ctx, { title, intro, fields, submit, cancel }) {
       resolve(out);
     });
     dlg.returnValue = '';
-    dlg.showModal();
+    showDialog(ctx, dlg, { backdrop: false });
     const first = Object.values(inputs)[0];
     if (first) first.focus();
   });

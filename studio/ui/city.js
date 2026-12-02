@@ -13,6 +13,7 @@
 
 import { CITY, KINDS, cityErrorKey, coverage, deviceKind, heatMetrics, heatValues, isCityDevice, kindCounts, throttle, tourStops } from '../lib/city.js';
 import { RpcClient } from '../lib/rpc.js';
+import { closeX, dismissible, showDialog } from './common.js';
 
 const KINDS_KEY = 'twinlet.kinds';
 
@@ -77,11 +78,14 @@ export function mountCity(ctx) {
   }
 
   // ---------- topbar entry ----------
-  const topBtn = h('button', { type: 'button', id: 'btn-city', class: 'ghost', text: t('city.top'), title: t('city.top_title'), onclick: () => open() });
-  ctx.el('btn-settings')?.before(topBtn);
+  // In the top bar's More menu (rarely used), or beside Settings when there is no menu.
+  const topBtn = h('button', { type: 'button', id: 'btn-city', role: 'menuitem', class: 'ghost', text: t('city.top'), title: t('city.top_title'), onclick: () => { ctx.el('top-more')?.removeAttribute('open'); open(); } });
+  const moreItems = ctx.el('top-more-items');
+  if (moreItems) moreItems.insertBefore(topBtn, moreItems.firstChild); else ctx.el('btn-settings')?.before(topBtn);
 
   // ---------- the explanation dialog ----------
   const dlg = h('dialog', { id: 'dlg-city', class: 'dialog city-dialog', 'aria-labelledby': 'city-title' });
+  dismissible(dlg);
   doc.body.appendChild(dlg);
 
   function open() {
@@ -91,7 +95,7 @@ export function mountCity(ctx) {
     const loaded = [...st.devices.values()].some(isCityDevice);
     const go = h('button', { type: 'button', class: 'primary', id: 'city-load', text: loaded ? t('city.load_again') : t('city.load'), onclick: () => { dlg.close(); load(); } });
     dlg.append(
-      h('h2', { id: 'city-title', text: t('city.title') }),
+      h('div', { class: 'dlg-head' }, h('h2', { id: 'city-title', text: t('city.title') }), closeX(ctx, dlg)),
       h('p', { text: t('city.intro') }),
       h('ul', { class: 'city-facts' },
         h('li', { text: t('city.fact_download', CITY.sizeMb, CITY.api) }),
@@ -105,7 +109,7 @@ export function mountCity(ctx) {
       h('div', { class: 'actions' },
         h('button', { type: 'button', text: t('common.cancel'), onclick: () => dlg.close() }),
         go));
-    dlg.showModal();
+    showDialog(ctx, dlg);
     go.focus();
   }
 

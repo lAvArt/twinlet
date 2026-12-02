@@ -40,6 +40,26 @@ export const THIRD_PARTY = [
   { name: 'Space Grotesk', licence: 'SIL Open Font License 1.1', note: 'The words of the "Powered by" mark, as outlines.' },
 ];
 
+// Shown under "Third-party licences" in About, after THIRD_PARTY (kept in step with THIRD_PARTY_NOTICES.md).
+export const EXTRA_PARTY = [
+  { name: 'Urban Observatory sensor data', licence: 'CC BY 4.0', note: '© Newcastle University, Urban Observatory. The bundled demo and the optional city demo.' },
+  { name: 'arduino-cli', licence: 'GPL-3.0', note: 'Not included: your own copy is used, or the pinned release is downloaded after you approve, and run as a separate program.' },
+  { name: 'Rust crates in the runtime', licence: 'MIT, Apache-2.0, BSD and similar permissive licences', note: 'The full list with versions is in THIRD_PARTY_NOTICES.md.' },
+  { name: 'SQLite', licence: 'Public domain', note: 'Bundled through rusqlite.' },
+];
+
+// Links in About. Only the project's own repository (contracts/project.json urls.open_allowed): opened in the
+// browser by a click, with nothing added to the address.
+const REPO = 'https://github.com/lAvArt/twinlet';
+export const LINKS = {
+  readme: `${REPO}#readme`,
+  agent: `${REPO}#ask-your-agent`,
+  doctor: `${REPO}#support`,
+  issue: `${REPO}/issues/new/choose`,
+  licence: `${REPO}/blob/main/LICENSE`,
+  notices: `${REPO}/blob/main/THIRD_PARTY_NOTICES.md`,
+};
+
 // CR3 / 06 § Newcastle demo rules. The recording date and the citation (as published by Newcastle University) come from
 // the demo's own metadata, demo/demo.json; a unit test keeps them in step. Without a date the sentence leaves it out.
 export const DEMO = {
