@@ -563,6 +563,7 @@
  "rule.state.triggered": "triggered",
  "rule.state.unknown": "no data yet",
  "rule.value": "Threshold",
+ "rule.value_placeholder": "value",
  "rule.when": "When",
  "rule.window": "Minutes to look back",
  "serial.access_ok": "USB access allowed.",

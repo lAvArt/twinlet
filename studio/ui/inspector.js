@@ -142,7 +142,7 @@ export function mountInspector(ctx) {
     const win = h('input', { type: 'number', min: '0', max: '1440', step: '1', value: '5', 'aria-label': t('rule.window'), dataset: { fk: `rule-win:${key}` } });
     const op = h('select', { 'aria-label': t('rule.op'), dataset: { fk: `rule-op:${key}` } }, [['gt', 'above'], ['lt', 'below'], ['ge', 'at_least'], ['le', 'at_most'], ['eq', 'equal'], ['ne', 'not_equal']]
       .map(([v, k]) => h('option', { value: v, text: t(`rule.op.${k}`) })));
-    const value = h('input', { type: 'text', size: 5, required: true, value: '', 'aria-label': t('rule.value'), dataset: { fk: `rule-value:${key}` } });
+    const value = h('input', { type: 'text', size: 5, required: true, value: '', placeholder: t('rule.value_placeholder'), 'aria-label': t('rule.value'), dataset: { fk: `rule-value:${key}` } });
     const hold = h('input', { type: 'number', min: '0', max: '60', step: '1', value: '1', 'aria-label': t('rule.hold'), dataset: { fk: `rule-hold:${key}` } });
     const error = h('p', { class: 'error', role: 'alert' });
     // One sentence, with the blanks in reading order (translations reorder whole sentences, so the words between the

@@ -151,7 +151,10 @@ export function mountSidebar(ctx) {
     const selected = st.selection?.kind === 'device' && st.selection.id === d.id;
     const member = highlightIds?.has(d.id);
     const attnWords = attention.reasons.map((r) => t(`side.attn_short.${r}`)).join(', ');
-    const value = row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (valueSummary(d, st.latest.get(d.id), 1) || row.statusWord);
+    // One key value, the number and its unit only (the metric's name is in the row's label and the inspector), so it
+    // still reads in a narrow rail.
+    const first = valueSummary(d, st.latest.get(d.id), 1);
+    const value = row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (first ? first.replace(/^\S+\s/, '') : row.statusWord);
     return h('li', {
       class: ['row', `status-${row.status}`, selected && 'selected', member && 'member', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
       dataset: { kind: 'device', id: d.id, fk: `li:device:${d.id}` }, draggable: 'true',
@@ -160,7 +163,7 @@ export function mountSidebar(ctx) {
     headButton('device', d.id, selected, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
       h('span', { class: 'shape', 'aria-hidden': 'true', text: row.shape }),
       h('span', { class: 'name', text: row.name }),
-      h('span', { class: 'vals', 'aria-hidden': 'true', text: value }),
+      h('span', { class: 'vals', 'aria-hidden': 'true', title: first || '', text: value }),
       h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
       h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? '▲' : attention.reasons[0] === 'pending' ? '!' : '' }),
     ]));

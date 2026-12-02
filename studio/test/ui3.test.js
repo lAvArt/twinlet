@@ -225,7 +225,7 @@ test('telemetry repaints patch the device rows in place: scroll position, focus 
   assert.equal(doc.activeElement, head, 'focus stays on the same button');
   assert.equal(scroller.scrollTop, 400);
   assert.ok(li.className.includes('selected'), 'still selected');
-  assert.match(li.textContent, /temp 27 C/);
+  assert.match(li.textContent, /27 C/);
 });
 
 // ---- sketches --------------------------------------------------------------------------------------------------

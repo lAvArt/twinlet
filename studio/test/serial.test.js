@@ -331,7 +331,8 @@ test('rail rows are one line and never unfold; attention stays visible on the ro
   assert.equal(find(devLi(ctx, 'sim-climate'), (e) => e.className === 'mark').textContent, '▲');
   assert.ok(devLi(ctx, 'door-node').className.includes('attn-pending'));
   assert.ok(devLi(ctx, 'garden-pi').className.includes('attn-offline'));
-  assert.ok(devLi(ctx, 'bench-board').textContent.includes('temp 21.4 C'), 'one key value');
+  assert.ok(devLi(ctx, 'bench-board').textContent.includes('21.4 C'), 'one key value');
+  assert.match(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head').getAttribute('aria-label'), /temp 21.4 C/, 'the metric is named for screen readers');
   const head = find(devLi(ctx, 'sim-climate'), (e) => e.className === 'row-head');
   assert.match(head.getAttribute('aria-label'), /rule triggered/);
   assert.equal(head.getAttribute('aria-expanded'), null, 'nothing to unfold');
