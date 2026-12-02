@@ -19,9 +19,10 @@
 ## Commands that pass
 
 ```
-node --test studio/test/ studio/map/test/     # 152 + 37 tests
-studio/test/e2e.sh                            # 74 checks (e2e-driver.mjs 41 + map-e2e.mjs 33), screenshots in studio/test/out/
-studio/tools/real-e2e.sh [--tag after3]       # 17 checks: the studio against a sandbox daemon + a pretend cue-light board
+node --test studio/test/ studio/map/test/     # 159 + 37 tests
+studio/test/e2e.sh                            # 79 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
+studio/tools/real-e2e.sh [--tag after4]       # 18 checks: the studio against a sandbox daemon + a pretend cue-light board
+studio/tools/ia-shots.sh [--tag after4] [--studio DIR]  # whole-window layout at 5 sizes x 2 themes + feature scenes, 15 checks
 studio/tools/ui-shots.sh [--tag before|after] # Serial, sketch, device list, inspector, About, dark/light, into docs/qa/out/ui/
 studio/tools/map-shots.sh [--tag T]           # map scenes, styles, plan view, frame rate, into docs/qa/out/ui/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
@@ -191,6 +192,48 @@ Not verified: the real board (no command was sent to it; the owner's exact error
 scroll behaviour in a live shell (only headless panel-test and the keyed-list unit tests), the map highlight in the
 plan view (no highlight there), drag-and-drop onto a context in a real browser (not driven by the tests), Copy to the
 clipboard in the app window, RTL and 200 % text for the new pieces.
+
+## Fourth UI pass (2026-12-02): information architecture (`docs/design/11-studio-ia.md`)
+
+Owner: "the UI is still terribly organised", and "how does the user open a workspace or a sketch or a project".
+
+- **Layout** (`index.html`, `styles.css` rewritten head, `app.js`): top bar (mark, Workspace menu, demo chip, one
+  search box = Ctrl+K palette, approval badge, ... menu with Settings / Shortcuts / About); left rail (`ui/sidebar.js`:
+  Devices | Contexts tabs with counts, filter chips All/Online/Alerts/Real/Simulated, one-line rows that never unfold,
+  + menu, collapses to icons with `\`); inspector only while something is selected (`I` hides it, Esc / x closes it),
+  an overlay below 1100 px; map legend behind a labelled Legend button (popover, remembered), toolbar tooltips
+  (`data-tip`), one icon set (`ui/icons.js`); drawer collapsed to a 32 px strip with the port's state.
+- **Inspector** (`ui/inspector.js`): header (shape, name, kebab, x), Now tiles with sparklines (one `telemetry.query`
+  per numeric metric, up to 6), primary actions (`ui/commands.js strip`, `lib/models.js primaryActions`, at most three;
+  the first is the only filled button), tabs Commands (folded rows, same forms and wording) / Rules (list + New rule…
+  dialog) / Contexts / Details (position, notes with Edit via `device.update`), Danger zone (take off the map, remove:
+  `device.remove` or `sim.remove`, asks first). Context: Now (average, min-max), Add devices… / Fly to it / New rule…,
+  tabs Devices / Rules / Appearance (colour, height, auto include via `context.update`), remove.
+- **Palette** (`ui/palette.js`): every action of the registry in `app.js` (`ctx.actions`) plus devices and contexts;
+  actions have extra words (`act.*_words`) so "project" finds Open workspace.
+- **Workspaces** (`ui/workspace.js`, `lib/workspace.js`): Open workspace folder (typed path, recent five, replace or
+  add), Export, Load the Newcastle demo, New empty workspace (copy first, then removals one by one: request W1).
+  Sketch drawer: New sketch (template cards), Open from disk (browser-read files, `sketch.create` + `sketch.write`:
+  W2), Export (downloads). Requests W1-W6: `docs/design/10-requests-UI4.md`.
+- **Scale**: rem tokens, 12/13/14/16/20 type with a 13 px body, space 4/8/12/16, one shadow, 150 ms motion.
+  `[hidden]` is always hidden (a `display` rule cannot override it).
+- **Panel** (`Panel.qml`, `panel/DevicesView.qml`, `lib/model.js`): Devices | Contexts switch (L), the same chips, the
+  primary actions first in an unfolded row, a Workspace menu whose entries open the studio. Parity: `chipMatches`,
+  `commandTitle`, `primaryActions` in `tests/plugin/parity-test.mjs`.
+- **City demo merge note**: the top-bar "City demo" button was already gone in this branch's base; the new top bar has
+  no slot for it. If the other branch still edits `index.html`'s top bar, keep this version's `<header>` and drop the
+  button.
+- Removed: inline unfolding, Expand all / Collapse all, `twinlet.sidebar.expanded`, the sidebar's bottom buttons, the
+  inspector's always-open forms and rule builder. Kept: in-place patching (scroll, focus, typed values), command
+  wording and approval handling, member management (now in tabs), sketch-device link, About, dialogs, map styles.
+- Tools: `studio/tools/ia-shots.sh` (sandbox daemon + demo + pretend board); `cdp.mjs` now scrolls an element to the
+  middle before clicking. Screenshots: `docs/qa/out/ui/before4-ia-*` (previous studio) and `after4-ia-*`,
+  `after4-real-*`, `after4-studio-*`, `after4-panel-*`.
+
+Not verified in this pass: the real Chromium app window on the owner's display and its actual scale factor (headless
+DPR 1.5 and 2 only), drag-and-drop of a device onto the Contexts tab in a real browser, the folder picker
+(`webkitdirectory`) in the app window, opening a real exported workspace folder through the dialog against the real
+daemon (only path checks and mock-control), New empty workspace against a large workspace, RTL.
 
 ## Stubbed or interim
 
