@@ -9,7 +9,8 @@
 //!   fetched and checksum-verified by `studio/map/fetch-vendor.sh`, never committed) are embedded when present;
 //!   without them the studio falls back to its plan view and the build says so. Without `studio/index.html` the
 //!   one-page placeholder in `assets/fallback/` is embedded, so the crate builds on its own.
-//! * `demo/` (the bundled Newcastle upon Tyne workspace) without `tools/` and `sources/`.
+//! * `demo/` (the bundled Newcastle upon Tyne workspace) without `tools/`, `sources/` and `city/` (the optional city
+//!   demo's notes: its data is downloaded on request, never bundled).
 
 use std::path::{Path, PathBuf};
 
@@ -75,6 +76,6 @@ fn main() {
     std::fs::create_dir_all(&staged).unwrap();
     let root = demo.clone();
     copy_tree(&demo, &staged, &|p, name| {
-        p.parent() == Some(root.as_path()) && matches!(name, "tools" | "sources")
+        p.parent() == Some(root.as_path()) && matches!(name, "tools" | "sources" | "city")
     });
 }
