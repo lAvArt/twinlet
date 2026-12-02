@@ -19,9 +19,10 @@
 ## Commands that pass
 
 ```
-node --test studio/test/ studio/map/test/     # 136 + 37 tests
-studio/test/e2e.sh                            # 65 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
-studio/tools/ui-shots.sh [--tag before|after] # Serial drawer, sketch drawer + device list, dark/light, into docs/qa/out/ui/
+node --test studio/test/ studio/map/test/     # 152 + 37 tests
+studio/test/e2e.sh                            # 74 checks (e2e-driver.mjs 41 + map-e2e.mjs 33), screenshots in studio/test/out/
+studio/tools/real-e2e.sh [--tag after3]       # 17 checks: the studio against a sandbox daemon + a pretend cue-light board
+studio/tools/ui-shots.sh [--tag before|after] # Serial, sketch, device list, inspector, About, dark/light, into docs/qa/out/ui/
 studio/tools/map-shots.sh [--tag T]           # map scenes, styles, plan view, frame rate, into docs/qa/out/ui/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
 ```
@@ -126,6 +127,74 @@ opened on the desktop). Figures: `docs/qa/out/ui/after2-map-perf.json`.
 - Tests: `test/city.test.js` (tiles equal to the Rust constants, kinds, heat domain, tour order, coverage, error
   words, grouping, throttle), `map/test/cluster.test.mjs`. End to end with screenshots against a sandbox daemon:
   `studio/tools/city-shots.sh <raw-dir> [--network] [--overpass-cache DIR]` → `docs/qa/out/city/` (17 checks).
+
+## Third UI pass (2026-12-02): owner feedback from a real ESP32-C6
+
+Owner items and what changed (contract requests U1–U6: `docs/design/10-requests-UI3.md`):
+
+1. **Contexts and their devices.** `ui/contexts.js`: `context.show` per context (on load, on `context.changed`, when a
+   device moves) gives assigned and inside members in `state.members`. Inspector, context: "Devices (n)" with state,
+   first value, how it got in (added / inside), click to select, × for added ones, **Add devices…** (searchable
+   multi-select picker; devices without a position can be added). Inspector, device: **Contexts** with chips (click to
+   open, × to take out) and **Add to a context…**. The map highlights the members of the selected context
+   (`view.ext.setHighlight`, U1); the sidebar marks them. A device row can be dragged onto a context row.
+2. **The list that scrolled up.** Root cause: every repaint (telemetry ≤ 1/s, a 5 s timer) cleared the list and
+   rebuilt it, then `keepFocus` called `focus()` on the rebuilt head of the row the person had clicked, and `focus()`
+   scrolls into view: the sidebar jumped back to that row while the person scrolled down (reproduced: scrollTop 900 →
+   30 on the old code). Fix: `lib/dom.js` `patch`/`rerender` morph the fresh h() tree into the live DOM (same tag and
+   key = same node; handlers move with it; typed values, `<details open>` and inline styles kept), and keep the
+   scroller's scrollTop and the focus (`preventScroll`). Used by the sidebar (and its type chips), the inspector,
+   serial port cards, events, the sketch list, About and the picker. Handlers that read sibling inputs look them up at
+   event time (a kept node is the old one). Panel: the Devices tab's Repeaters over fresh arrays (rebuilt every second
+   because `now` ticks) are now ListModels of keys synced with `lib/model.js keyedOps`. Tests: `test/dom.test.js`,
+   `test/ui3.test.js` (scroll/focus/unfold after telemetry), e2e "telemetry repaints keep the device list's scroll
+   position, focus and unfolded rows"; `tests/plugin/model-test.js` (keyedOps, no Repeater over a fresh array).
+3. **Simpler studio.** Top bar: Settings and one **More** menu (city demo, keyboard shortcuts, About); the approval
+   badge is a real button. Sidebar: rows no longer repeat the inspector's actions (commands, place, fly, serial,
+   flash); two side-by-side actions (Simulate a device is the primary one). Inspector: name with **More** (rename,
+   remove from map, serial monitor, flash a sketch), state, values, sparkline, commands, map, contexts, then **Rules**
+   and **Details** folded (Rules opens itself when one is triggered); removing a context asks first. Drawer bar: no
+   "L · E · V" text (keys are on the tabs). Sketch: one "New sketch…" (the list has a small New). Menus close on Esc
+   and on a click elsewhere.
+4. **The bench board's sketch.** Root cause: the drawer read `sketch.list` only when it was opened and there is no
+   sketch notification (U2), so a sketch made, built or flashed from the CLI while the studio was open never appeared;
+   and nothing tied a sketch to a device (its `board` is null until built; rows showed only template and board), so
+   opening the drawer from the device showed "No sketch open". `sketch.list` itself was fine (checked with a copy of the
+   owner's `sketch.json` in a sandbox). Now: re-read every 4 s while open and after builds/uploads; rows say "built for
+   esp32c6 · 10 min ago" and "on Bench board" (`lib/sketches.js`: `firmware.sketch_id`, else `firmware.build` =
+   `last_build.build`, U3); opening the drawer for a device opens the sketch it runs and aims at it; the buttons read
+   **Compile for esp32c6** and **Flash to Bench board** (with no target, the last build's board is used).
+5. **Command errors.** What the UI sent was right (`command.send {device_id, name, args}`; checked against the real
+   daemon with a pretend board) and a studio click needs no approval (a person's click is the consent). What was wrong:
+   the inspector rebuilt itself on every device/telemetry change, so a typed `cue` name was lost once the focus left the
+   field (pressing Send) and the click could land on a replaced button or an empty required field; failures were raw
+   daemon sentences in a toast with no next step; commands with arguments in the sidebar only selected the device. Now
+   (`lib/commands.js`, `ui/commands.js`): controls from the argument types (button; switch for one bool showing the
+   reported state; text with suggestions; 0–100 slider for percentages; numbers), one status line per command
+   (Sending… / Waiting for your approval… with "Show approval" / Done in 84 ms · led on / what went wrong + next step
+   + the code on a details line), a refusal's "try a, b, c" becomes one-click suggestions. Panel: On/Off buttons for
+   one-bool commands and the same wording rules (`commandProblem`, parity-tested).
+6. **About.** Mark, name, one line, versions (studio, runtime, contracts) and a corner ×; tabs **Overview** (three
+   getting-started steps with the agent command and Copy, links: README, agent/MCP, `twinlet doctor`, report a problem,
+   licence, third-party notices, shortcuts; the Powered-by block), **What's running** (service, address, data folder,
+   approvals, internet, LAN, build tool, board families, catalogue = not reported (U5), theme, map) with **Copy
+   diagnostics** (`lib/diagnostics.js`: facts only, then `redact` removes home paths, user and host names, non-loopback
+   addresses, MACs, serial numbers, tokens, e-mail; the text ends with what was left out), **Licences and credits**
+   (MIT, copyright, trademark, limits CR4, demo credit CR3, OSM, third-party list folded, network disclosure folded).
+   No network calls. The panel's footer still opens this About.
+7. **Dialogs.** `ui/common.js` `dismissible`/`showDialog`/`closeX`: About, Settings, Shortcuts, the city dialog and
+   the pickers have a corner ×, close on a backdrop click whose press and release are both outside the box (a drag
+   from inside does not close), close on Esc, and return the focus to the opener (or to the menu button when the
+   opener sat in a closed menu). The approval sheet is unchanged (explicit decision only); prompts keep their buttons
+   (Esc and focus return only). Tests in `test/ui3.test.js` and e2e.
+
+Screenshots: `docs/qa/out/ui/before3-*` (the commit before this pass, through a worktree) and `after3-*` (ui-shots),
+`after3-real-*` (real-e2e: picker, members, commands, refusal, offline, sketch).
+
+Not verified: the real board (no command was sent to it; the owner's exact error text is unknown), the panel's
+scroll behaviour in a live shell (only headless panel-test and the keyed-list unit tests), the map highlight in the
+plan view (no highlight there), drag-and-drop onto a context in a real browser (not driven by the tests), Copy to the
+clipboard in the app window, RTL and 200 % text for the new pieces.
 
 ## Stubbed or interim
 
