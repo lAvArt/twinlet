@@ -488,6 +488,7 @@ async function main() {
       'drawer:events': () => ctx.drawer.toggle('events'),
       compile: () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.compile(); },
       flash: () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.flash(); },
+      mark: () => { if (ctx.drawer.current() !== 'serial') ctx.drawer.open('serial'); ctx.serialView?.mark(); },
       undo: async () => { const u = undo.pop(); if (u) { await u.undo(); redo.push(u); } },
       redo: async () => { const r = redo.pop(); if (r) { await r.redo(); undo.push(r); } },
       cancel: () => { ctx.mapActions.cancel(); if (isTypingTarget(ev.target)) ev.target.blur(); },

@@ -12,8 +12,9 @@
 
 import { previewBridge, slug, sparkline } from '../lib/models.js';
 import {
-  boardChoice, chipBadge, classifyLine, clockText, historyAdd, historyStep, LINE_GLYPHS, lineMatches, logFileName, logText,
-  matchSegments, metricSeries, portShortName, portStatus, quickSends, shownText, statusBar, usbId, writeParams,
+  baudHint, boardChoice, chipBadge, classifyLine, clockText, findMatches, foldBoot, hexText, historyAdd, historyStep, LINE_GLYPHS,
+  lineMatches, logFileName, logText, markKey, markToggle, matchSegments, metricSeries, niceTicks, normaliseLayout, plotData,
+  plotPoints, plotZoom, portShortName, portStatus, quickSends, shownText, statusBar, stepMatch, timeText, usbId, valuesAt, writeParams,
 } from '../lib/monitor.js';
 import { ring, setPorts } from '../lib/store.js';
 import { BAUD_RATES, DEFAULT_BAUD } from '../lib/version.js';
@@ -22,6 +23,10 @@ const PREFS_KEY = 'twinlet.serial.prefs';
 const VIEW_KEY = 'twinlet.serial.view';
 const HISTORY_KEY = 'twinlet.serial.history';
 const EXPANDED_KEY = 'twinlet.serial.expanded';
+// How the monitor is laid out, per adapter (log or plot, wrap, hex, times, boot lines, panels, plot window), and the
+// last layout used, which a port seen for the first time starts from.
+const LAYOUT_KEY = 'twinlet.serial.layout';
+const LAYOUT_LAST_KEY = 'twinlet.serial.layout.last';
 const fkSel = (key) => `[data-fk="${String(key).replace(/["\\]/g, '\\$&')}"]`;
 const KV_SPLIT = /([A-Za-z_][\w.]{0,23})(\s*[=:]\s*)(-?\d+(?:\.\d+)?)(?![\w.])/g;
 
@@ -67,16 +72,27 @@ export function chosenName(port) {
   return boardOf(port) ? boardChoice(port).name : '';
 }
 
-/** One log line: a gutter glyph for its kind, an optional time, and the text (values and matches set apart). */
-export function lineNode(ctx, line, { timestamps = false, query = '' } = {}) {
+/**
+ * One log line: a gutter glyph for its kind, an optional time, and the text (values and matches set apart).
+ * opts: time ('off' | 'clock' | 'since' | 'delta'; `timestamps: true` = 'clock'), firstTs/prevTs for the relative
+ * times, query (highlighted), hex (bytes instead of text), marked, sentTitle (tooltip of a line you sent).
+ */
+export function lineNode(ctx, line, opts = {}) {
   const { h } = ctx;
+  const { query = '', hex = false, marked = false } = opts;
+  const time = opts.time ?? (opts.timestamps ? 'clock' : 'off');
   const kind = classifyLine(line);
-  const node = h('span', { class: ['ln', kind] });
+  const node = h('span', { class: ['ln', kind, marked && 'marked', hex && line.dir !== 'info' && 'hex'], dataset: { k: markKey(line) }, title: kind === 'tx' ? opts.sentTitle || null : null });
   node.appendChild(h('span', { class: 'g', 'aria-hidden': 'true', text: LINE_GLYPHS[kind] }));
-  if (timestamps) node.appendChild(h('span', { class: 'ts', text: clockText(line.ts) }));
+  if (time !== 'off') node.appendChild(h('span', { class: 'ts', text: time === 'clock' ? clockText(line.ts) : timeText(time, line.ts, opts.firstTs, opts.prevTs) }));
   const text = shownText(line);
   const body = h('span', { class: 'tx' });
-  if (query) {
+  if (hex && line.dir !== 'info') {
+    const x = hexText(line.text);
+    body.appendChild(h('span', { class: 'hx', text: x.hex }));
+    body.appendChild(h('span', { class: 'as', text: `|${x.ascii}|` }));
+    if (x.more) body.appendChild(h('span', { class: 'more', text: `+${x.more}` }));
+  } else if (query) {
     for (const seg of matchSegments(text, query)) body.appendChild(seg.match ? h('mark', { text: seg.text }) : ctx.doc.createTextNode(seg.text));
   } else if (kind === 'data') {
     let i = 0;
@@ -104,9 +120,18 @@ export function mountSerial(ctx) {
   let access = 'ok';
   let fix = null;
   let selected = null;
-  // Timestamps are on unless the person turned them off; follow starts on.
-  const view = { timestamps: saved.timestamps !== false, follow: true, paused: false, filter: '', ending: ['lf', 'crlf', 'cr', 'none'].includes(saved.ending) ? saved.ending : 'lf', chart: saved.chart !== false };
-  let rendered = { port: null, count: 0, first: null };
+  // Follow starts on; the ending is one choice for every port.
+  const view = { follow: true, paused: false, pausedTs: 0, filter: '', cur: -1, ending: ['lf', 'crlf', 'cr', 'none'].includes(saved.ending) ? saved.ending : 'lf' };
+  // The layout: per adapter, starting from the last one used. Studios before the layout kept only times and chart.
+  const layouts = load(ctx.win, LAYOUT_KEY, {}) || {};
+  let lastLayout = normaliseLayout(load(ctx.win, LAYOUT_LAST_KEY, null), { time: saved.timestamps === false ? 'off' : 'clock', chart: saved.chart !== false });
+  let lay = lastLayout;
+  const marks = new Map(); // port -> [{key, seq, ts, text}] (this session only: seq restarts when a port reopens)
+  const dismissed = new Set(); // `${port}:${hint}` suggestions a person closed
+  const bootOpen = new Set(); // mark keys of the first line of boot folds a person unfolded
+  let menuOpen = null; // which toolbar menu stays open across a rebuild
+  let cursorK = null; // the keyboard line cursor in the log (mark key)
+  let rendered = { port: null, count: 0, first: null, lastTs: null, lastBoot: false };
   let pausedAt = 0; // lines on screen when paused
   let unseen = 0; // lines that arrived while scrolled up
   let adoptOpen = false;
@@ -312,7 +337,7 @@ export function mountSerial(ctx) {
     const changed = selected !== port;
     selected = port;
     if (expand !== undefined) setExpanded(port, !!expand);
-    if (changed) { adoptOpen = false; view.paused = false; unseen = 0; view.follow = true; histIndex = null; }
+    if (changed) { adoptOpen = false; view.paused = false; unseen = 0; view.follow = true; view.cur = -1; histIndex = null; cursorK = null; loadLayout(); }
     renderPorts();
     portsEl.querySelector(fkSel(`port:${port}:head`))?.scrollIntoView?.({ block: 'nearest' });
     renderMonitor(true);
@@ -461,14 +486,27 @@ export function mountSerial(ctx) {
     }
   }
 
+  /** The lines on screen: in Filter mode only the matching ones; in Find mode all of them (matches are marked). */
   function shownLines(port = selected) {
-    return linesOf(port).filter((l) => lineMatches(l, view.filter));
+    const all = linesOf(port);
+    return lay.find || !view.filter ? all : all.filter((l) => lineMatches(l, view.filter));
+  }
+
+  async function copyText(text, title) {
+    try {
+      await ctx.win.navigator.clipboard.writeText(text);
+      ctx.toaster.toast({ title, ms: 2500 });
+      return true;
+    } catch {
+      ctx.toaster.toast({ title: t('common.copy_failed'), kind: 'error' });
+      return false;
+    }
   }
 
   async function copyLog() {
     const sel = ctx.win.getSelection?.();
     const inLog = sel && logEl && !sel.isCollapsed && logEl.contains(sel.anchorNode);
-    const text = inLog ? String(sel) : logText(shownLines(), view.timestamps);
+    const text = inLog ? String(sel) : logText(shownLines(), lay.time !== 'off');
     try {
       await ctx.win.navigator.clipboard.writeText(text);
       ctx.toaster.toast({ title: inLog ? t('serial.copied_selection') : t('serial.copied_lines', shownLines().length), ms: 2500 });
@@ -492,7 +530,7 @@ export function mountSerial(ctx) {
   }
 
   function adoptBox(p) {
-    const preview = previewBridge(linesOf(p.port));
+    const preview = previewBridge(linesOf(p.port).slice(-300));
     const name = h('input', { type: 'text', id: 'adopt-name', value: p.board_guess ? t('serial.default_name') : '', maxlength: 60, required: true });
     const keys = preview ? Object.keys(preview.values) : [];
     return h('form', { class: 'adopt', onsubmit: (ev) => { ev.preventDefault(); if (name.value.trim()) adopt(p, name.value.trim(), preview?.format || 'auto'); } },
@@ -512,7 +550,41 @@ export function mountSerial(ctx) {
   let statusEl = null;
   let countEl = null;
   let pauseBtn = null;
+  let suggestEl = null;
+  let suggestKey = null;
+  let plotEl = null;
+  let toolsEl = null; // Copy / Mark beside the line under the pointer or the keyboard cursor
+  let toolsLine = null;
+  let cursorNode = null;
+  let marksSummary = null;
+  let marksBody = null;
   let filterRefocus = false;
+  let layoutPort = null;
+  const kSel = (key) => `[data-k="${String(key).replace(/["\\]/g, '\\$&')}"]`;
+  const hasClass = (el, c) => String(el?.className || '').split(' ').includes(c);
+
+  function loadLayout() {
+    const p = ctx.store.state.ports.get(selected);
+    lay = normaliseLayout(p ? layouts[adapterKey(p)] : null, lastLayout);
+    layoutPort = selected;
+  }
+
+  /** Changes the layout of the selected port (remembered for its adapter and as the last one used). */
+  function setLay(patch, rebuild = true) {
+    lay = normaliseLayout({ ...lay, ...patch }, lay);
+    lastLayout = lay;
+    const p = ctx.store.state.ports.get(selected);
+    if (p) {
+      const key = adapterKey(p);
+      delete layouts[key];
+      layouts[key] = lay;
+      const keys = Object.keys(layouts);
+      for (const old of keys.slice(0, Math.max(0, keys.length - 40))) delete layouts[old];
+    }
+    save(ctx.win, LAYOUT_KEY, layouts);
+    save(ctx.win, LAYOUT_LAST_KEY, lay);
+    if (rebuild) renderMonitor(true);
+  }
 
   function renderMonitor(full = false) {
     if (full || rendered.port !== selected || !monitor.firstChild) buildMonitor(ctx.store.state.ports.get(selected));
@@ -538,10 +610,60 @@ export function mountSerial(ctx) {
     return box;
   }
 
+  /** A toolbar menu (a disclosure: Space/Enter opens it, Esc closes it); it stays open across a rebuild. */
+  function menu(name, label, children, title) {
+    const summary = h('summary', { class: 'menu-btn', dataset: { fk: `menu:${name}` }, title: title || null, text: label });
+    const d = h('details', { class: 'menu', dataset: { menu: name } }, summary, h('div', { class: 'menu-body' }, children));
+    d.addEventListener('toggle', () => { if (d.open) menuOpen = name; else if (menuOpen === name) menuOpen = null; });
+    d.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && d.open) { ev.preventDefault(); ev.stopPropagation(); d.open = false; menuOpen = null; summary.focus(); }
+    });
+    if (menuOpen === name) d.open = true;
+    return { el: d, summary };
+  }
+
+  function check(fk, label, on, fn, hint) {
+    const box = h('input', { type: 'checkbox', checked: on, dataset: { fk } });
+    box.addEventListener('change', () => fn(box.checked));
+    return h('label', { class: 'menu-item', title: hint || null }, box, h('span', { text: label }));
+  }
+
+  function choice(fk, label, value, options, fn) {
+    const sel = h('select', { dataset: { fk }, 'aria-label': label }, options.map(([v, text]) => h('option', { value: v, text, selected: v === value })));
+    sel.addEventListener('change', () => fn(sel.value));
+    return h('label', { class: 'menu-item' }, h('span', { text: label }), sel);
+  }
+
+  function setBaud(p, b) {
+    const key = adapterKey(p);
+    prefs[key] = { ...prefs[key], baud: Number(b) };
+    save(ctx.win, PREFS_KEY, prefs);
+    // Reopening at another speed reads only; nothing is written to the board.
+    if (portStatus(p).isOpen) open(p.port);
+    else renderMonitor(true);
+  }
+
+  function newestTs(port = selected) {
+    const all = linesOf(port);
+    return all.length ? all[all.length - 1].ts : Date.now();
+  }
+
+  function setPaused(on, ts) {
+    view.paused = on;
+    if (on) { pausedAt = shownLines().length; view.pausedTs = ts ?? newestTs(); }
+    renderMonitor(true);
+  }
+
   function buildMonitor(p) {
+    const keepScroll = logEl && !view.follow && rendered.port === selected ? logEl.scrollTop : null;
+    const active = ctx.doc.activeElement;
+    const focusFk = active && monitor.contains(active) ? active.dataset?.fk : null;
     clear(monitor);
-    rendered = { port: selected, count: 0, first: null };
-    logEl = jumpEl = liveEl = statusEl = countEl = pauseBtn = null;
+    if (layoutPort !== selected) loadLayout();
+    rendered = { port: selected, count: 0, first: null, lastTs: null, lastBoot: false };
+    logEl = jumpEl = liveEl = statusEl = countEl = pauseBtn = suggestEl = plotEl = toolsEl = cursorNode = marksSummary = marksBody = null;
+    suggestKey = null;
+    toolsLine = null;
     if (!p) {
       monitor.appendChild(h('div', { class: 'mon-empty' },
         h('strong', { text: t('serial.monitor_empty_title') }),
@@ -549,66 +671,130 @@ export function mountSerial(ctx) {
       return;
     }
     const st = portStatus(p);
-    const key = adapterKey(p);
     const bl = boardLine(p);
-    const baud = h('select', { 'aria-label': t('serial.baud'), title: t('serial.baud_hint'), onchange: () => {
-      prefs[key] = { ...prefs[key], baud: Number(baud.value) };
-      save(ctx.win, PREFS_KEY, prefs);
-      if (st.isOpen) open(p.port);
-    } }, BAUD_RATES.map((b) => h('option', { value: String(b), text: t('serial.baud_n', String(b)), selected: b === baudFor(p) })));
+    const baud = h('select', { 'aria-label': t('serial.baud'), title: t('serial.baud_hint'), dataset: { fk: 'baud' }, onchange: () => setBaud(p, baud.value) },
+      BAUD_RATES.map((b) => h('option', { value: String(b), text: t('serial.baud_n', String(b)), selected: b === baudFor(p) })));
     const toggle = (label, on, fn, extra = {}) => h('button', { type: 'button', class: ['toggle', 'small'], 'aria-pressed': String(on), text: label, onclick: fn, ...extra });
-    pauseBtn = toggle(view.paused ? t('serial.resume') : t('serial.pause'), view.paused, () => { view.paused = !view.paused; if (view.paused) pausedAt = shownLines().length; renderMonitor(true); }, { title: t('serial.pause_hint') });
-    const filter = h('input', { type: 'search', class: 'mono filter', size: 14, placeholder: t('serial.filter'), 'aria-label': t('serial.filter'), value: view.filter,
-      oninput: () => { view.filter = filter.value; filterRefocus = true; renderMonitor(true); },
-      onkeydown: (ev) => { if (ev.key === 'Escape' && filter.value) { ev.stopPropagation(); filter.value = ''; view.filter = ''; renderMonitor(true); } } });
+    pauseBtn = toggle(view.paused ? t('serial.resume') : t('serial.pause'), view.paused, () => setPaused(!view.paused), { title: t('serial.pause_hint'), dataset: { fk: 'pause' } });
+
+    // Log or plot.
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': t('serial.mode') },
+      ['log', 'plot'].map((m) => h('button', { type: 'button', class: 'small', 'aria-pressed': String(lay.mode === m), dataset: { fk: `mode:${m}` }, title: t(`serial.mode.${m}_hint`), text: t(`serial.mode.${m}`), onclick: () => { if (lay.mode !== m) setLay({ mode: m }); } })));
+
+    // Search: Filter hides the other lines; Find keeps them and steps through the matches.
+    const qmode = h('select', { class: 'q-mode', 'aria-label': t('serial.q_mode'), title: t('serial.q_mode_hint'), dataset: { fk: 'qmode' } },
+      h('option', { value: 'filter', text: t('serial.q_filter'), selected: !lay.find }),
+      h('option', { value: 'find', text: t('serial.q_find'), selected: lay.find }));
+    qmode.addEventListener('change', () => { view.cur = -1; setLay({ find: qmode.value === 'find' }); });
+    const filter = h('input', { type: 'search', class: 'mono filter', size: 14, placeholder: lay.find ? t('serial.find') : t('serial.filter'), 'aria-label': lay.find ? t('serial.find') : t('serial.filter'), value: view.filter, dataset: { fk: 'query' },
+      oninput: () => { view.filter = filter.value; view.cur = -1; filterRefocus = true; renderMonitor(true); },
+      onkeydown: (ev) => {
+        if (ev.key === 'Escape' && filter.value) { ev.stopPropagation(); filter.value = ''; view.filter = ''; view.cur = -1; filterRefocus = true; renderMonitor(true); }
+        else if (ev.key === 'Enter' && lay.find) { ev.preventDefault(); stepFind(ev.shiftKey ? -1 : 1); }
+      } });
     countEl = h('span', { class: 'match-count', 'aria-live': 'polite' });
+    const findBtns = lay.find ? [
+      h('button', { type: 'button', class: 'small icon', dataset: { fk: 'find-prev' }, 'aria-label': t('serial.find_prev'), title: t('serial.find_prev_hint'), text: '↑', disabled: !view.filter, onclick: () => stepFind(-1) }),
+      h('button', { type: 'button', class: 'small icon', dataset: { fk: 'find-next' }, 'aria-label': t('serial.find_next'), title: t('serial.find_next_hint'), text: '↓', disabled: !view.filter, onclick: () => stepFind(1) }),
+    ] : [];
+
+    // Marks.
+    const pm = marks.get(p.port) || [];
+    marksBody = h('div', { class: 'marks-body' });
+    const mk = menu('marks', marksLabel(pm), [
+      h('button', { type: 'button', class: 'small', dataset: { fk: 'mark-now' }, 'aria-keyshortcuts': 'Control+M', title: t('serial.mark_now_hint'), text: t('serial.mark_now'), onclick: () => markNow() }),
+      marksBody,
+    ], t('serial.marks_hint'));
+    marksSummary = mk.summary;
+    renderMarks();
+
+    // What the log shows.
+    const viewMenu = menu('view', t('serial.view'), [
+      check('wrap', t('serial.wrap'), lay.wrap, (on) => setLay({ wrap: on }), t('serial.wrap_hint')),
+      check('hex', t('serial.hex'), lay.hex, (on) => setLay({ hex: on }), t('serial.hex_hint')),
+      choice('time', t('serial.times'), lay.time, [['off', t('serial.time.off')], ['clock', t('serial.time.clock')], ['since', t('serial.time.since')], ['delta', t('serial.time.delta')]], (v) => setLay({ time: v })),
+      choice('boot', t('serial.boot_lines'), lay.boot, [['dim', t('serial.boot.dim')], ['fold', t('serial.boot.fold')]], (v) => setLay({ boot: v })),
+      lay.mode === 'log' ? check('chart', t('serial.chart'), lay.chart, (on) => setLay({ chart: on }), t('serial.chart_hint')) : null,
+      h('hr', { class: 'menu-sep' }),
+      h('div', { class: 'menu-row' },
+        h('button', { type: 'button', class: 'small', dataset: { fk: 'save' }, title: t('serial.save_hint'), text: t('serial.save'), onclick: saveLog }),
+        h('button', { type: 'button', class: 'small', dataset: { fk: 'clear' }, title: t('serial.clear_hint'), text: t('serial.clear'), onclick: () => { ring(ctx.store.state, p.port).clear(); marks.delete(p.port); cursorK = null; renderMonitor(true); } })),
+    ], t('serial.view_hint'));
+
     monitor.appendChild(h('div', { class: 'mon-head' },
-      h('span', { class: ['pc-dot', `st-${st.key}`], 'aria-hidden': 'true', text: st.glyph }),
-      h('strong', { class: 'mono', text: p.port }),
-      bl.text ? h('span', { class: ['mon-board', bl.ask && 'ask'], text: bl.text }) : null,
-      h('span', { class: 'spacer' }),
+      // The port and its board give way first when the toolbar is short of room.
+      h('span', { class: 'mon-id' },
+        h('span', { class: ['pc-dot', `st-${st.key}`], 'aria-hidden': 'true', text: st.glyph }),
+        h('strong', { class: 'mono mon-port', title: p.port, text: portShortName(p.port) }),
+        bl.text ? h('span', { class: ['mon-board', bl.ask && 'ask'], title: bl.text, text: bl.text }) : null),
       baud,
       st.isOpen ? pauseBtn : null,
-      toggle(t('serial.timestamps'), view.timestamps, () => { view.timestamps = !view.timestamps; saveView(); renderMonitor(true); }),
-      h('span', { class: 'filter-box' }, filter, countEl),
-      h('button', { type: 'button', class: 'small', title: t('serial.copy_hint'), text: t('serial.copy'), onclick: copyLog }),
-      h('button', { type: 'button', class: 'small', title: t('serial.save_hint'), text: t('serial.save'), onclick: saveLog }),
-      h('button', { type: 'button', class: 'small ghost', title: t('serial.clear_hint'), text: t('serial.clear'), onclick: () => { ring(ctx.store.state, p.port).clear(); renderMonitor(true); } }),
-      toggle(t('serial.chart'), view.chart, () => { view.chart = !view.chart; saveView(); renderMonitor(true); }, { title: t('serial.chart_hint') })));
+      seg,
+      h('span', { class: 'filter-box' }, qmode, filter, findBtns, countEl),
+      mk.el,
+      h('button', { type: 'button', class: 'small', dataset: { fk: 'copy' }, title: t('serial.copy_hint'), text: t('serial.copy'), onclick: copyLog }),
+      viewMenu.el));
 
+    suggestEl = h('div', { class: 'suggest', role: 'status', hidden: true });
+    monitor.appendChild(suggestEl);
     if (adoptOpen && !p.device_id) monitor.appendChild(adoptBox(p));
 
     const body = h('div', { class: 'mon-body' });
-    const wrap = h('div', { class: 'log-wrap' });
     const lines = linesOf(p.port);
-    if (!lines.length) wrap.appendChild(emptyState(p));
-    logEl = h('pre', { class: 'log', role: 'log', 'aria-live': 'off', 'aria-label': t('serial.log_label', p.port), tabindex: '0', hidden: !lines.length });
-    // Only a person scrolling (wheel, touch, keys, the scroll bar) stops following; a rebuild of the log does not.
-    let lastUser = 0;
-    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) logEl.addEventListener(type, () => { lastUser = Date.now(); });
-    const pre = logEl;
-    pre.addEventListener('scroll', () => {
-      // A log that was replaced by a rebuild may still report one last scroll: ignore it.
-      if (pre !== logEl || pre.hidden) return;
-      if (Date.now() - lastUser > 1500) { if (view.follow && !view.paused) scrollEnd(); return; }
-      const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
-      if (!atEnd && view.follow) view.follow = false;
-      else if (atEnd && !view.follow) { view.follow = true; unseen = 0; }
-      updateJump();
-    });
-    jumpEl = h('button', { type: 'button', class: 'jump', hidden: true, onclick: () => { view.follow = true; unseen = 0; if (view.paused) { view.paused = false; renderMonitor(true); } scrollEnd(); updateJump(); } });
-    add(wrap, logEl, jumpEl);
-    body.appendChild(wrap);
-    if (view.chart) {
-      liveEl = h('aside', { class: 'live', 'aria-label': t('serial.live_title') });
-      body.appendChild(liveEl);
+    if (lay.mode === 'plot') {
+      plotEl = h('div', { class: 'plot', role: 'region', 'aria-label': t('serial.plot_title') });
+      body.appendChild(plotEl);
+      monitor.appendChild(body);
+    } else {
+      const wrap = h('div', { class: 'log-wrap' });
+      if (!lines.length) wrap.appendChild(emptyState(p));
+      logEl = h('pre', { class: ['log', lay.wrap ? 'wrap' : 'nowrap', lay.boot === 'dim' && 'dim-boot'], role: 'log', 'aria-live': 'off', 'aria-label': t('serial.log_label', p.port), 'aria-keyshortcuts': 'ArrowUp ArrowDown C M', title: t('serial.log_keys'), tabindex: '0', hidden: !lines.length });
+      // Only a person scrolling (wheel, touch, keys, the scroll bar) stops following; a rebuild of the log does not.
+      let lastUser = 0;
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) logEl.addEventListener(type, () => { lastUser = Date.now(); });
+      const pre = logEl;
+      pre.addEventListener('scroll', () => {
+        // A log that was replaced by a rebuild may still report one last scroll: ignore it.
+        if (pre !== logEl || pre.hidden) return;
+        placeTools();
+        if (Date.now() - lastUser > 1500) { if (view.follow && !view.paused) scrollEnd(); return; }
+        const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
+        if (!atEnd && view.follow) view.follow = false;
+        else if (atEnd && !view.follow) { view.follow = true; unseen = 0; }
+        updateJump();
+      });
+      pre.addEventListener('keydown', (ev) => logKey(ev));
+      pre.addEventListener('pointerover', (ev) => {
+        const node = ev.target?.closest?.('.ln');
+        if (node && node.dataset.k && node.parentNode === pre) showTools(node);
+      });
+      jumpEl = h('button', { type: 'button', class: 'jump', hidden: true, onclick: () => { view.follow = true; unseen = 0; if (view.paused) { view.paused = false; renderMonitor(true); } scrollEnd(); updateJump(); } });
+      toolsEl = h('div', { class: 'line-tools', hidden: true, role: 'group', 'aria-label': t('serial.line_tools') },
+        h('button', { type: 'button', class: 'small', dataset: { fk: 'line-copy' }, 'aria-label': t('serial.copy_line'), title: t('serial.copy_line'), text: t('serial.copy_line_short'), onclick: () => { if (toolsLine) copyLine(toolsLine); } }),
+        h('button', { type: 'button', class: 'small', dataset: { fk: 'line-mark' }, 'aria-label': t('serial.mark_line'), title: t('serial.mark_line'), text: t('serial.mark_line_short'), onclick: () => { if (toolsLine) toggleMarkKey(toolsLine); } }));
+      wrap.addEventListener('pointerleave', () => { if (cursorNode) showTools(cursorNode); else hideTools(); });
+      add(wrap, logEl, toolsEl, jumpEl);
+      body.appendChild(wrap);
+      if (lay.chart) {
+        liveEl = h('aside', { class: 'live', 'aria-label': t('serial.live_title') });
+        body.appendChild(liveEl);
+      }
+      monitor.appendChild(body);
     }
-    monitor.appendChild(body);
     appendLines(true);
+    if (plotEl && typeof ctx.win.ResizeObserver === 'function') {
+      let last = 0;
+      const node = plotEl;
+      new ctx.win.ResizeObserver(() => {
+        if (node !== plotEl) return;
+        const w = node.clientWidth;
+        if (Math.abs(w - last) > 4) { last = w; renderPlot(); }
+      }).observe(node);
+    }
 
     // ---- send ----
     const input = h('input', { type: 'text', class: 'send-input', 'aria-label': t('serial.send_label'), placeholder: st.isOpen ? t('serial.send_placeholder') : t('serial.send_closed'),
-      disabled: !st.isOpen || st.key === 'flashing', autocomplete: 'off', spellcheck: 'false', maxlength: 1990,
+      disabled: !st.isOpen || st.key === 'flashing', autocomplete: 'off', spellcheck: 'false', maxlength: 1990, dataset: { fk: 'send' },
       onkeydown: (ev) => {
         if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
         ev.preventDefault();
@@ -618,7 +804,7 @@ export function mountSerial(ctx) {
         input.value = r.index >= history.length ? draft : r.text;
         input.setSelectionRange(input.value.length, input.value.length);
       } });
-    const ending = h('select', { 'aria-label': t('serial.ending'), title: t('serial.ending_hint'), disabled: !st.isOpen, onchange: () => { view.ending = ending.value; saveView(); } },
+    const ending = h('select', { 'aria-label': t('serial.ending'), title: t('serial.ending_hint'), disabled: !st.isOpen, dataset: { fk: 'ending' }, onchange: () => { view.ending = ending.value; saveView(); } },
       ['lf', 'crlf', 'cr', 'none'].map((v) => h('option', { value: v, text: t(`serial.ending.${v}`), selected: v === view.ending })));
     const form = h('form', { class: 'mon-send', onsubmit: async (ev) => {
       ev.preventDefault();
@@ -642,37 +828,442 @@ export function mountSerial(ctx) {
     statusEl = h('div', { class: 'status-bar', role: 'status', 'aria-live': 'off' });
     monitor.appendChild(statusEl);
     renderStatus();
+    if (keepScroll !== null && logEl) logEl.scrollTop = keepScroll;
     if (filterRefocus) { filterRefocus = false; filter.focus(); filter.setSelectionRange(filter.value.length, filter.value.length); }
+    else if (focusFk) monitor.querySelector(fkSel(focusFk))?.focus();
   }
 
   function saveView() {
-    save(ctx.win, VIEW_KEY, { timestamps: view.timestamps, ending: view.ending, chart: view.chart });
+    save(ctx.win, VIEW_KEY, { ending: view.ending });
+  }
+
+  function foldNode(item, key, isOpen) {
+    return h('button', {
+      type: 'button', class: ['ln', 'boot', 'fold'], dataset: { fold: key }, 'aria-expanded': String(isOpen), title: t('serial.boot_fold_hint'),
+      onclick: () => {
+        if (bootOpen.has(key)) bootOpen.delete(key); else bootOpen.add(key);
+        const top = logEl ? logEl.scrollTop : 0;
+        appendLines(true);
+        if (logEl && !view.follow) logEl.scrollTop = top;
+      },
+    },
+    h('span', { class: 'g', 'aria-hidden': 'true', text: isOpen ? '▾' : '▸' }),
+    h('span', { class: 'tx', text: isOpen ? t('serial.boot_fold_open', item.count) : t('serial.boot_fold', item.count, String(item.lines[0].text).slice(0, 48)) }));
   }
 
   function appendLines(fresh = false) {
+    const p = ctx.store.state.ports.get(selected);
+    renderSuggest(p);
+    if (lay.mode === 'plot') {
+      renderPlot();
+      updatePause(shownLines());
+      return;
+    }
     if (!logEl) return;
     const all = shownLines();
     const lines = view.paused ? all.slice(0, pausedAt) : all;
-    const opts = { timestamps: view.timestamps, query: view.filter };
-    const needFull = fresh || rendered.first !== (lines[0] || null) || lines.length < rendered.count;
+    const marked = new Set((marks.get(selected) || []).map((m) => m.key));
+    const opts = { time: lay.time, firstTs: lines[0]?.ts, query: view.filter, hex: lay.hex, sentTitle: t('serial.sent_title') };
+    const fold = lay.boot === 'fold';
+    let needFull = fresh || rendered.first !== (lines[0] || null) || lines.length < rendered.count;
+    if (!needFull && fold) {
+      if (rendered.lastBoot) needFull = true;
+      else for (let i = rendered.count; i < lines.length; i++) if (classifyLine(lines[i]) === 'boot') { needFull = true; break; }
+    }
     const frag = ctx.doc.createDocumentFragment();
+    const one = (l, prevTs) => lineNode(ctx, l, { ...opts, prevTs, marked: marked.has(markKey(l)) });
+    let prevTs = needFull ? null : rendered.lastTs;
     if (needFull) {
       clear(logEl);
-      for (const l of lines) frag.appendChild(lineNode(ctx, l, opts));
+      cursorNode = null;
+      if (fold) {
+        for (const item of foldBoot(lines)) {
+          if (!item.boot) { frag.appendChild(one(item.line, prevTs)); prevTs = item.line.ts; continue; }
+          const key = markKey(item.lines[0]);
+          const isOpen = bootOpen.has(key);
+          frag.appendChild(foldNode(item, key, isOpen));
+          if (isOpen) for (const l of item.lines) { frag.appendChild(one(l, prevTs)); prevTs = l.ts; }
+          else prevTs = item.lines[item.lines.length - 1].ts;
+        }
+      } else {
+        for (const l of lines) { frag.appendChild(one(l, prevTs)); prevTs = l.ts; }
+      }
     } else {
-      for (let i = rendered.count; i < lines.length; i++) frag.appendChild(lineNode(ctx, lines[i], opts));
+      for (let i = rendered.count; i < lines.length; i++) { frag.appendChild(one(lines[i], prevTs)); prevTs = lines[i].ts; }
     }
     const added = needFull ? 0 : lines.length - rendered.count;
     logEl.appendChild(frag);
     rendered.count = lines.length;
     rendered.first = lines[0] || null;
+    rendered.lastTs = lines.length ? lines[lines.length - 1].ts : null;
+    rendered.lastBoot = lines.length ? classifyLine(lines[lines.length - 1]) === 'boot' : false;
     if (logEl.hidden && linesOf(selected).length) { logEl.hidden = false; logEl.parentNode.querySelector('.mon-empty')?.remove(); }
     if (!view.follow) unseen += added;
-    if (countEl) countEl.textContent = view.filter ? t('serial.matches', all.length) : '';
-    if (pauseBtn) pauseBtn.textContent = view.paused ? t('serial.resume_n', Math.max(0, all.length - pausedAt)) : t('serial.pause');
+    updateCount(all);
+    updatePause(all);
+    if (needFull) {
+      if (cursorK) { const n = logEl.querySelector(kSel(cursorK)); if (n) { cursorNode = n; n.classList.add('cursor'); } }
+      if (lay.find && view.cur >= 0) markCurrent(false);
+    }
     if (view.follow && !view.paused) scrollEnd();
     updateJump();
     renderLive();
+  }
+
+  function updateCount(all) {
+    if (!countEl) return;
+    if (!view.filter) { countEl.textContent = ''; return; }
+    if (!lay.find) { countEl.textContent = t('serial.matches', all.length); return; }
+    const n = findMatches(all, view.filter).length;
+    countEl.textContent = !n ? t('serial.find_none') : view.cur >= 0 ? t('serial.find_n_of_m', Math.min(view.cur + 1, n), n) : t('serial.find_total', n);
+  }
+
+  function updatePause(all) {
+    if (pauseBtn) pauseBtn.textContent = view.paused ? t('serial.resume_n', Math.max(0, all.length - pausedAt)) : t('serial.pause');
+  }
+
+  // ---- find ----
+
+  function stepFind(delta) {
+    if (!view.filter) return;
+    const matches = findMatches(shownLines(), view.filter);
+    view.cur = stepMatch(matches.length, view.cur, delta);
+    if (view.cur < 0) { updateCount(shownLines()); return; }
+    markCurrent(true);
+    updateCount(shownLines());
+  }
+
+  /** Sets the current Find match apart and (when asked) scrolls to it, unfolding boot lines or resuming if needed. */
+  function markCurrent(scroll) {
+    if (!logEl) return;
+    const all = shownLines();
+    const matches = findMatches(all, view.filter);
+    const line = all[matches[view.cur]];
+    for (const n of logEl.querySelectorAll('.cur')) n.classList.remove('cur');
+    if (!line) return;
+    const key = markKey(line);
+    let node = logEl.querySelector(kSel(key));
+    if (!node && scroll && reveal(line)) node = logEl?.querySelector(kSel(key));
+    if (!node) return;
+    node.classList.add('cur');
+    if (scroll) { view.follow = false; node.scrollIntoView?.({ block: 'center' }); updateJump(); }
+  }
+
+  /** Makes a line that is held but not on screen (paused past it, inside a boot fold, filtered out) visible. */
+  function reveal(line) {
+    let rebuild = false;
+    if (lay.mode === 'plot') { setLay({ mode: 'log' }, false); rebuild = true; }
+    if (!lay.find && view.filter && !lineMatches(line, view.filter)) { view.filter = ''; rebuild = true; }
+    if (view.paused && shownLines().indexOf(line) >= pausedAt) { view.paused = false; rebuild = true; }
+    if (lay.boot === 'fold' && classifyLine(line) === 'boot') {
+      const shown = shownLines();
+      const i = shown.indexOf(line);
+      const item = foldBoot(shown).find((x) => x.boot && i >= x.index && i < x.index + x.count);
+      if (item) { bootOpen.add(markKey(item.lines[0])); rebuild = true; }
+    }
+    if (rebuild) { view.follow = false; renderMonitor(true); }
+    return rebuild;
+  }
+
+  // ---- marks and the line cursor ----
+
+  function marksLabel(list) {
+    return list.length ? t('serial.marks_n', list.length) : t('serial.marks');
+  }
+
+  function renderMarks() {
+    if (!marksBody) return;
+    const list = marks.get(selected) || [];
+    if (marksSummary) marksSummary.textContent = marksLabel(list);
+    clear(marksBody);
+    if (!list.length) { marksBody.appendChild(h('p', { class: 'hint', text: t('serial.marks_empty') })); return; }
+    marksBody.appendChild(h('ul', { class: 'mark-list', role: 'list' }, list.map((m) => h('li', {},
+      h('button', { type: 'button', class: 'mark-go', dataset: { fk: `mark:${m.key}` }, title: t('serial.mark_go'), onclick: () => jumpTo(m.key) },
+        h('span', { class: 'ts mono', text: clockText(m.ts) }), h('span', { class: 'mono mt', text: m.text || '—' })),
+      h('button', { type: 'button', class: 'ghost small icon', 'aria-label': t('serial.mark_remove', clockText(m.ts)), title: t('serial.mark_remove', clockText(m.ts)), text: '×', onclick: () => toggleMarkKey(m.key) })))));
+    marksBody.appendChild(h('button', { type: 'button', class: 'ghost small', dataset: { fk: 'marks-clear' }, text: t('serial.marks_clear'), onclick: () => { marks.delete(selected); for (const n of logEl?.querySelectorAll('.marked') || []) n.classList.remove('marked'); renderMarks(); } }));
+  }
+
+  function lineByKey(key) {
+    return linesOf(selected).find((l) => markKey(l) === key) || null;
+  }
+
+  function toggleMark(line) {
+    if (!line || !selected) return;
+    const key = markKey(line);
+    const list = markToggle(marks.get(selected), line);
+    marks.set(selected, list);
+    const on = list.some((m) => m.key === key);
+    logEl?.querySelector(kSel(key))?.classList.toggle('marked', on);
+    renderMarks();
+    ctx.toaster.toast({ title: on ? t('serial.marked', clockText(line.ts)) : t('serial.unmarked', clockText(line.ts)), ms: 1800 });
+  }
+
+  function toggleMarkKey(key) { toggleMark(lineByKey(key)); }
+
+  /** "Mark this moment": the line under the cursor, else the newest line on screen. */
+  function markNow() {
+    if (!selected) return;
+    const shown = shownLines();
+    const visible = view.paused ? shown.slice(0, pausedAt) : shown;
+    const line = (cursorK && lineByKey(cursorK)) || visible[visible.length - 1];
+    if (!line) { ctx.toaster.toast({ title: t('serial.mark_none'), ms: 2500 }); return; }
+    toggleMark(line);
+  }
+
+  function jumpTo(key) {
+    const line = lineByKey(key);
+    if (!line) { ctx.toaster.toast({ title: t('serial.mark_gone'), ms: 3000 }); return; }
+    let node = logEl?.querySelector(kSel(key));
+    if (!node && reveal(line)) node = logEl?.querySelector(kSel(key));
+    if (!node) return;
+    view.follow = false;
+    setCursor(key, node, 'center');
+    node.classList.add('flash');
+    ctx.win.setTimeout?.(() => node.classList.remove('flash'), 1600);
+    logEl.focus?.();
+    updateJump();
+  }
+
+  function setCursor(key, node, block = 'nearest') {
+    if (cursorNode) cursorNode.classList.remove('cursor');
+    cursorK = key;
+    cursorNode = node || null;
+    if (!node) { hideTools(); return; }
+    node.classList.add('cursor');
+    node.scrollIntoView?.({ block });
+    showTools(node);
+  }
+
+  async function copyLine(key) {
+    const line = lineByKey(key);
+    if (line) await copyText(logText([line], false).replace(/\n$/, ''), t('serial.copied_line'));
+  }
+
+  function logKey(ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const stop = () => { ev.preventDefault(); ev.stopPropagation(); };
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const nodes = [...logEl.querySelectorAll('.ln')].filter((n) => n.dataset.k);
+      if (!nodes.length) return;
+      stop();
+      let i = nodes.findIndex((n) => n.dataset.k === cursorK);
+      if (i < 0) i = ev.key === 'ArrowUp' ? nodes.length : -1;
+      i = Math.max(0, Math.min(nodes.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)));
+      view.follow = false;
+      setCursor(nodes[i].dataset.k, nodes[i]);
+      updateJump();
+    } else if ((ev.key === 'c' || ev.key === 'C' || ev.key === 'Enter') && cursorK) {
+      stop();
+      copyLine(cursorK);
+    } else if ((ev.key === 'm' || ev.key === 'M') && cursorK) {
+      stop();
+      toggleMarkKey(cursorK);
+    } else if (ev.key === 'Escape' && cursorK) {
+      stop();
+      setCursor(null, null);
+    }
+  }
+
+  function showTools(node) {
+    if (!toolsEl || !node) return;
+    toolsLine = node.dataset.k;
+    toolsEl.hidden = false;
+    toolsEl._node = node;
+    placeTools();
+  }
+
+  function placeTools() {
+    const node = toolsEl?._node;
+    if (!node || !logEl || toolsEl.hidden) return;
+    const top = node.offsetTop - logEl.scrollTop + logEl.offsetTop;
+    if (!Number.isFinite(top)) return;
+    const visible = top > logEl.offsetTop - 4 && top < logEl.offsetTop + logEl.clientHeight - 8;
+    toolsEl.style.top = `${Math.round(top)}px`;
+    toolsEl.classList.toggle('off', !visible);
+  }
+
+  function hideTools() {
+    if (!toolsEl) return;
+    toolsEl.hidden = true;
+    toolsEl._node = null;
+    toolsLine = null;
+  }
+
+  // ---- suggestions: wrong speed, values that could become a device ----
+
+  function renderSuggest(p) {
+    if (!suggestEl || !p) return;
+    const st = portStatus(p);
+    const lines = linesOf(p.port);
+    const curBaud = p.baud || baudFor(p);
+    const bh = st.isOpen && !dismissed.has(`${p.port}:baud`) ? baudHint(lines, curBaud) : null;
+    let key = '';
+    let seriesKeys = [];
+    if (bh) key = `baud:${curBaud}:${bh.suggest.join(',')}`;
+    else if (st.isOpen && !p.device_id && !adoptOpen && !dismissed.has(`${p.port}:adopt`)) {
+      seriesKeys = metricSeries(lines.slice(-400)).map((x) => x.key);
+      if (seriesKeys.length) key = `adopt:${seriesKeys.join(',')}`;
+    }
+    if (key === suggestKey) return;
+    suggestKey = key;
+    clear(suggestEl);
+    suggestEl.hidden = !key;
+    suggestEl.className = ['suggest', bh ? 'warn' : ''].filter(Boolean).join(' ');
+    if (!key) return;
+    const close = (hint) => h('button', { type: 'button', class: 'ghost small icon', 'aria-label': t('serial.hint_dismiss'), title: t('serial.hint_dismiss'), text: '×',
+      onclick: () => { dismissed.add(`${p.port}:${hint}`); suggestKey = null; renderSuggest(p); } });
+    if (bh) {
+      add(suggestEl,
+        h('span', { class: 'sg-glyph', 'aria-hidden': 'true', text: '?' }),
+        h('span', { class: 'sg-text', title: `${t('serial.garbled_title')} ${t('serial.garbled_body', String(curBaud))}` }, h('strong', { text: t('serial.garbled_title') }), ' ', t('serial.garbled_body', String(curBaud))),
+        bh.suggest.map((b) => h('button', { type: 'button', class: 'small', dataset: { fk: `try-baud:${b}` }, text: t('serial.baud_try', String(b)), onclick: () => setBaud(p, b) })),
+        close('baud'));
+    } else {
+      add(suggestEl,
+        h('span', { class: 'sg-glyph', 'aria-hidden': 'true', text: '≈' }),
+        h('span', { class: 'sg-text', title: `${t('serial.values_title', seriesKeys.slice(0, 4).join(', '))} ${t('serial.values_body')}` }, h('strong', { text: t('serial.values_title', seriesKeys.slice(0, 4).join(', ')) }), ' ', t('serial.values_body')),
+        h('button', { type: 'button', class: 'small primary', dataset: { fk: 'suggest-adopt' }, text: t('serial.make_device'), onclick: () => { adoptOpen = true; renderMonitor(true); } }),
+        close('adopt'));
+    }
+  }
+
+  // ---- plot ----
+
+  const num = (v) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000));
+  const spanText = (ms) => (ms < 60000 ? t('serial.plot_s', ms / 1000) : t('serial.plot_min', ms / 60000));
+  const padRange = (a, b) => (a === b ? [a - 1, b + 1] : [a - (b - a) * 0.06, b + (b - a) * 0.06]);
+
+  function toggleSeries(key) {
+    const hidden = new Set(lay.hidden);
+    if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
+    setLay({ hidden: [...hidden] }, false);
+    renderPlot();
+  }
+
+  /** Moves a paused plot back (−1) or forward (+1) by half a window; moving past the newest value resumes. */
+  function pan(dir) {
+    const span = lay.plotWindow;
+    if (!span) return;
+    const newest = newestTs();
+    if (!view.paused) { view.paused = true; pausedAt = shownLines().length; view.pausedTs = newest; }
+    view.pausedTs += (dir * span) / 2;
+    if (view.pausedTs >= newest) { view.paused = false; view.pausedTs = 0; }
+    renderMonitor(true);
+  }
+
+  function zoom(delta) {
+    setLay({ plotWindow: plotZoom(lay.plotWindow, delta) }, false);
+    renderPlot();
+  }
+
+  function renderPlot() {
+    if (!plotEl) return;
+    const focusFk = plotEl.contains(ctx.doc.activeElement) ? ctx.doc.activeElement?.dataset?.fk : null;
+    const pd = plotData(linesOf(selected), { windowMs: lay.plotWindow, end: view.paused ? view.pausedTs : null, hidden: lay.hidden });
+    clear(plotEl);
+    const winLabel = lay.plotWindow ? t('serial.plot_last', spanText(lay.plotWindow)) : t('serial.plot_all');
+    const icon = (fk, glyph, label, fn, disabled = false) => h('button', { type: 'button', class: 'small icon', dataset: { fk }, 'aria-label': label, title: label, text: glyph, disabled, onclick: fn });
+    plotEl.appendChild(h('div', { class: 'plot-bar' },
+      h('div', { class: 'legend', role: 'group', 'aria-label': t('serial.plot_legend') }, pd.series.map((se) => h('button', {
+        type: 'button', class: ['lg', `tone-${se.tone}`], 'aria-pressed': String(se.visible), dataset: { fk: `lg:${se.key}` }, title: t('serial.plot_toggle', se.key), onclick: () => toggleSeries(se.key),
+      },
+      h('span', { class: 'sw', 'aria-hidden': 'true' }),
+      h('span', { class: 'lk mono', text: se.key }),
+      h('span', { class: 'lv mono', text: num(se.last) }),
+      h('span', { class: 'lr mono', text: `${num(se.min)}–${num(se.max)}` })))),
+      h('span', { class: 'spacer' }),
+      h('div', { class: 'plot-ctl', role: 'group', 'aria-label': t('serial.plot_controls') },
+        icon('plot-back', '‹', t('serial.plot_back'), () => pan(-1), !lay.plotWindow),
+        icon('plot-in', '+', t('serial.plot_in'), () => zoom(-1), lay.plotWindow === 10000),
+        h('span', { class: 'win mono', text: winLabel }),
+        icon('plot-out', '−', t('serial.plot_out'), () => zoom(1), lay.plotWindow === 0),
+        icon('plot-fwd', '›', t('serial.plot_fwd'), () => pan(1), !view.paused || !lay.plotWindow),
+        h('button', { type: 'button', class: ['small', 'toggle'], dataset: { fk: 'plot-scale' }, 'aria-pressed': String(lay.plotScale === 'shared'), title: t('serial.plot_shared_hint'), text: t('serial.plot_shared'),
+          onclick: () => { setLay({ plotScale: lay.plotScale === 'shared' ? 'each' : 'shared' }, false); renderPlot(); } }))));
+    if (!pd.series.length) {
+      plotEl.appendChild(h('div', { class: 'mon-empty' }, h('strong', { text: t('serial.plot_empty_title') }), h('p', { class: 'hint', text: t('serial.plot_empty_body') })));
+      if (focusFk) plotEl.querySelector(fkSel(focusFk))?.focus();
+      return;
+    }
+    const box = h('div', { class: 'plot-box', tabindex: '0', dataset: { fk: 'plot-box' }, 'aria-keyshortcuts': '+ - ArrowLeft ArrowRight', title: t('serial.plot_keys') });
+    plotEl.appendChild(box);
+    const W = Math.max(240, Math.round(box.clientWidth || plotEl.clientWidth || 640));
+    const H = Math.max(90, Math.round(box.clientHeight || 220));
+    const shared = lay.plotScale === 'shared';
+    const ML = shared ? 52 : 10;
+    const MR = 12;
+    const MT = 8;
+    const MB = 20;
+    const pw = W - ML - MR;
+    const ph = H - MT - MB;
+    const span = pd.t1 - pd.t0 || 1;
+    const shownKeys = pd.series.filter((x) => x.visible).map((x) => x.key);
+    const svgEl = s('svg', { class: 'plot-svg', width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('serial.plot_label', shownKeys.join(', ') || '—', winLabel) });
+    // Time axis: seconds (or minutes) before the end of the window.
+    const unit = span >= 180000 ? 60000 : 1000;
+    for (const v of niceTicks(-span / unit, 0, Math.max(2, Math.round(pw / 110)))) {
+      const x = ML + ((v * unit + span) / span) * pw;
+      if (x < ML - 1 || x > ML + pw + 1) continue;
+      svgEl.appendChild(s('line', { class: 'grid', x1: x, x2: x, y1: MT, y2: MT + ph }));
+      const n = String(v).replace('-', '−');
+      const label = v === 0 ? (view.paused ? clockText(pd.t1).slice(0, 8) : t('serial.plot_now')) : unit === 60000 ? t('serial.plot_min', n) : t('serial.plot_s', n);
+      const anchor = v === 0 ? 'end' : x < ML + 24 ? 'start' : 'middle';
+      svgEl.appendChild(s('text', { class: 'tick', x, y: H - 5, 'text-anchor': anchor, text: label }));
+    }
+    // Value axis: labelled when the scale is shared; light quarter lines when each series has its own.
+    const [sy0, sy1] = padRange(pd.yMin, pd.yMax);
+    if (shared) {
+      for (const v of niceTicks(sy0, sy1, Math.max(2, Math.round(ph / 40)))) {
+        const y = MT + ph - ((v - sy0) / (sy1 - sy0)) * ph;
+        svgEl.appendChild(s('line', { class: 'grid', x1: ML, x2: ML + pw, y1: y, y2: y }));
+        svgEl.appendChild(s('text', { class: 'tick', x: ML - 6, y: y + 4, 'text-anchor': 'end', text: num(v) }));
+      }
+    } else {
+      for (const f of [0, 0.25, 0.5, 0.75, 1]) svgEl.appendChild(s('line', { class: 'grid', x1: ML, x2: ML + pw, y1: MT + ph * f, y2: MT + ph * f }));
+    }
+    const g = s('g', { transform: `translate(${ML} ${MT})` });
+    for (const se of pd.series) {
+      if (!se.visible || !se.points.length) continue;
+      const [y0, y1] = shared ? [sy0, sy1] : padRange(se.min, se.max);
+      g.appendChild(s('polyline', { class: `pl tone-${se.tone}`, points: plotPoints(se.points, pd.t0, pd.t1, y0, y1, pw, ph) }));
+    }
+    svgEl.appendChild(g);
+    const cross = s('line', { class: 'cross', x1: 0, x2: 0, y1: MT, y2: MT + ph, visibility: 'hidden' });
+    svgEl.appendChild(cross);
+    const readout = h('div', { class: 'readout', hidden: true });
+    const hide = () => { cross.setAttribute('visibility', 'hidden'); readout.hidden = true; };
+    svgEl.addEventListener('pointermove', (ev) => {
+      const r = svgEl.getBoundingClientRect?.();
+      if (!r) return;
+      const x = ev.clientX - r.left;
+      if (x < ML || x > ML + pw) return hide();
+      const ts = pd.t0 + ((x - ML) / pw) * span;
+      cross.setAttribute('x1', String(x));
+      cross.setAttribute('x2', String(x));
+      cross.setAttribute('visibility', 'visible');
+      clear(readout);
+      readout.appendChild(h('span', { class: 'ts mono', text: clockText(ts) }));
+      for (const v of valuesAt(pd.series.filter((se) => se.visible), ts)) {
+        readout.appendChild(h('span', { class: ['rv', `tone-${v.tone}`] }, h('span', { class: 'sw', 'aria-hidden': 'true' }), h('span', { class: 'mono', text: `${v.key} ${v.value === null ? '—' : num(v.value)}` })));
+      }
+      readout.hidden = false;
+      readout.style.left = `${Math.round(Math.min(x + 12, W - 180))}px`;
+    });
+    svgEl.addEventListener('pointerleave', hide);
+    svgEl.addEventListener('wheel', (ev) => { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1 : -1); }, { passive: false });
+    box.addEventListener('keydown', (ev) => {
+      const k = ev.key;
+      if (k === '+' || k === '=') zoom(-1);
+      else if (k === '-' || k === '_') zoom(1);
+      else if (k === 'ArrowLeft') pan(-1);
+      else if (k === 'ArrowRight' && view.paused) pan(1);
+      else return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    add(box, svgEl, readout);
+    if (focusFk) plotEl.querySelector(fkSel(focusFk))?.focus();
   }
 
   function updateJump() {
@@ -687,7 +1278,7 @@ export function mountSerial(ctx) {
     if (!liveEl) return;
     clear(liveEl);
     const series = metricSeries(linesOf(selected));
-    // The side column is there only while there is something to plot; the toggle stays in the bar.
+    // The side column is there only while there is something to plot; the toggle stays in the View menu.
     liveEl.hidden = !series.length;
     liveEl.parentNode?.classList.toggle('with-live', series.length > 0);
     liveEl.appendChild(h('h3', { class: 'section-title', text: t('serial.live_title') }));
@@ -705,6 +1296,7 @@ export function mountSerial(ctx) {
         s('svg', { class: 'm-spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': t('serial.live_spark', m.key, m.points.length) },
           pts ? s('polyline', { points: pts }) : null)));
     });
+    liveEl.appendChild(h('button', { type: 'button', class: 'small', dataset: { fk: 'live-plot' }, text: t('serial.live_open_plot'), onclick: () => setLay({ mode: 'plot' }) }));
     liveEl.appendChild(h('p', { class: 'hint', text: t('serial.live_hint') }));
   }
 
@@ -722,13 +1314,15 @@ export function mountSerial(ctx) {
     const nf = (n) => n.toLocaleString(ctx.t.lang || undefined);
     clear(statusEl);
     const part = (text, cls) => h('span', { class: ['sb', cls], text });
-    add(statusEl, 
+    const nMarks = (marks.get(p.port) || []).length;
+    add(statusEl,
       part(`${sb.glyph} ${stateWord(p)}`, `st-${sb.state}`),
       part(sb.baud ? t('serial.baud_n', String(sb.baud)) : t('serial.baud_n', String(baudFor(p)))),
       part(t('serial.sb.lines', nf(sb.lines))),
       portStatus(p).isOpen ? part(t('serial.sb.rate', nf(sb.rate))) : null,
       portStatus(p).isOpen ? part(t('serial.sb.last', fmtAge(sb.lastAgeMs))) : null,
       h('span', { class: 'spacer' }),
+      nMarks ? part(t('serial.marks_n', nMarks), 'muted') : null,
       view.paused ? part(t('serial.sb.paused'), 'warn') : null,
       !view.follow && !view.paused && sb.lines ? part(t('serial.sb.scrolled'), 'muted') : null);
   }
@@ -770,8 +1364,21 @@ export function mountSerial(ctx) {
     /** For the end-to-end test and the screenshot tool: select a port, optionally (un)folding its card. */
     select(port, opts = {}) { if (ctx.store.state.ports.has(port)) select(port, opts); },
     isExpanded: (port) => expanded.has(port),
-    logText: () => logText(shownLines(), view.timestamps),
-    view: () => ({ ...view, history: history.slice() }),
+    logText: () => logText(shownLines(), lay.time !== 'off'),
+    view: () => ({ ...view, history: history.slice(), layout: { ...lay }, marks: (marks.get(selected) || []).slice() }),
+    /** Ctrl+M: mark the line under the cursor, or the newest one. */
+    mark: () => markNow(),
+    /** For the tests and the screenshot tool: change the selected port's layout (as the View menu does). */
+    setLayout(patch) { setLay(patch || {}); },
+    /** For the tests and the screenshot tool: type into the search box, in Filter or Find mode. */
+    search(query, { find = lay.find, step = 0 } = {}) {
+      view.filter = String(query || '');
+      view.cur = -1;
+      if (find !== lay.find) setLay({ find }, false);
+      renderMonitor(true);
+      for (let i = 0; i < step; i++) stepFind(1);
+    },
+    jumpToMark: (key) => jumpTo(key),
   };
   ctx.serialView = api;
   return api;

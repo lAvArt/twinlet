@@ -41,6 +41,7 @@ Column {
   readonly property int matchCount: root.host && root.host.serialFilter !== "" ? Model.serialRows(allLines, root.host.serialFilter).length : 0
   readonly property var series: chart ? Model.metricSeries(allLines, 4, 40) : []
   readonly property var bar: Model.statusBar(selected, allLines, root.host ? root.host.now : 0)
+  readonly property var baudHint: isOpen ? Model.baudHint(allLines, (selected && selected.baud) || baud) : null
   readonly property bool editing: sendField.activeFocus || filterField.activeFocus || nameField.activeFocus
 
   readonly property var bauds: [115200, 9600, 57600, 230400, 460800, 921600, 74880, 19200, 38400]
@@ -135,6 +136,7 @@ Column {
     if (kind === "error") return root.host.urgent
     if (kind === "tx") return root.host.accent
     if (kind === "info") return root.host.faint
+    if (kind === "boot") return root.host.dim
     return root.host.fg
   }
 
@@ -727,6 +729,34 @@ Column {
         color: root.host ? root.host.dim : "white"
         font.family: root.host ? root.host.uiFont : Style.font.family
         font.pixelSize: Style.font.caption
+      }
+    }
+
+    // Garbled text usually means another speed. Trying one only reopens the
+    // port (Model.baudHint); nothing is written to the board.
+    Flow {
+      width: parent.width
+      spacing: Style.space(4)
+      visible: !!root.baudHint
+      PlainText {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: root.host && root.baudHint ? root.host.t("serial.garbled").arg(String((root.selected && root.selected.baud) || root.baud)) : ""
+        color: root.host ? root.host.fg : "white"
+        font.family: root.host ? root.host.uiFont : Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+      Repeater {
+        model: root.baudHint ? root.baudHint.suggest : []
+        delegate: Button {
+          required property var modelData
+          text: root.host ? root.host.t("serial.tryBaud").arg(String(modelData)) : ""
+          foreground: root.host ? root.host.fg : "white"
+          fontFamily: root.host ? root.host.uiFont : Style.font.family
+          fontSize: Style.font.bodySmall
+          onClicked: { root.baud = modelData; if (root.selected) root.service.openPort(root.selected.port, modelData, false) }
+          Accessible.name: text
+        }
       }
     }
 

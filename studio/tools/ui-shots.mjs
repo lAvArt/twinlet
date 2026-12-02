@@ -166,13 +166,83 @@ try {
       else await click(`.port[data-port="${port}"]`);
       await sleep(350);
     };
+    // Studios with the per-port layout (second UI pass) get the extra serial scenes; older copies (--studio) skip them.
+    const layoutApi = await evaluate(`typeof window.__twinlet.ctx.serialView?.setLayout === 'function'`);
+    const layout = async (patch) => { await evaluate(`window.__twinlet.ctx.serialView.setLayout(${JSON.stringify(patch)})`); await sleep(250); };
+    const DEFAULT_LAYOUT = { mode: 'log', wrap: true, time: 'clock', hex: false, boot: 'dim', chart: true, find: false, plotWindow: 60000, plotScale: 'each', hidden: [] };
     await pick('/dev/ttyACM0', false);
+    if (layoutApi) { await layout(DEFAULT_LAYOUT); await evaluate(`window.__twinlet.ctx.serialView.search('')`); }
     await shot(`${theme}-serial-open`);
+    if (layoutApi) {
+      const menuOpen = (name, on) => evaluate(`(() => { const d = document.querySelector('details.menu[data-menu="${name}"]'); if (d) d.open = ${on}; })()`);
+      // Plot: every series on one time axis.
+      await layout({ mode: 'plot' });
+      await sleep(250);
+      await shot(`${theme}-serial-plot`);
+      await layout({ plotScale: 'shared', hidden: ['light'] });
+      await shot(`${theme}-serial-plot-shared`);
+      await layout(DEFAULT_LAYOUT);
+      // Find with next/previous, two marks, the marks menu open.
+      await evaluate(`(() => { const v = window.__twinlet.ctx.serialView; v.search('hum=37', { find: true, step: 3 }); })()`);
+      await evaluate(`(() => { const s = window.__twinlet.store; const ls = s.state.serial.get('/dev/ttyACM0').lines; const v = window.__twinlet.ctx.serialView;
+        document.querySelector('.log').focus(); v.mark(); })()`);
+      await evaluate(`(() => { const s = window.__twinlet.store; const ls = s.state.serial.get('/dev/ttyACM0').lines; const v = window.__twinlet.ctx.serialView;
+        const k = 's' + ls.find((l) => l.dir === 'tx').seq; const n = document.querySelector('.log [data-k="' + k + '"]'); n && n.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); })()`);
+      await sleep(200);
+      await menuOpen('marks', true);
+      await sleep(200);
+      await shot(`${theme}-serial-find-marks`);
+      await menuOpen('marks', false);
+      await evaluate(`window.__twinlet.ctx.serialView.search('', { find: false })`);
+      // Boot lines folded, times since the first line, the View menu open.
+      await layout({ boot: 'fold', time: 'since' });
+      await evaluate(`(() => { const l = document.querySelector('.log'); l.scrollTop = 0; l.dispatchEvent(new WheelEvent('wheel')); })()`);
+      await menuOpen('view', true);
+      await sleep(200);
+      await shot(`${theme}-serial-boot-view-menu`);
+      await menuOpen('view', false);
+      // Garbled text (a board printing at 9600 read at 115200): the speed hint and the bytes in hex.
+      // The port is read afresh: everything on screen is what a wrong speed looks like.
+      await evaluate(`(() => { const s = window.__twinlet.store; const r = s.state.serial.get('/dev/ttyACM0'); r.clear(); const v = window.__twinlet.ctx.serialView; v.select('/dev/ttyUSB0'); v.select('/dev/ttyACM0', { expand: false });
+        const ls = ${JSON.stringify(scenes.garbled || [])}.map((l, i) => ({ seq: 900 + i, ts: Date.now() + l.dt, dir: l.dir, text: l.text })); s.notify('serial.line', { port: '/dev/ttyACM0', lines: ls }); })()`);
+      await layout({ ...DEFAULT_LAYOUT, hex: true });
+      await shot(`${theme}-serial-garbled-hex`);
+      // The drawer at the two window sizes the owner uses most (logical pixels), with the scene's lines back.
+      await layout(DEFAULT_LAYOUT);
+      await evaluate(`(() => { const s = window.__twinlet.store; s.state.serial.get('/dev/ttyACM0').clear(); s.notify('serial.line', { port: '/dev/ttyACM0', lines: ${JSON.stringify(lines['/dev/ttyACM0'])} }); })()`);
+      for (const [w, hgt] of [[1280, 720], [1600, 1000]]) {
+        await page('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
+        await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyACM0', { expand: false })`);
+        await sleep(400);
+        await shot(`${theme}-serial-${w}x${hgt}`);
+        await layout({ mode: 'plot' });
+        await sleep(300);
+        await shot(`${theme}-serial-plot-${w}x${hgt}`);
+        await layout(DEFAULT_LAYOUT);
+      }
+      await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await sleep(300);
+    }
     await pick('/dev/ttyUSB0', true);
     await shot(`${theme}-serial-no-access`);
     if (api) await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyUSB0', { expand: false })`);
     await pick('/dev/ttyACM1', true);
     await shot(`${theme}-serial-which-board`);
+    if (layoutApi) {
+      // Sketch drawer: nothing picked yet, then the mock's example sketch open, aimed at the open port.
+      if (api) await evaluate(`window.__twinlet.ctx.serialView.select('/dev/ttyACM1', { expand: false })`);
+      await evaluate(`window.__twinlet.ctx.drawer.open('sketch', { port: '/dev/ttyACM0', board: 'esp32:esp32:esp32s3' })`);
+      await sleep(700);
+      await shot(`${theme}-sketch-empty`);
+      const opened = await evaluate(`(() => { const r = document.querySelector('.sketch-list .row'); if (r) r.click(); return !!r; })()`);
+      if (opened) {
+        await waitFor(`!!document.querySelector('.code-box textarea') && document.querySelector('.code-box textarea').value.length > 0`, 3000);
+        await sleep(300);
+        await shot(`${theme}-sketch-open`);
+      }
+      await evaluate(`window.__twinlet.ctx.drawer.open('serial')`);
+      await sleep(400);
+    }
     await evaluate(`window.__twinlet.store.notify('serial.ports_changed', { ports: [] })`);
     await evaluate(`(() => { const s = window.__twinlet.store; for (const r of s.state.serial.values()) r.clear(); s.update(['ports'], (st) => st.ports.clear()); })()`);
     await sleep(300);

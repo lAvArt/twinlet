@@ -69,6 +69,25 @@ both('historyStep', S.historyStep, P.historyStep, [[['a', 'b'], 2, -1], [['a', '
 both('quickSends', S.quickSends, P.quickSends, [[['a', 'b', 'c', 'd', 'e', 'f']], [['a'], 3], [[]]]);
 both('writeParams', S.writeParams, P.writeParams, [['/dev/x', 'hi', 'lf'], ['/dev/x', 'hi', 'crlf'], ['/dev/x', 'hi', 'cr'], ['/dev/x', '', 'none'], ['/dev/x', 'x'.repeat(2500), 'crlf'], ['/dev/x', 'a', 'bogus']]);
 both('statusBar', S.statusBar, P.statusBar, ports.map((p) => [p, lines, NOW]));
+
+// Second pass: boot-ROM lines, times, bytes, wrong-speed hint, find, marks, boot folding.
+const bootTexts = ['ESP-ROM:esp32s3-20210327', 'rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)', 'mode:DIO, clock div:1', ' ets Jan  8 2013,rst cause:2, boot mode:(3,6)',
+  'load 0x4010f000, len 3460, room 16', 'tail 4', 'chksum 0xcc', 'rst:0xf (BROWNOUT_RST)', 'I (31) boot: ESP-IDF v5.1', 'I (312) wifi: x', 'entry 0x403c98d0', 'ets Jun  8 2016 00:22:57'];
+const garbled = Array.from({ length: 6 }, (_, i) => ({ seq: i, ts: i, dir: 'rx', text: `\\xff\\xfe${i}\\x80\\x00a\\x13\\x99\u0001�q\\xa0` }));
+both('isBootLine', S.isBootLine, P.isBootLine, [...bootTexts, ...texts].map((t) => [{ dir: 'rx', text: t }]).concat([[{ dir: 'tx', text: 'ESP-ROM:x' }], [null]]));
+both('classifyLine (boot)', S.classifyLine, P.classifyLine, bootTexts.map((t) => [{ dir: 'rx', text: t }]));
+both('durationText', S.durationText, P.durationText, [[0], [250], [12345], [62345], [3723456], [-1500], [NaN]]);
+both('timeText', S.timeText, P.timeText, [['clock', NOW, null, null], ['since', NOW + 1500, NOW, null], ['delta', NOW + 1500, NOW, NOW + 1000], ['delta', NOW, NOW, null], ['since', NOW, null, null]]);
+both('lineBytes', S.lineBytes, P.lineBytes, [['Hi'], ['\\xff\\x00'], ['é€😀'], ['\\xzz'], [''], [null]]);
+both('hexText', S.hexText, P.hexText, [['Hi\r'], ['\\xff\\xfeok'], ['x'.repeat(300)], ['x'.repeat(300), 8], ['']]);
+same('COMMON_BAUDS', () => assert.deepStrictEqual(P.COMMON_BAUDS, S.COMMON_BAUDS));
+both('garbleScore', S.garbleScore, P.garbleScore, [[lines], [garbled], [garbled, 2], [[]]]);
+both('baudHint', S.baudHint, P.baudHint, [[lines, 115200], [garbled, 115200], [garbled, 9600], [[], 115200]]);
+both('findMatches', S.findMatches, P.findMatches, [[lines, 'temp'], [lines, 'ESP'], [lines, ''], [[], 'x']]);
+both('stepMatch', S.stepMatch, P.stepMatch, [[0, -1, 1], [5, -1, 1], [5, -1, -1], [5, 4, 1], [5, 0, -1], [5, 2, 1], [5, 9, 1]]);
+both('markKey', S.markKey, P.markKey, [[lines[0]], [{ seq: null, ts: 5, text: 'note' }], [null]]);
+both('markToggle', S.markToggle, P.markToggle, [[[], lines[3]], [S.markToggle([], lines[3]), lines[3]], [S.markToggle(S.markToggle([], lines[9]), lines[3]), lines[1]], [[], null], [S.markToggle(S.markToggle([], lines[1]), lines[2]), lines[3], 2]]);
+both('foldBoot', S.foldBoot, P.foldBoot, [[lines], [lines, 10], [[]], [bootTexts.map((t, i) => ({ seq: i, ts: i, dir: 'rx', text: t }))]]);
 both('deviceAttention', SM.deviceAttention, P.deviceAttention, [...scenes.devices.map((d) => [d, scenes.rules]), [null, []], [scenes.devices[1], []]]);
 both('transportBadge', SM.transportBadge, P.transportBadge, [...scenes.devices.map((d) => [d]), [null], [{ transport: {} }]]);
 both('contextState', SM.contextState, P.contextState, [
