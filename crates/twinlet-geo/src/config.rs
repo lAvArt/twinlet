@@ -26,7 +26,8 @@ pub struct GeoOptions {
     pub geocoder: Option<String>,
     /// Largest area one Overpass request may cover.
     pub max_area_km2: f64,
-    /// Overpass server-side timeout (the `[timeout:25]` of the query) plus slack for the transfer.
+    /// Overpass server-side timeout (the `[timeout:25]` of the query) plus slack for queueing and the transfer: a
+    /// dense 3 km² city centre took 33 s to its first byte on a busy day (2026-12-02), so 40 s was too tight.
     pub request_timeout: Duration,
     /// Retries after 429/504 before giving up with UPSTREAM_BUSY.
     pub max_retries: u32,
@@ -50,7 +51,7 @@ impl GeoOptions {
             overpass_endpoints: vec![OVERPASS_DEFAULT.to_string()],
             geocoder: Some(NOMINATIM_DEFAULT.to_string()),
             max_area_km2: 4.0,
-            request_timeout: Duration::from_secs(40),
+            request_timeout: Duration::from_secs(90),
             max_retries: 2,
             backoff: Duration::from_secs(5),
             max_backoff: Duration::from_secs(60),
