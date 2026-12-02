@@ -18,6 +18,7 @@ import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
 import { throttle } from './lib/city.js';
 import { createApprovals } from './ui/approval.js';
 import { mountCity } from './ui/city.js';
+import { mountMembership } from './ui/contexts.js';
 import { createToaster, prompt } from './ui/common.js';
 import { mountDialogs } from './ui/dialogs.js';
 import { mountEvents } from './ui/events.js';
@@ -249,11 +250,14 @@ async function main() {
     async contexts() {
       try {
         const r = await ctx.rpc.call('context.list', {});
-        store.update(['contexts'], (s) => { s.contexts = new Map((r.contexts || []).map((c) => [c.id, c])); });
+        store.update(['contexts', 'contexts:loaded'], (s) => { s.contexts = new Map((r.contexts || []).map((c) => [c.id, c])); });
         for (const c of r.contexts || []) {
           ctx.rpc.call('context.summary', { context_id: c.id, window_s: 300 }).then((sm) => store.update(['summaries'], (s) => s.summaries.set(c.id, sm))).catch(() => {});
         }
       } catch (err) { ctx.toaster.error(err); }
+    },
+    summary(id) {
+      return ctx.rpc.call('context.summary', { context_id: id, window_s: 300 }).then((sm) => store.update(['summaries'], (s) => s.summaries.set(id, sm))).catch(() => {});
     },
     async rules() {
       try {
@@ -349,6 +353,7 @@ async function main() {
   ctx.drawerSize = { apply: applyDrawer, set: (px, max = false) => { size.px = px; size.max = max; applyDrawer(); } };
 
   // ----- panels -----
+  mountMembership(ctx);
   const sidebar = mountSidebar(ctx);
   mountInspector(ctx);
   const serial = mountSerial(ctx);
@@ -439,6 +444,29 @@ async function main() {
       if (e.type?.startsWith('rule_')) refresh.rules();
     }
   });
+  // The members of the selected context stand out on the map (a view extension until the bridge has it: request U1).
+  let lit = '';
+  store.subscribe((changes, s) => {
+    if (!changes.some((c) => c === 'selection' || c === 'members' || c === 'devices')) return;
+    const ids = s.selection?.kind === 'context' ? ctx.membership.membersOf(s.selection.id).map((m) => m.device_id) : null;
+    const key = ids ? ids.join(',') + '|' + s.selection.id : '';
+    if (key === lit) return;
+    lit = key;
+    try { map.ext?.setHighlight?.(ids); } catch { /* plan view: no highlight */ }
+  });
+
+  // Menus (<details class="menu">): a click elsewhere or Esc closes them; choosing an item closes the top bar's.
+  doc.addEventListener('click', (ev) => {
+    for (const m of doc.querySelectorAll('details.menu[open]')) if (!m.contains(ev.target)) m.removeAttribute('open');
+    const item = ev.target?.closest?.('#top-more-items button');
+    if (item) ctx.el('top-more').removeAttribute('open');
+  });
+  doc.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    const m = ev.target?.closest?.('details.menu[open]');
+    if (m) { ev.preventDefault(); ev.stopPropagation(); m.removeAttribute('open'); m.querySelector('summary')?.focus(); }
+  }, true);
+
   // map.focus from an agent or the CLI: move the camera as asked.
   store.subscribe((changes, s) => {
     if (!changes.includes('focus') || !s.focus) return;
@@ -455,7 +483,7 @@ async function main() {
       call('system.status'), call('device.list'), call('telemetry.latest'), call('context.list'), call('rule.list'),
       call('approval.list'), call('theme.show'), call('map.show'), call('model.list'), call('serial.ports'), call('event.list', { limit: 200 }), call('sim.list'),
     ]);
-    store.update(['status', 'devices', 'telemetry', 'contexts', 'rules', 'approvals', 'theme', 'map:areas', 'models', 'ports', 'events', 'sims'], (s) => {
+    store.update(['status', 'devices', 'telemetry', 'contexts', 'contexts:loaded', 'rules', 'approvals', 'theme', 'map:areas', 'models', 'ports', 'events', 'sims'], (s) => {
       s.status = status;
       if (devices) { s.devices = new Map(); for (const d of devices.devices || []) upsertDevice(s, d); }
       if (latest) addSamples(s, latest.samples);

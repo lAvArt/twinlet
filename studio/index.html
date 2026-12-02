@@ -19,10 +19,15 @@
     <span id="demo-chip" class="chip demo" hidden></span>
     <span id="jobs" class="jobs" role="status" aria-live="polite"></span>
     <span class="spacer"></span>
-    <span id="approval-badge" class="approval-badge" hidden></span>
+    <button type="button" id="approval-badge" class="approval-badge" hidden></button>
     <button type="button" id="btn-settings" class="ghost" data-i18n="top.settings">Settings</button>
-    <button type="button" id="btn-shortcuts" class="ghost" aria-keyshortcuts="?" data-i18n="top.shortcuts">Shortcuts</button>
-    <button type="button" id="btn-about" class="ghost" aria-keyshortcuts="F1" data-i18n="top.about">About</button>
+    <details id="top-more" class="menu top-more" data-menu="top">
+      <summary class="menu-btn" data-fk="menu:top" data-i18n="top.more" aria-label="More">More</summary>
+      <div id="top-more-items" class="menu-body" role="menu">
+        <button type="button" id="btn-shortcuts" role="menuitem" class="ghost" aria-keyshortcuts="?" data-i18n="top.shortcuts">Keyboard shortcuts</button>
+        <button type="button" id="btn-about" role="menuitem" class="ghost" aria-keyshortcuts="F1" data-i18n="top.about">About Twinlet</button>
+      </div>
+    </details>
   </header>
 
   <aside id="sidebar" class="sidebar" aria-label="Devices and contexts">
@@ -42,7 +47,7 @@
       <div id="context-empty" class="empty" hidden></div>
     </section>
     <div class="side-actions">
-      <button type="button" id="btn-new-sim" data-i18n="side.new_sim">New simulated device</button>
+      <button type="button" id="btn-new-sim" class="primary" data-i18n="side.new_sim">Add a simulated device</button>
       <button type="button" id="btn-new-context" aria-keyshortcuts="C" data-i18n="side.new_context">Draw a context</button>
     </div>
   </aside>
@@ -64,7 +69,6 @@
         <button type="button" role="tab" id="tab-events" aria-controls="pane-events" aria-keyshortcuts="V" data-drawer="events" data-i18n="drawer.events">Events</button>
       </div>
       <span class="spacer"></span>
-      <span class="drawer-keys" aria-hidden="true">L · E · V</span>
       <button type="button" id="drawer-max" class="ghost small" aria-pressed="false" data-i18n="drawer.maximise">Maximise</button>
     </div>
     <div id="pane-serial" class="pane" role="tabpanel" aria-labelledby="tab-serial" hidden></div>

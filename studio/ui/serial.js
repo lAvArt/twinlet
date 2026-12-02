@@ -16,6 +16,7 @@ import {
   lineMatches, logFileName, logText, markKey, markToggle, matchSegments, metricSeries, niceTicks, normaliseLayout, plotData,
   plotPoints, plotZoom, portShortName, portStatus, quickSends, shownText, statusBar, stepMatch, timeText, usbId, valuesAt, writeParams,
 } from '../lib/monitor.js';
+import { rerender } from '../lib/dom.js';
 import { ring, setPorts } from '../lib/store.js';
 import { BAUD_RATES, DEFAULT_BAUD } from '../lib/version.js';
 
@@ -194,27 +195,21 @@ export function mountSerial(ctx) {
     });
   }
 
-  function keepFocus(container, fn) {
-    const key = container.contains(ctx.doc.activeElement) ? ctx.doc.activeElement?.dataset?.fk : null;
-    fn();
-    if (key) container.querySelector(fkSel(key))?.focus();
-  }
-
+  // The port cards are patched in place (lib/dom.js): a card being read, the focused button and the list's scroll
+  // position survive port changes (re-focusing a rebuilt card used to scroll it back into view).
   function renderPorts() {
-    keepFocus(portsEl, () => {
-      clear(portsEl);
+    rerender(portsEl, () => {
       const ports = portList();
       portsCol.classList.toggle('none', !ports.length);
       if (!ports.length) {
-        portsEl.appendChild(h('li', { class: 'empty-state' },
+        return [h('li', { class: 'empty-state', dataset: { key: 'empty' } },
           h('strong', { text: t('serial.none_title') }),
           h('p', { text: t('serial.none_body') }),
-          h('p', { class: 'hint', text: t('serial.none_hint') })));
-        return;
+          h('p', { class: 'hint', text: t('serial.none_hint') }))];
       }
       if (!selected || !ctx.store.state.ports.has(selected)) selected = (ports.find((p) => p.state === 'monitor' || p.state === 'device') || ports[0]).port;
-      for (const p of ports) portsEl.appendChild(portCard(p));
-    });
+      return ports.map((p) => portCard(p));
+    }, portsCol);
   }
 
   function portCard(p) {
@@ -235,7 +230,7 @@ export function mountSerial(ctx) {
     h('span', { class: ['pc-board', bl.ask && 'ask'], text: bl.text }),
     h('span', { class: ['pc-state', `st-${st.key}`], text: stateWord(p) }),
     h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }));
-    return h('li', { class: ['port', isSel && 'selected', open && 'expanded', `st-${st.key}`], dataset: { port: p.port } },
+    return h('li', { class: ['port', isSel && 'selected', open && 'expanded', `st-${st.key}`], dataset: { port: p.port, key: `li:port:${p.port}` } },
       h('div', { class: 'pc-row' }, head, primaryButton(p)),
       open ? portDetail(p, detailId) : null);
   }
@@ -300,7 +295,7 @@ export function mountSerial(ctx) {
     }
     const likely = b.likely || b.candidates[0];
     const others = b.candidates.filter((c) => c !== likely);
-    const other = h('select', { 'aria-label': t('serial.board_other'), dataset: fk('other'), onchange: () => { if (other.value === '-') pickBoard(p, null); else if (other.value) pickBoard(p, other.value); } },
+    const other = h('select', { 'aria-label': t('serial.board_other'), dataset: fk('other'), onchange: (ev) => { const v = ev.target.value; if (v === '-') pickBoard(p, null); else if (v) pickBoard(p, v); } },
       h('option', { value: '', text: t('serial.board_other') }),
       others.map((c) => h('option', { value: c.fqbn, text: c.name })),
       h('option', { value: '-', text: t('serial.something_else') }));
