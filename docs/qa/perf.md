@@ -10,5 +10,25 @@
 | Real compile of `blink-report` for ESP32-S3 (warm core) | ≈ 30 s | tests/e2e/full-flow.sh |
 | `map.snapshot` of the demo area, 1024×640, SwiftShader | ≈ 2 s | tests/e2e/conformance.sh timing |
 
+## City demo and hundreds of devices (measured 2026-12-02, release binary, same laptop, `docs/qa/city-perf.sh`)
+
+Sandbox daemon, 15 s warm-up, 40 s sample, replays at 3 s per recorded step. "Synthetic 300" is
+`demo/tools/city-scale.py` (copies of the real replays at moved positions, no contexts or rules).
+
+| Workspace | Online | Daemon CPU (one core) | Daemon RSS / PSS | Simulators: CPU, PSS total, threads | Database growth |
+| --- | --- | --- | --- | --- | --- |
+| City demo, 23 sensors, 10 contexts, 20 rules | 23/23 | 8.8 % | 28.6 / 19.0 MiB | 0.07 %, 54 MiB, 46 | 306 KiB/min |
+| Synthetic 300 replayed devices | 300/300 | 10.1 % | 40.4 / 30.5 MiB | 0.5 %, 603 MiB, 600 | 1.5 MiB/min |
+| Same two, before `sim run` went single-threaded | 23/23, 300/300 | 7.8 %, 8.6 % | 28.4, 39.9 MiB RSS | 61.5 MiB / 506 threads; 699 MiB / 6,600 threads | as above |
+
+The daemon keeps up (about 100 samples a second at 300 devices for 10 % of a core). What grows is the one process per
+simulator: about 2 MiB PSS each now (was 2.3 MiB and 22 threads). Hundreds of replayed devices therefore cost a few
+hundred MiB; batching several simulators into one process is request C9 in `docs/design/10-requests-CITY.md`.
+
+Studio with the city loaded (headless Chromium, SwiftShader, 1440×900, `studio/tools/city-shots.sh`): zoomed out the
+map draws 0 DOM markers, 9 GPU dots and 2 cluster chips (14 devices inside them); zoomed in on the nine co-located
+Haymarket sensors, 9 DOM markers fanned out and 14 dots. Idle 60 fps, a continuous rotation with one `setCamera`
+per frame 13 fps (CPU rendering), label layout 0.25 ms per pass, JS heap 33.8 MiB. A real GPU is not measured.
+
 Not measured: studio frames per second and memory in a visible window (no window may be opened during QA), and an open
 real serial port (no real port may be touched). Both belong to the owner's manual session.

@@ -49,6 +49,7 @@ fn headings(topic: &str) -> &'static [&'static str] {
         ],
         "contexts" => &[
             "Recipe: place on the map",
+            "Recipe: the Newcastle city demo",
             "Recipe: build a context and a rule",
             "Recipe: test a rule",
         ],

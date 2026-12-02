@@ -19,7 +19,7 @@
 ## Commands that pass
 
 ```
-node --test studio/test/ studio/map/test/     # 128 + 32 tests
+node --test studio/test/ studio/map/test/     # 136 + 37 tests
 studio/test/e2e.sh                            # 65 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
 studio/tools/ui-shots.sh [--tag before|after] # Serial drawer, sketch drawer + device list, dark/light, into docs/qa/out/ui/
 studio/tools/map-shots.sh [--tag T]           # map scenes, styles, plan view, frame rate, into docs/qa/out/ui/
@@ -100,6 +100,32 @@ opened on the desktop). Figures: `docs/qa/out/ui/after2-map-perf.json`.
   column header, striped bar for a job without a percentage.
 - No DTR/RTS indicator: the contract does not expose the line state (request S1 in `docs/design/10-requests-UI2.md`,
   with S2–S4).
+
+## City demo pass (2026-12-02): Load all of Newcastle, and hundreds of devices
+
+- **Load** (`ui/city.js`): the empty map card's **Load all of Newcastle** and the top bar's **City demo** open a dialog
+  that says what is fetched (about 11 MB from the Observatory's public API, three building areas from OpenStreetMap),
+  the labels and the credit, and the internet setting when it is off. Load runs `workspace.import {"path":
+  "demo-city"}` on an `RpcClient` of its own, subscribed to `jobs`, so the card shows `job.progress` and **Cancel**
+  closes that connection (the daemon stops; the next load continues). Then `map.fetch_area` for the three tiles
+  (`lib/city.js` `CITY.tiles`), one at a time, with an honest summary and **Fetch missing buildings**. Errors are
+  worded per code (`cityErrorKey`). Importers (`loadDemo` too) wait for `ctx.ready` and call `ctx.refresh.devices()`.
+- **Map** (`map/index.js`, `map/cluster.js`): above 20 devices, GPU dots (`devices:dots`, state colours) and cluster
+  chips (DOM, counts, alert edge, click zooms) below zoom 14.5; DOM markers only for devices in view above it (≤150,
+  nearest the middle); devices that share a position fanned out on a ring; a dot under the pointer shows a tooltip
+  and a click selects it. `ext.setHeat`, `ext.flyTo`, `ext.cameraFor`, `ext.stop`, `ext.lod` (requests C5, C6).
+- **Toolbar** (a fourth group): **Fit city** (a slow fly-over to the city's extent, tilted), **Tour** (off by default;
+  contexts in a walking loop, lingering on alerts; any key, click or wheel stops it), **Heat** (`H`; a panel picks the
+  metric; robust 5th–95th percentile domain; a legend strip with the range). The plan view has no `ext` for these.
+- **Legend and list**: type chips (air quality, weather, water, noise, bee hives, other) shared by the legend and the
+  list (`ctx.kindFilter`, remembered as `twinlet.kinds`); lists over 20 devices are grouped by context (folded; groups
+  with an alert or the selection open themselves; search opens all; remembered as `twinlet.sidebar.groups`).
+- **Repaints**: markers from telemetry alone at most twice a second, the list at most once a second.
+- **Coverage note** (bottom right): sensors, their spread, building areas present, "recorded, replayed, not live,
+  silent sensors are not shown". Context badges prefer NO2, then PM2.5, then temperature.
+- Tests: `test/city.test.js` (tiles equal to the Rust constants, kinds, heat domain, tour order, coverage, error
+  words, grouping, throttle), `map/test/cluster.test.mjs`. End to end with screenshots against a sandbox daemon:
+  `studio/tools/city-shots.sh <raw-dir> [--network] [--overpass-cache DIR]` → `docs/qa/out/city/` (17 checks).
 
 ## Stubbed or interim
 
