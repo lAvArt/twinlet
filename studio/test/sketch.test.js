@@ -51,9 +51,12 @@ test('nothing open: the editor and the list say what a sketch is and offer to ma
   await tick();
   const text = pane().textContent;
   for (const k of ['sketch.pick_title', 'sketch.pick_hint', 'sketch.keys_hint', 'sketch.none', 'sketch.none_hint']) assert.ok(text.includes(en[k]), k);
-  const news = pane().all().filter((e) => e.tagName === 'BUTTON' && e.textContent === en['sketch.new']);
-  assert.equal(news.length, 1, 'one obvious "New sketch…" in the empty editor');
-  assert.ok(pane().all().some((e) => e.tagName === 'BUTTON' && e.textContent === en['sketch.new_short'] && e.getAttribute('title') === en['sketch.new']), 'a small "New" beside the list heading');
+  const primary = pane().all().filter((e) => e.tagName === 'BUTTON' && e.className === 'primary');
+  assert.deepEqual(primary.map((e) => e.textContent), [en['sketch.new']], 'one obvious "New sketch…" in the empty editor');
+  assert.ok(pane().all().some((e) => e.tagName === 'BUTTON' && e.textContent === en['sketch.import']), 'and "Open from disk…" beside it');
+  const add = pane().all().find((e) => e.dataset.fk === 'sk-add');
+  assert.ok(add, 'a + menu beside the list heading');
+  for (const k of ['sketch.new', 'sketch.import']) assert.ok(add.textContent.includes(en[k]), `the + menu offers ${k}`);
 });
 
 test('"Serial beside" is a toggle; the column shows the port\'s lines, or says it is quiet', async () => {

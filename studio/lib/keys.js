@@ -5,10 +5,13 @@
 // `Q` is deliberately unbound: it belongs to Hyprland's close binding, and this is a browser window.
 
 export const KEYMAP = [
+  { keys: 'Ctrl+K', action: 'palette', label: 'keys.palette' },
   { keys: '?', action: 'shortcuts', label: 'keys.shortcuts' },
   { keys: '/', action: 'filter', label: 'keys.filter' },
   { keys: '↑ ↓', action: 'move', label: 'keys.move' },
   { keys: 'Tab', action: 'focus', label: 'keys.focus' },
+  { keys: '\\', action: 'rail', label: 'keys.rail' },
+  { keys: 'I', action: 'inspector', label: 'keys.inspector' },
   { keys: 'F', action: 'fly', label: 'keys.fly' },
   { keys: '0', action: 'home', label: 'keys.home' },
   { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
@@ -41,7 +44,7 @@ const PLAIN = {
   '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
   r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
   n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', h: 'heat',
-  l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
+  '\\': 'rail', i: 'inspector', l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
 };
 
 /**
@@ -55,6 +58,7 @@ export function actionFor(e, ctx = {}) {
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && !e.altKey) {
     const k = String(key).toLowerCase();
+    if (k === 'k') return 'palette';
     if (k === 'b') return 'compile';
     if (k === 'u') return 'flash';
     if (k === 'm' && !e.shiftKey) return 'mark';

@@ -10,6 +10,9 @@ import { rerender } from '../lib/dom.js';
 import { ago, slug } from '../lib/models.js';
 import { boardShort, buildBoard, devicesRunning, sketchForDevice, sortSketches } from '../lib/sketches.js';
 import { lineNode } from './serial.js';
+import { planSketchImport } from '../lib/workspace.js';
+import { closeX, showDialog } from './common.js';
+import { icon } from './icons.js';
 
 const POLL_MS = 3000;
 // The list is re-read while the drawer is open: sketches made from the command line or by an agent have no
@@ -33,7 +36,7 @@ export function tokenize(line) {
 }
 
 export function mountSketch(ctx) {
-  const { h, clear, t } = ctx;
+  const { h, s, clear, t } = ctx;
   const pane = ctx.el('pane-sketch');
   let sketches = [];
   let current = null; // {sketch, path, base, sha, dirty}
@@ -123,7 +126,11 @@ export function mountSketch(ctx) {
     });
     rerender(listEl, () => [
       h('div', { class: 'sk-list-head', dataset: { key: 'head' } }, h('strong', { text: t('sketch.list_title', sketches.length) }),
-        h('button', { type: 'button', class: 'small ghost', dataset: { fk: 'sk-new' }, text: t('sketch.new_short'), title: t('sketch.new'), onclick: newSketch })),
+        h('details', { class: 'menu sk-add', dataset: { fk: 'sk-add', menu: 'sketch-add' } },
+          h('summary', { class: 'icon-btn', dataset: { fk: 'sk-new' }, 'aria-label': t('sketch.add'), title: t('sketch.add') }, icon(s, 'plus')),
+          h('div', { class: 'menu-body', role: 'menu' },
+            h('button', { type: 'button', role: 'menuitem', dataset: { fk: 'sk-new-item' }, onclick: (ev) => { ev.currentTarget?.closest?.('details')?.removeAttribute?.('open'); newSketch(); } }, icon(s, 'fileNew'), h('span', { text: t('sketch.new') })),
+            h('button', { type: 'button', role: 'menuitem', dataset: { fk: 'sk-import-item' }, onclick: (ev) => { ev.currentTarget?.closest?.('details')?.removeAttribute?.('open'); openImport(); } }, icon(s, 'upload'), h('span', { text: t('sketch.import') }))))),
       ...rows,
       !sketches.length ? h('div', { class: 'empty', dataset: { key: 'empty' } }, h('p', { text: listErr ? t('sketch.list_failed') : t('sketch.none') }), h('p', { class: 'hint', text: t('sketch.none_hint') })) : null,
     ]);
@@ -137,28 +144,143 @@ export function mountSketch(ctx) {
     if (sk) openSketch(sk);
   }
 
+  // ---------- New sketch (template cards) and Open a sketch from disk (read here, written with sketch.write) ----------
+  const task = ctx.el('dlg-task');
+  function openTask(title, body) {
+    clear(task);
+    task.append(h('div', { class: 'dlg-head task-head' }, h('h2', { id: 'task-title', text: title }), closeX(ctx, task)), body);
+    showDialog(ctx, task, { backdrop: false });
+    return task;
+  }
+
   async function newSketch() {
     let templates = [];
     try { templates = (await ctx.rpc.call('template.list', {})).templates || []; } catch { /* offer the default only */ }
-    const options = templates.length
-      ? templates.map((tp) => ({ value: tp.id, label: `${tp.title || tp.id}${tp.summary ? ' — ' + tp.summary : ''}` }))
-      : [{ value: 'blink-report', label: 'blink-report' }];
-    const r = await ctx.prompt({
-      title: t('sketch.new_title'),
-      fields: [
-        { name: 'name', label: t('sketch.name'), required: true, maxlength: 40, hint: t('sketch.name_hint') },
-        { name: 'template', label: t('sketch.template'), type: 'select', options, value: options.find((o) => o.value === 'blink-report') ? 'blink-report' : options[0].value },
-      ],
-      submit: t('sketch.create'),
-    });
-    if (!r) return;
-    try {
-      const res = await ctx.rpc.call('sketch.create', { id: slug(r.name), template: r.template, ...(target.board ? { board: target.board } : {}) });
-      await loadList();
-      if (res.sketch) openSketch(res.sketch);
-    } catch (err) {
-      ctx.toaster.error(err);
+    if (!templates.length) templates = [{ id: 'blink-report', title: 'blink-report', summary: '', kind: 'arduino' }];
+    const wanted = templates.find((tp) => tp.id === 'blink-report') ? 'blink-report' : templates[0].id;
+    const name = h('input', { type: 'text', id: 'sk-new-name', required: true, maxlength: 40, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'sk-new-hint' });
+    const err = h('div', { class: 'error', role: 'alert' });
+    const go = h('button', { type: 'submit', class: 'primary', id: 'sk-new-go', text: t('sketch.create') });
+    const form = h('form', { class: 'task-body', onsubmit: async (ev) => {
+      ev.preventDefault();
+      const id = slug(name.value);
+      if (!id) { clear(err); err.append(h('strong', { text: t('sketch.name_needed') })); name.focus(); return; }
+      const template = form.querySelector('input[name="sk-template"]:checked')?.value || wanted;
+      go.disabled = true;
+      try {
+        const res = await ctx.rpc.call('sketch.create', { id, template, ...(target.board ? { board: target.board } : {}) });
+        task.close();
+        await loadList();
+        if (res.sketch) openSketch(res.sketch);
+      } catch (e) {
+        clear(err);
+        err.append(h('strong', { text: e?.message || t('error.generic.title') }), e?.hint ? h('span', { text: e.hint }) : null);
+        go.disabled = false;
+      }
+    } },
+    h('div', { class: 'field' }, h('label', { for: 'sk-new-name', text: t('sketch.name') }), name, h('span', { class: 'hint', id: 'sk-new-hint', text: t('sketch.name_hint') })),
+    h('fieldset', { class: 'cards', 'aria-label': t('sketch.template') }, templates.map((tp) => h('label', {},
+      h('input', { type: 'radio', name: 'sk-template', value: tp.id, checked: tp.id === wanted }),
+      h('span', { class: 't', text: tp.title || tp.id }),
+      tp.summary ? h('span', { class: 'd', text: tp.summary }) : null,
+      h('span', { class: 'k', text: tp.kind === 'python' ? t('sketch.kind_python') : t('sketch.kind_arduino') })))),
+    err,
+    h('div', { class: 'actions' }, h('button', { type: 'button', text: t('common.cancel'), onclick: () => task.close() }), go));
+    openTask(t('sketch.new_title'), form);
+    name.focus();
+    return task;
+  }
+
+  /** Reads the picked files in the browser: [{name, path, text}]. */
+  async function readPicked(fileList) {
+    const out = [];
+    for (const f of [...(fileList || [])].slice(0, 200)) {
+      if (f.size > 400000 * 4) { out.push({ name: f.name, path: f.webkitRelativePath || f.name, text: null }); continue; }
+      try { out.push({ name: f.name, path: f.webkitRelativePath || f.name, text: await f.text() }); } catch { out.push({ name: f.name, path: f.webkitRelativePath || f.name, text: null }); }
     }
+    return out;
+  }
+
+  function openImport() {
+    let plan = null;
+    const folderIn = h('input', { type: 'file', id: 'sk-pick-folder', multiple: true, webkitdirectory: true, class: 'sr-only', tabindex: '-1' });
+    const filesIn = h('input', { type: 'file', id: 'sk-pick-files', multiple: true, accept: '.ino,.py,.h,.hpp,.c,.cpp,.cc', class: 'sr-only', tabindex: '-1' });
+    const what = h('div', { class: 'field', hidden: true });
+    const idIn = h('input', { type: 'text', id: 'sk-import-id', maxlength: 40, autocomplete: 'off', spellcheck: 'false' });
+    const err = h('div', { class: 'error', role: 'alert' });
+    const go = h('button', { type: 'submit', class: 'primary', id: 'sk-import-go', disabled: true, text: t('sketch.import_go') });
+    async function picked(list) {
+      const files = await readPicked(list);
+      plan = planSketchImport(files, new Set(sketches.map((x) => x.id)));
+      clear(what); clear(err);
+      if (!plan) { err.append(h('strong', { text: t('sketch.import_none') }), h('span', { text: t('sketch.import_none_next') })); what.hidden = true; go.disabled = true; return; }
+      idIn.value = plan.id;
+      what.hidden = false;
+      what.append(h('label', { for: 'sk-import-id', text: t('sketch.import_id') }), idIn,
+        h('ul', { class: 'file-list', 'aria-label': t('sketch.import_files') },
+          h('li', { class: 'main', text: `${plan.main.name} · ${t('sketch.import_main')}` }),
+          plan.extra.map((f) => h('li', { text: f.path })),
+          plan.skipped.map((f) => h('li', { text: `${f.path} · ${t(`sketch.import_skip.${f.why}`)}` }))));
+      go.disabled = false;
+    }
+    folderIn.addEventListener('change', () => picked(folderIn.files));
+    filesIn.addEventListener('change', () => picked(filesIn.files));
+    const form = h('form', { class: 'task-body', onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (!plan) return;
+      const id = slug(idIn.value) || plan.id;
+      if (sketches.some((x) => x.id === id)) { clear(err); err.append(h('strong', { text: t('sketch.import_taken', id) })); idIn.focus(); return; }
+      go.disabled = true;
+      go.textContent = t('sketch.importing');
+      try {
+        await ctx.rpc.call('sketch.create', { id, kind: plan.kind, template: plan.kind === 'python' ? 'pi-cpu-temp' : 'blank' });
+        await ctx.rpc.call('sketch.write', { sketch_id: id, content: plan.main.text });
+        for (const f of plan.extra) await ctx.rpc.call('sketch.write', { sketch_id: id, path: f.path, content: f.text });
+        task.close();
+        const list = await loadList();
+        const sk = list.find((x) => x.id === id);
+        if (sk) openSketch(sk);
+        ctx.toaster.toast({ title: t('sketch.imported', id, 1 + plan.extra.length) });
+      } catch (e) {
+        clear(err);
+        err.append(h('strong', { text: t('sketch.import_failed') }), h('span', { text: `${e?.message || ''} ${e?.hint || ''}`.trim() }), e?.code ? h('span', { class: 'details mono', text: t('error.details', e.code) }) : null);
+        go.disabled = false;
+        go.textContent = t('sketch.import_go');
+      }
+    } },
+    h('p', { class: 'muted', text: t('sketch.import_intro') }),
+    h('div', { class: 'drop-zone' }, folderIn, filesIn,
+      h('div', { class: 'field-row' },
+        h('button', { type: 'button', id: 'sk-pick-folder-btn', onclick: () => folderIn.click() }, icon(s, 'folderOpen'), h('span', { text: t('sketch.pick_folder') })),
+        h('button', { type: 'button', id: 'sk-pick-files-btn', onclick: () => filesIn.click() }, icon(s, 'file'), h('span', { text: t('sketch.pick_files') }))),
+      h('p', { class: 'hint', text: t('sketch.import_hint') })),
+    what, err,
+    h('div', { class: 'actions' }, h('button', { type: 'button', text: t('common.cancel'), onclick: () => task.close() }), go));
+    openTask(t('sketch.import_title'), form);
+    ctx.doc.getElementById('sk-pick-folder-btn')?.focus();
+    return task;
+  }
+
+  /** Export: the open sketch's files as downloads (the editor's text for the file being edited). */
+  async function exportSketch() {
+    if (!current) return;
+    const sk = current.sketch;
+    const files = (sk.files || []).map((f) => f.path).filter(Boolean);
+    if (!files.length) files.push(current.path);
+    let n = 0;
+    for (const path of files) {
+      try {
+        const text = path === current.path ? code.value : (await ctx.rpc.call('sketch.read', { sketch_id: sk.id, path })).content;
+        const url = ctx.win.URL.createObjectURL(new ctx.win.Blob([text], { type: 'text/plain' }));
+        const a = h('a', { href: url, download: path });
+        ctx.doc.body.appendChild(a);
+        a.click();
+        a.remove();
+        ctx.win.setTimeout(() => ctx.win.URL.revokeObjectURL(url), 2000);
+        n++;
+      } catch (err) { ctx.toaster.error(err); }
+    }
+    if (n) ctx.toaster.toast({ title: t('sketch.exported', n, sk.id), message: t('sketch.exported_where'), ms: 4000 });
   }
 
   async function openSketch(sk, path) {
@@ -343,6 +465,7 @@ export function mountSketch(ctx) {
     bar.appendChild(h('button', { type: 'button', class: 'small', id: 'sk-compile', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: board ? `${t('sketch.compile_hint')} (${board})` : t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : board ? t('sketch.compile_for', boardShort(board)) : t('sketch.compile'), onclick: compile }));
     bar.appendChild(h('button', { type: 'button', class: 'small primary', id: 'sk-flash', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', title: devName ? t('sketch.flash_hint') : t('sketch.no_target_hint'), text: busy === 'flash' ? t('sketch.flashing') : devName ? t('sketch.flash_to', devName) : t('sketch.flash'), onclick: flash }));
     bar.appendChild(h('button', { type: 'button', class: ['small', 'toggle'], 'aria-pressed': String(split), title: t('sketch.split_hint'), text: t('sketch.split'), onclick: () => { split = !split; render(); } }));
+    if (current) bar.appendChild(h('button', { type: 'button', class: 'small tertiary', id: 'sk-export', title: t('sketch.export_hint'), onclick: exportSketch }, icon(s, 'download'), h('span', { text: t('sketch.export') })));
   }
 
   function renderDiags() {
@@ -426,7 +549,8 @@ export function mountSketch(ctx) {
       wrap.appendChild(h('div', { class: 'mon-empty sk-empty' },
         h('strong', { text: t('sketch.pick_title') }),
         h('p', { text: t('sketch.pick_hint') }),
-        h('div', { class: 'field-row' }, h('button', { type: 'button', class: 'primary', text: t('sketch.new'), onclick: newSketch })),
+        h('div', { class: 'field-row' }, h('button', { type: 'button', class: 'primary', text: t('sketch.new'), onclick: newSketch }),
+          h('button', { type: 'button', text: t('sketch.import'), onclick: openImport })),
         h('p', { class: 'hint', text: t('sketch.keys_hint') })));
     }
     renderDiags();
@@ -468,5 +592,8 @@ export function mountSketch(ctx) {
     list: () => sketches,
     compile,
     flash,
+    newSketch,
+    openImport,
+    exportSketch,
   };
 }

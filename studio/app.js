@@ -25,6 +25,9 @@ import { mountFirstRun } from './ui/firstrun.js';
 import { mountInspector } from './ui/inspector.js';
 import { mountKinds } from './ui/kinds.js';
 import { mountMapChrome } from './ui/mapchrome.js';
+import { icon } from './ui/icons.js';
+import { mountPalette } from './ui/palette.js';
+import { mountWorkspace } from './ui/workspace.js';
 import { mountSerial } from './ui/serial.js';
 import { mountSidebar } from './ui/sidebar.js';
 import { mountSketch } from './ui/sketch.js';
@@ -284,10 +287,14 @@ async function main() {
   // ----- drawer -----
   const panes = {};
   let openDrawer = null;
+  let lastPane = 'serial';
+  const drawerToggle = ctx.el('drawer-toggle');
   ctx.drawer = {
     open(name, opts) {
       openDrawer = name;
+      lastPane = name;
       doc.body.classList.remove('drawer-closed');
+      drawerToggle.setAttribute('aria-expanded', 'true');
       for (const n of ['serial', 'sketch', 'events']) {
         ctx.el(`pane-${n}`).hidden = n !== name;
         ctx.el(`tab-${n}`).setAttribute('aria-selected', String(n === name));
@@ -298,6 +305,7 @@ async function main() {
     close() {
       openDrawer = null;
       doc.body.classList.add('drawer-closed');
+      drawerToggle.setAttribute('aria-expanded', 'false');
       for (const n of ['serial', 'sketch', 'events']) {
         ctx.el(`pane-${n}`).hidden = true;
         ctx.el(`tab-${n}`).setAttribute('aria-selected', 'false');
@@ -308,6 +316,32 @@ async function main() {
     current: () => openDrawer,
   };
   for (const tab of doc.querySelectorAll('[data-drawer]')) tab.addEventListener('click', () => ctx.drawer.toggle(tab.dataset.drawer));
+  // The strip's arrow opens the last pane used (Serial the first time) at the height it had, or closes the drawer.
+  drawerToggle.addEventListener('click', () => { if (openDrawer) ctx.drawer.close(); else ctx.drawer.open(lastPane); });
+  ctx.el('drawer-status').addEventListener('click', () => ctx.drawer.open('serial'));
+  // The strip says what the bench is doing even while the drawer is closed: the open port, a job, or that none is.
+  function paintDrawerStatus() {
+    const st = store.state;
+    const el = ctx.el('drawer-status');
+    const ports = [...(st.ports?.values?.() || [])];
+    const open = ports.find((p) => p.state === 'monitor' || p.state === 'device' || p.state === 'flashing');
+    const job = [...st.jobs.values()].pop();
+    ctx.clear(el);
+    if (open) {
+      const name = String(open.port || '').replace(/^[/]dev[/]/, '');
+      const lines = st.serial?.get?.(open.port)?.lines || [];
+      const last = lines.length ? lines[lines.length - 1].ts : null;
+      el.append(ctx.h('span', { class: 'st on', 'aria-hidden': 'true', text: '●' }),
+        t(open.state === 'flashing' ? 'strip.flashing' : 'strip.open', name, open.baud || 115200, last ? Math.max(0, Math.round((Date.now() - last) / 1000)) : '—'));
+    } else if (job) {
+      el.append(ctx.h('span', { class: 'st on', 'aria-hidden': 'true', text: '↻' }), t('jobs.running', job.phase || t(`jobs.kind.${job.kind}`), typeof job.percent === 'number' ? `${Math.round(job.percent)} %` : ''));
+    } else {
+      el.append(ctx.h('span', { class: 'st', 'aria-hidden': 'true', text: '○' }), ports.length ? t('strip.closed', ports.length) : t('strip.none'));
+    }
+    el.setAttribute('aria-label', `${el.textContent}. ${t('strip.open_serial')}`);
+  }
+  store.subscribe((changes) => { if (changes.some((c) => ['ports', 'serial', 'jobs', 'lang'].includes(c))) paintDrawerStatus(); });
+  win.setInterval(paintDrawerStatus, 2000);
 
   // ----- drawer size: drag the grip (or focus it: ↑ ↓ 32 px, Home/End, Enter maximises); remembered here -----
   const DRAWER_KEY = 'twinlet.drawer';
@@ -315,13 +349,13 @@ async function main() {
   const maxBtn = ctx.el('drawer-max');
   const size = { px: null, max: false };
   try { const d = JSON.parse(win.localStorage.getItem(DRAWER_KEY) || '{}') || {}; if (Number.isFinite(d.px)) size.px = d.px; size.max = d.max === true; } catch { /* defaults */ }
-  const limits = () => ({ min: 160, max: Math.max(220, win.innerHeight - 110) });
+  const limits = () => ({ min: 160, max: Math.max(220, win.innerHeight - 120) });
   function applyDrawer(store = true) {
     const { min, max } = limits();
     const px = size.max ? max : size.px === null ? null : Math.max(min, Math.min(max, size.px));
     if (px === null) doc.documentElement.style.removeProperty('--drawer-size');
     else doc.documentElement.style.setProperty('--drawer-size', `${px}px`);
-    const now = ctx.el('drawer').getBoundingClientRect().height - 36;
+    const now = ctx.el('drawer').getBoundingClientRect().height - 32;
     grip.setAttribute('aria-valuemin', String(min));
     grip.setAttribute('aria-valuemax', String(max));
     grip.setAttribute('aria-valuenow', String(Math.round(px ?? now)));
@@ -334,7 +368,7 @@ async function main() {
   grip.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     grip.setPointerCapture?.(ev.pointerId);
-    const move = (e) => resizeTo(win.innerHeight - e.clientY - 36);
+    const move = (e) => resizeTo(win.innerHeight - e.clientY - 32);
     const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
     grip.addEventListener('pointermove', move);
     grip.addEventListener('pointerup', up);
@@ -352,21 +386,41 @@ async function main() {
   win.addEventListener('resize', () => applyDrawer(false));
   ctx.drawerSize = { apply: applyDrawer, set: (px, max = false) => { size.px = px; size.max = max; applyDrawer(); } };
 
-  // ----- panels -----
-  mountMembership(ctx);
-  const sidebar = mountSidebar(ctx);
-  mountInspector(ctx);
-  const serial = mountSerial(ctx);
-  panes.serial = serial;
-  panes.sketch = mountSketch(ctx);
-  panes.events = mountEvents(ctx);
-  const dialogs = mountDialogs(ctx);
-  mountFirstRun(ctx);
-  ctx.mapChrome = mountMapChrome(ctx);
-  mountKinds(ctx);
-  ctx.drawer.close();
-  applyDrawer(false);
-  ctx.el('btn-new-sim').addEventListener('click', async () => {
+  // ----- layout: the rail collapses to icons (\\), the inspector opens with a selection and hides with I; remembered -----
+  const LAYOUT_KEY = 'twinlet.layout';
+  const layout = { rail: win.innerWidth >= 900, inspector: true };
+  try { const l = JSON.parse(win.localStorage.getItem(LAYOUT_KEY) || '{}') || {}; if (typeof l.rail === 'boolean') layout.rail = l.rail; if (typeof l.inspector === 'boolean') layout.inspector = l.inspector; } catch { /* defaults */ }
+  const saveLayout = () => { try { win.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* private window */ } };
+  const railBtn = ctx.el('rail-collapse');
+  function paintLayout() {
+    doc.body.classList.toggle('rail-mini', !layout.rail);
+    railBtn.setAttribute('aria-expanded', String(layout.rail));
+    const words = layout.rail ? t('layout.collapse_rail') : t('layout.expand_rail');
+    railBtn.setAttribute('aria-label', words);
+    railBtn.title = `${words} (\\)`;
+    doc.body.classList.toggle('insp-open', !!store.state.selection && layout.inspector);
+  }
+  ctx.layout = {
+    setRail(on) { layout.rail = !!on; saveLayout(); paintLayout(); },
+    toggleRail() { this.setRail(!layout.rail); },
+    setInspector(on) { layout.inspector = !!on; saveLayout(); paintLayout(); },
+    toggleInspector() { this.setInspector(!layout.inspector); },
+    state: () => ({ ...layout, inspectorOpen: doc.body.classList.contains('insp-open') }),
+  };
+  railBtn.addEventListener('click', () => ctx.layout.toggleRail());
+  let selKey = null;
+  store.subscribe((changes, st) => {
+    if (!changes.includes('selection')) return;
+    // Another selection shows the inspector again, even if it was hidden for the last one.
+    const k = st.selection ? `${st.selection.kind}:${st.selection.id}` : null;
+    if (k && k !== selKey && !layout.inspector) { layout.inspector = true; saveLayout(); }
+    selKey = k;
+    paintLayout();
+  });
+  ctx.fitSoon = () => win.setTimeout(() => map.call('fit', { all: true }).catch(() => {}), 400);
+
+  // ----- actions: one registry for the + menu, the palette, the empty states and the keys -----
+  async function newSim() {
     const r = await ctx.prompt({ title: t('sim.title'), fields: [
       { name: 'preset', label: t('sim.preset'), type: 'select', value: 'climate', options: ['climate', 'blink', 'door', 'power', 'motion'].map((p) => ({ value: p, label: t(`sim.preset.${p}`) })) },
       { name: 'name', label: t('sim.name'), maxlength: 60, placeholder: t('sim.name_placeholder') }], submit: t('sim.create') });
@@ -378,8 +432,68 @@ async function main() {
       const res = await ctx.rpc.call('sim.create', { preset: r.preset, id, ...(r.name ? { name: r.name } : {}), start: true });
       if (res?.device) { store.update(['devices'], (s) => upsertDevice(s, res.device)); ctx.select({ kind: 'device', id: res.device.id }); }
     } catch (err) { ctx.toaster.error(err); }
-  });
-  ctx.el('btn-new-context').addEventListener('click', () => ctx.mapActions.context());
+  }
+  const ACTIONS = [];
+  const action = (id, group, ic, labelKey, run, key = '') => ACTIONS.push({ id, group, icon: ic, labelKey, run, key });
+  action('sim.new', 'add', 'sim', 'act.new_sim', () => newSim());
+  action('device.real', 'add', 'usb', 'act.add_real', () => ctx.drawer.open('serial'));
+  action('context.draw', 'add', 'draw', 'act.draw_context', () => ctx.mapActions.context(), 'C');
+  action('context.building', 'add', 'building', 'act.building', () => ctx.mapActions.building(), 'B');
+  action('model.import', 'add', 'model', 'act.model', () => ctx.mapActions.model(), 'M');
+  action('ws.open', 'workspace', 'folderOpen', 'act.ws_open', () => ctx.workspace.openFolder());
+  action('ws.export', 'workspace', 'download', 'act.ws_export', () => ctx.workspace.exportTo());
+  action('ws.demo', 'workspace', 'demo', 'act.ws_demo', () => ctx.workspace.loadDemo());
+  action('ws.new', 'workspace', 'fileNew', 'act.ws_new', () => ctx.workspace.newEmpty());
+  action('sketch.new', 'sketch', 'fileNew', 'act.sketch_new', () => { ctx.drawer.open('sketch'); panes.sketch.newSketch?.(); });
+  action('sketch.open', 'sketch', 'upload', 'act.sketch_open', () => { ctx.drawer.open('sketch'); panes.sketch.openImport?.(); });
+  action('sketch.compile', 'sketch', 'build', 'act.compile', () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.compile(); }, 'Ctrl+B');
+  action('sketch.flash', 'sketch', 'flash', 'act.flash', () => { if (ctx.drawer.current() !== 'sketch') ctx.drawer.open('sketch'); panes.sketch.flash(); }, 'Ctrl+U');
+  action('drawer.serial', 'view', 'serial', 'act.serial', () => ctx.drawer.open('serial'), 'L');
+  action('drawer.sketch', 'view', 'code', 'act.sketch', () => ctx.drawer.open('sketch'), 'E');
+  action('drawer.events', 'view', 'events', 'act.events', () => ctx.drawer.open('events'), 'V');
+  action('map.fit', 'view', 'fit', 'act.fit', () => ctx.mapChrome.fitAll(), 'A');
+  action('map.style', 'view', 'palette', 'act.map_style', () => ctx.mapChrome.cycleStyle(), 'S');
+  action('map.legend', 'view', 'legend', 'act.legend', () => ctx.mapChrome.toggleLegend(), 'G');
+  action('layout.rail', 'view', 'sidebar', 'act.rail', () => ctx.layout.toggleRail(), '\\');
+  action('layout.inspector', 'view', 'panel', 'act.inspector', () => ctx.layout.toggleInspector(), 'I');
+  action('settings', 'help', 'gear', 'act.settings', () => ctx.el('btn-settings').click());
+  action('shortcuts', 'help', 'keyboard', 'act.shortcuts', () => dialogs.openShortcuts(), '?');
+  action('about', 'help', 'info', 'act.about', () => dialogs.openAbout(), 'F1');
+  ctx.actions = {
+    list: () => ACTIONS.map((a) => ({ id: a.id, group: a.group, icon: a.icon, key: a.key, label: t(a.labelKey), words: t.has(`${a.labelKey}_words`) ? t(`${a.labelKey}_words`) : '' })),
+    run: (id) => { const a = ACTIONS.find((x) => x.id === id); if (a) a.run(); return !!a; },
+  };
+
+  // ----- panels -----
+  mountMembership(ctx);
+  const sidebar = mountSidebar(ctx);
+  mountInspector(ctx);
+  const serial = mountSerial(ctx);
+  panes.serial = serial;
+  panes.sketch = mountSketch(ctx);
+  ctx.sketchView = panes.sketch;
+  panes.events = mountEvents(ctx);
+  const dialogs = mountDialogs(ctx);
+  mountWorkspace(ctx);
+  mountPalette(ctx);
+  mountFirstRun(ctx);
+  ctx.mapChrome = mountMapChrome(ctx);
+  mountKinds(ctx);
+  ctx.drawer.close();
+  applyDrawer(false);
+  paintLayout();
+  paintDrawerStatus();
+  // The rail's + menu and the top bar's search box.
+  function paintAddMenu() {
+    ctx.rerender(ctx.el('rail-add-items'), () => ['sim.new', 'device.real', 'context.draw', 'context.building'].map((id) => {
+      const a = ctx.actions.list().find((x) => x.id === id);
+      return ctx.h('button', { type: 'button', role: 'menuitem', dataset: { fk: `add:${id}` }, onclick: () => { ctx.el('rail-add').removeAttribute('open'); ctx.actions.run(id); } },
+        icon(ctx.s, a.icon), ctx.h('span', { text: a.label }), a.key ? ctx.h('kbd', { text: a.key }) : null);
+    }));
+    ctx.el('rail-add').querySelector('summary')?.setAttribute('aria-label', t('side.add'));
+  }
+  paintAddMenu();
+  ctx.el('cmd-box').addEventListener('click', () => ctx.palette.open(''));
 
   // ----- language: follows Omarchy's choice live (theme.show, then theme.changed) -----
   let langWanted = t.lang;
@@ -395,6 +509,8 @@ async function main() {
     // is already showing is left alone (repainting it would move focus and re-arm Approve); open dialogs keep their
     // words until they are opened again.
     applyDrawer(false);
+    paintLayout();
+    paintAddMenu();
     store.update(['lang', 'devices', 'telemetry', 'contexts', 'rules', 'summaries', 'events', 'jobs', 'ports', 'sims', 'status']);
     if (store.state.conn !== 'open') ctx.rpc.onState(store.state.conn);
   }
@@ -460,6 +576,9 @@ async function main() {
     for (const m of doc.querySelectorAll('details.menu[open]')) if (!m.contains(ev.target)) m.removeAttribute('open');
     const item = ev.target?.closest?.('#top-more-items button');
     if (item) ctx.el('top-more').removeAttribute('open');
+    // One menu at a time: opening one closes the others.
+    const opened = ev.target?.closest?.('details.menu > summary')?.parentNode;
+    if (opened) for (const m of doc.querySelectorAll('details.menu[open]')) if (m !== opened && !m.contains(opened)) m.removeAttribute('open');
   });
   doc.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
@@ -534,6 +653,9 @@ async function main() {
     const action = actionFor(ev, { typing: isTypingTarget(ev.target) });
     if (!action) return;
     const run = {
+      palette: () => ctx.palette.open(''),
+      rail: () => ctx.layout.toggleRail(),
+      inspector: () => ctx.layout.toggleInspector(),
       shortcuts: () => dialogs.openShortcuts(),
       about: () => dialogs.openAbout(),
       filter: () => sidebar.focusFilter(),
@@ -545,7 +667,17 @@ async function main() {
       mark: () => { if (ctx.drawer.current() !== 'serial') ctx.drawer.open('serial'); ctx.serialView?.mark(); },
       undo: async () => { const u = undo.pop(); if (u) { await u.undo(); redo.push(u); } },
       redo: async () => { const r = redo.pop(); if (r) { await r.redo(); undo.push(r); } },
-      cancel: () => { ctx.mapActions.cancel(); if (isTypingTarget(ev.target)) ev.target.blur(); },
+      cancel: () => {
+        // Esc steps back one thing: a map mode, then a text field, then the inspector (the selection).
+        const inMode = !!hint.textContent;
+        ctx.mapActions.cancel();
+        if (isTypingTarget(ev.target)) ev.target.blur();
+        else if (!inMode && store.state.selection && !ev.target?.closest?.('.drawer')) {
+          const back = store.state.selection;
+          ctx.select(null);
+          doc.querySelector(`[data-fk="${back.kind}:${back.id}:head"]`)?.focus?.({ preventScroll: true });
+        }
+      },
       fly: () => ctx.fly(),
       home: () => { const h0 = store.state.map.home; if (h0) map.call('setCamera', { camera: { lat: h0.lat, lon: h0.lon, zoom: h0.zoom ?? 16, pitch: 0, bearing: 0 } }); },
       'zoom-in': () => ctx.mapChrome.zoomBy(1),

@@ -125,10 +125,8 @@ export function mountMembership(ctx) {
             onclick: () => api.unassign(c.id, [m.device_id]) })
           : h('span', { class: 'member-inside', title: t('members.inside_hint'), 'aria-hidden': 'true' }));
     });
-    return h('section', { class: 'insp-section members-section', dataset: { key: 'members' }, 'aria-labelledby': 'members-title' },
-      h('div', { class: 'section-head' },
-        h('h3', { class: 'section-title', id: 'members-title', text: t('members.title', members.length) }),
-        h('button', { type: 'button', class: 'small', id: 'members-add', dataset: { fk: 'members-add' }, text: t('members.add'), onclick: () => openPicker(c.id) })),
+    // The tab says "Devices n"; "Add devices…" is the context's primary action above the tabs.
+    return h('section', { class: 'members-section', dataset: { key: 'members' }, 'aria-label': t('members.title', members.length) },
       members.length
         ? h('ul', { class: 'member-list' }, rows)
         : h('p', { class: 'hint', text: t('members.empty') }),
@@ -139,15 +137,13 @@ export function mountMembership(ctx) {
   function deviceContextsSection(d) {
     const ins = api.contextsOf(d.id);
     const hasContexts = store.state.contexts.size > 0;
-    return h('section', { class: 'insp-section', dataset: { key: 'contexts' }, 'aria-labelledby': 'dev-contexts-title' },
-      h('div', { class: 'section-head' },
-        h('h3', { class: 'section-title', id: 'dev-contexts-title', text: t('members.device_title') }),
-        hasContexts ? h('button', { type: 'button', class: 'small', id: 'device-context-add', dataset: { fk: 'device-context-add' }, text: t('members.add_to'), onclick: () => openContextPicker(d.id) }) : null),
+    return h('section', { class: 'dev-contexts', dataset: { key: 'contexts' }, 'aria-label': t('members.device_title') },
       ins.length
         ? h('ul', { class: 'chips' }, ins.map((c) => h('li', { class: 'chip ctx-chip', dataset: { key: `ctx:${c.id}` } },
           h('button', { type: 'button', class: 'link', dataset: { fk: `ctx-open:${c.id}` }, text: c.name, title: t(`members.via.${c.via}`), onclick: () => ctx.select({ kind: 'context', id: c.id }) }),
           c.via === 'assigned' ? h('button', { type: 'button', class: 'ghost icon', dataset: { fk: `ctx-remove:${c.id}` }, 'aria-label': t('members.remove', d.name || d.id, c.name), title: t('members.remove', d.name || d.id, c.name), text: '×', onclick: () => api.unassign(c.id, [d.id]) }) : null)))
-        : h('p', { class: 'hint', text: hasContexts ? t('members.device_none') : t('members.device_no_contexts') }));
+        : h('p', { class: 'hint', text: hasContexts ? t('members.device_none') : t('members.device_no_contexts') }),
+      hasContexts ? h('div', { class: 'panel-actions' }, h('button', { type: 'button', id: 'device-context-add', dataset: { fk: 'device-context-add' }, text: t('members.add_to'), onclick: () => openContextPicker(d.id) })) : null);
   }
 
   // ---- pickers (one dialog, made on first use) ----
