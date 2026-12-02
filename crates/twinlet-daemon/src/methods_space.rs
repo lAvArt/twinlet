@@ -270,7 +270,7 @@ pub async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: J
             ok(EventListResult { events, truncated })
         }
         "workspace.export" => workspace_export(core, p(params)?),
-        "workspace.import" => workspace_import(core, params, person).await,
+        "workspace.import" => workspace_import(core, params, caller).await,
         // Geo-owned methods when no geo service is installed.
         _ => core.call_service(method, params).await,
     }
@@ -870,11 +870,26 @@ fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams) -> Result<Json, 
     })
 }
 
-async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Result<Json, ApiError> {
+async fn workspace_import(core: &Arc<Core>, params: Json, caller: &Caller) -> Result<Json, ApiError> {
+    let person = caller.person;
     let q: WorkspaceImportParams = p(params.clone())?;
     let mode = q.mode.unwrap_or(WorkspaceImportParamsMode::Merge);
+    // `demo-city` names the optional city demo: downloaded from the Urban Observatory on first use (approval,
+    // internet setting, progress, cancel when the caller goes), then prepared in the data directory.
+    let mut city_job = None;
+    let mut approved = false;
+    let replace = mode == WorkspaceImportParamsMode::Replace;
     // `demo` names the bundled workspace (written to the data directory first, since it is embedded).
-    let path = if q.path == crate::demo::ALIAS {
+    let path = if q.path == twinlet_geo::city::ALIAS {
+        match crate::city::prepare(core, &params, person, replace, &caller.cancel).await? {
+            crate::city::Prepared::Approval(r) => return ok(r),
+            crate::city::Prepared::Ready(dir, job, was_approved) => {
+                city_job = job;
+                approved = was_approved;
+                dir
+            }
+        }
+    } else if q.path == crate::demo::ALIAS {
         crate::demo::materialise(&core.env).map_err(|e| {
             ApiError::new(ErrorCode::FileUnreadable)
                 .with("path", "demo")
@@ -906,10 +921,12 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             ],
             always: None,
         };
-        if let Gate::Required(r) = core
-            .approvals
-            .gate(core, "workspace.import", &params, ask, person)
-            .await?
+        // A city download the person just approved already said that everything is replaced.
+        if !approved
+            && let Gate::Required(r) = core
+                .approvals
+                .gate(core, "workspace.import", &params, ask, person)
+                .await?
         {
             return ok(r);
         }
@@ -1092,5 +1109,15 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     }
     crate::rules::evaluate_all(core);
     let _ = Value::Bool(true);
+    if let Some(job) = city_job {
+        job.line(&format!(
+            "Added {} replayed devices, {} contexts and {} rules ({} already there).",
+            added.sims.unwrap_or(0),
+            added.contexts.unwrap_or(0),
+            added.rules.unwrap_or(0),
+            skipped.len()
+        ));
+        job.finish(true);
+    }
     ok(WorkspaceImportDone { added, skipped })
 }

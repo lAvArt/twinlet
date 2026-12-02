@@ -11,6 +11,7 @@
 //! forwards their notifications.
 
 pub mod approval;
+pub mod city;
 pub mod config;
 pub mod control;
 pub mod core;

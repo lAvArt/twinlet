@@ -82,6 +82,9 @@ pub struct Options {
     pub doctor_checks: Option<Arc<dyn Fn() -> Vec<serde_json::Value> + Send + Sync>>,
     /// Run the one-second rule/status ticker and the hourly maintenance in the background.
     pub background: bool,
+    /// How the city demo downloads (`None`: the public Urban Observatory API with polite pauses). Tests point it
+    /// at a local fake server with short pauses.
+    pub city_fetch: Option<twinlet_geo::city::FetchOptions>,
     /// Take the one-daemon-per-user lock.
     pub lock: bool,
 }
@@ -110,6 +113,7 @@ impl Default for Options {
             services: Vec::new(),
             doctor_checks: None,
             background: true,
+            city_fetch: None,
             lock: true,
         }
     }
