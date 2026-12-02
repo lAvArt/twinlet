@@ -277,6 +277,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
 
   const isSelected = (kind, id) => selection.kind === kind && selection.id === id;
+  // Devices to stand out (the members of the selected context): the rest are dimmed. null = no highlight.
+  let highlight = null;
 
   function renderDevice(entry, prev) {
     const d = entry.device;
@@ -292,6 +294,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     if (d.state === 'triggered') cls.push('tw-triggered');
     if (isSelected('device', d.id)) cls.push('tw-selected');
     if (hovered === d.id) cls.push('tw-hover');
+    if (highlight) cls.push(highlight.has(d.id) ? 'tw-member' : 'tw-dimmed');
     p.root.className = cls.join(' ');
     p.root.title = `${d.name}${d.badge ? ' · ' + d.badge : ''} (${d.state === 'triggered' ? 'alert, ' : ''}${d.status}${d.simulated ? ', simulated' : ''})`;
     entry.marker.setLngLat([d.position.lon, d.position.lat]);
@@ -1186,6 +1189,16 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       },
       /** Stop a fly-over or ease now. */
       stop: () => map.stop(),
+      /**
+       * Make some devices stand out and dim the rest (the members of the selected context), or null for none.
+       * Not in the bridge yet: docs/design/10-requests-UI3.md (request U1).
+       */
+      setHighlight(ids) {
+        highlight = Array.isArray(ids) ? new Set(ids) : null;
+        root.classList.toggle('tw-highlighting', !!highlight);
+        for (const entry of markers.values()) renderDevice(entry, entry.device);
+        return { on: !!highlight, count: highlight ? highlight.size : 0 };
+      },
     },
   };
   setTimeout(() => emit('ready', { version: VERSION, webgl: renderer }), 0);

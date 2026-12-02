@@ -140,3 +140,9 @@
 .tw-cluster.tw-triggered { border-color: var(--tw-bad, #e5484d); box-shadow: 0 0 0 2px var(--tw-bg, #121212), 0 0 14px 3px var(--tw-glow-bad, rgba(229, 72, 77, 0.6)); }
 .tw-cluster:hover, .tw-cluster:focus-visible { background: var(--tw-accent, #ffd60a); color: var(--tw-on-accent, #000); outline: none; }
 .tw-cluster.tw-triggered:hover, .tw-cluster.tw-triggered:focus-visible { background: var(--tw-bad, #e5484d); color: var(--tw-on-bad, #fff); }
+
+/* The members of the selected context stand out; other devices step back (still readable, never hidden). */
+.tw-device.tw-dimmed { opacity: 0.38; }
+.tw-device.tw-dimmed .tw-label { visibility: hidden; }
+.tw-device.tw-member .tw-mark { box-shadow: 0 0 0 2px var(--tw-bg, #121212), 0 0 0 4px var(--tw-accent, #ffd60a); }
+.tw-device.tw-member .tw-label { visibility: visible; border-color: var(--tw-accent, #ffd60a); }
