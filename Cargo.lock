@@ -3236,7 +3236,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "twinlet-geo",
  "twinlet-proto",
 ]
 

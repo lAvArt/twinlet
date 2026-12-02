@@ -18,7 +18,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc};
 use twinlet_proto::api::{EventsSubscribeParams, Notification, TelemetrySampleNotification, Topic};
 use twinlet_proto::rpc::{self, ClientKind, HELLO, HelloParams, HelloResult, Incoming, Response, RpcError};
-use twinlet_proto::{ApiError, CONTRACTS_VERSION, CancellationToken, VERSION};
+use twinlet_proto::{ApiError, CONTRACTS_VERSION, VERSION};
 
 use crate::core::Core;
 
@@ -38,9 +38,6 @@ pub struct Caller {
     pub client: ClientKind,
     /// A person: the verified shell plugin or a studio session. Only they may decide approvals.
     pub person: bool,
-    /// Cancelled when the caller has gone: its socket can no longer be written to, its studio WebSocket closed, or
-    /// the daemon is stopping. Long calls (the city demo download) stop when it fires.
-    pub cancel: CancellationToken,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -61,17 +58,6 @@ struct ConnState {
 pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver<String>, out: mpsc::Sender<String>) {
     let state = Arc::new(Mutex::new(ConnState::default()));
     let notif = tokio::spawn(forward_notifications(core.clone(), state.clone(), out.clone()));
-    // The caller has gone when nothing can be sent to it any more (the writer stopped on a write error).
-    let gone = core.cancel.child_token();
-    {
-        let (out, gone) = (out.clone(), gone.clone());
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = out.closed() => gone.cancel(),
-                _ = gone.cancelled() => {}
-            }
-        });
-    }
     let mut tasks = tokio::task::JoinSet::new();
     while let Some(text) = incoming.recv().await {
         let req = match rpc::parse_incoming(&text) {
@@ -84,7 +70,7 @@ pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver
         };
         let caller = state.lock().unwrap().caller.clone();
         if req.method == HELLO {
-            let resp = hello(&core, &origin, &state, &req.params, &gone);
+            let resp = hello(&core, &origin, &state, &req.params);
             let _ = out
                 .send(line(&match resp {
                     Ok(v) => Response::ok(req.id, v),
@@ -125,14 +111,8 @@ pub async fn serve(core: Arc<Core>, origin: Origin, mut incoming: mpsc::Receiver
         });
         while tasks.try_join_next().is_some() {}
     }
-    // A studio WebSocket that ends is closed for good; a Unix socket client may only have half-closed, so its
-    // calls in flight are still answered (they stop only if writing to it fails).
-    if matches!(origin, Origin::Studio) {
-        gone.cancel();
-    }
     // The client stopped sending (it may only have half-closed): answer what is in flight first.
     while tasks.join_next().await.is_some() {}
-    gone.cancel();
     notif.abort();
     let counted = state.lock().unwrap().counted.take();
     match counted {
@@ -166,13 +146,7 @@ fn line(r: &Response) -> String {
     s
 }
 
-fn hello(
-    core: &Core,
-    origin: &Origin,
-    state: &Mutex<ConnState>,
-    params: &Value,
-    gone: &CancellationToken,
-) -> Result<Value, ApiError> {
+fn hello(core: &Core, origin: &Origin, state: &Mutex<ConnState>, params: &Value) -> Result<Value, ApiError> {
     let p: HelloParams = serde_json::from_value(params.clone()).map_err(|e| ApiError::invalid_params(e.to_string()))?;
     if p.contracts_version != CONTRACTS_VERSION {
         return Err(ApiError::unsupported(format!(
@@ -205,7 +179,6 @@ fn hello(
     st.caller = Some(Caller {
         client: p.client,
         person,
-        cancel: gone.clone(),
     });
     Ok(serde_json::to_value(HelloResult {
         daemon_version: VERSION.to_string(),
