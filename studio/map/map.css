@@ -16,52 +16,113 @@
 .tw-map .tw-canvas { position: absolute; inset: 0; }
 .tw-map.tw-crosshair .maplibregl-canvas-container canvas { cursor: crosshair; }
 
-/* Devices: label above a marker above a stem whose foot is the device's ground point. */
-.tw-device { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: pointer; }
+/* Ground vignette: the edges fall off softly, so the ground reads as a surface and the centre draws the eye. */
+.tw-map .tw-vignette {
+  position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(ellipse 75% 70% at 50% 45%, transparent 55%, var(--tw-vignette, rgba(0, 0, 0, 0.4)) 100%);
+}
+
+/* Devices: label above a marker above a stem whose foot is the device's ground point. State is shape + glyph,
+   colour only reinforces it: disc = online, ring = offline, dotted ring = never seen, dashed ring = pending,
+   diamond with "!" = alert, "s" = simulated, focus ring = selected. */
+/* Only the label and the marker catch the pointer: the empty space beside a long label never hides a neighbour. */
+.tw-device { display: flex; flex-direction: column; align-items: center; pointer-events: none; cursor: pointer; }
+.tw-device .tw-label, .tw-device .tw-mark { pointer-events: auto; }
+.tw-device.tw-l-none .tw-label { pointer-events: none; }
 .tw-device .tw-label {
   display: flex; gap: 0.35em; align-items: baseline; white-space: nowrap; margin-bottom: 3px;
-  padding: 1px 5px; border: 1px solid var(--tw-line, #333); border-radius: var(--tw-radius, 0px);
-  background: var(--tw-surface, #1c1c1c); color: var(--tw-fg, #ddd); font-size: 11px; line-height: 1.35;
+  padding: 1px 6px; border: 1px solid var(--tw-line, #333); border-radius: var(--tw-radius, 0px);
+  background: var(--tw-label-bg, #1c1c1c); color: var(--tw-fg, #ddd); font-size: 11px; line-height: 1.4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
-.tw-device .tw-badge { font-family: var(--tw-mono, monospace); color: var(--tw-accent, #ffd60a); }
+.tw-device .tw-name { overflow: hidden; text-overflow: ellipsis; max-width: 22em; }
+.tw-device .tw-badge { font-family: var(--tw-mono, monospace); color: var(--tw-muted, #aaa); font-variant-numeric: tabular-nums; }
+.tw-device .tw-badge.tw-fresh { animation: tw-fresh 280ms ease-out 1; }
+@keyframes tw-fresh { from { color: var(--tw-accent, #ffd60a); } to { color: var(--tw-muted, #aaa); } }
+/* Short chip: the value alone (or the name cut short when there is no value); none: the marker alone. */
+.tw-device.tw-l-short .tw-name { display: none; }
+.tw-device.tw-l-short .tw-label:has(.tw-badge[hidden]) .tw-name { display: inline; max-width: 7em; }
+.tw-device.tw-l-short .tw-label { padding: 0 4px; font-size: 10.5px; }
+.tw-device.tw-l-none .tw-label { visibility: hidden; }
+.tw-device.tw-hover .tw-label, .tw-device.tw-selected .tw-label { visibility: visible; }
+
 .tw-device .tw-mark {
   position: relative; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box;
   border: 2px solid var(--tw-accent, #ffd60a); background: var(--tw-accent, #ffd60a);
-  font: 700 8px/8px var(--tw-mono, monospace); color: var(--tw-on-accent, #000); text-align: center;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--tw-bg, #121212);
 }
-.tw-device .tw-stem { width: 2px; background: var(--tw-muted, #888); min-height: 0; }
-.tw-device.tw-offline .tw-mark { background: transparent; border-color: var(--tw-muted, #888); }
-.tw-device.tw-never_seen .tw-mark { background: transparent; border-style: dotted; border-color: var(--tw-muted, #888); }
-.tw-device.tw-pending .tw-mark { background: transparent; border-style: dashed; }
-.tw-device.tw-sim .tw-mark { width: 14px; height: 14px; line-height: 10px; }
-.tw-device.tw-triggered .tw-mark { border-color: var(--tw-bad, #e5484d); }
-.tw-device.tw-triggered .tw-label { border-color: var(--tw-bad, #e5484d); }
-.tw-device.tw-selected .tw-mark { outline: 2px solid var(--tw-accent, #ffd60a); outline-offset: 2px; }
-.tw-device.tw-selected .tw-label { border-color: var(--tw-accent, #ffd60a); }
+.tw-device .tw-glyph { font: 700 8px/1 var(--tw-mono, monospace); color: var(--tw-on-accent, #000); }
+.tw-device .tw-stem { width: 2px; background: var(--tw-muted, #888); min-height: 0; opacity: 0.8; }
+.tw-device.tw-sim .tw-mark { width: 14px; height: 14px; }
+.tw-device.tw-offline .tw-mark { background: var(--tw-bg, #121212); border-color: var(--tw-muted, #888); }
+.tw-device.tw-offline .tw-glyph { color: var(--tw-muted, #888); }
+.tw-device.tw-offline .tw-name { color: var(--tw-muted, #aaa); }
+.tw-device.tw-never_seen .tw-mark { background: var(--tw-bg, #121212); border-style: dotted; border-color: var(--tw-muted, #888); }
+.tw-device.tw-never_seen .tw-glyph { color: var(--tw-muted, #888); }
+.tw-device.tw-pending .tw-mark { background: var(--tw-bg, #121212); border-style: dashed; }
+.tw-device.tw-pending .tw-glyph { color: var(--tw-accent, #ffd60a); }
+/* Alert: a diamond in "bad" with "!", a red edge on the label, and a slow repeating halo. */
+.tw-device.tw-triggered .tw-mark {
+  width: 13px; height: 13px; border-radius: 1px; transform: rotate(45deg); margin: 2px 0 1px;
+  border-color: var(--tw-bad, #e5484d); background: var(--tw-bad, #e5484d);
+  box-shadow: 0 0 0 1.5px var(--tw-bg, #121212), 0 0 10px 2px var(--tw-glow-bad, rgba(229, 72, 77, 0.6));
+}
+.tw-device.tw-triggered .tw-glyph { transform: rotate(-45deg); color: var(--tw-on-bad, #fff); }
+.tw-device.tw-triggered .tw-label { border-color: var(--tw-bad, #e5484d); border-left-width: 3px; }
 .tw-device .tw-ring {
-  position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -8px 0 0 -8px; border-radius: 50%;
-  border: 2px solid var(--tw-accent, #ffd60a); opacity: 0; pointer-events: none;
+  position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--tw-bad, #e5484d); opacity: 0; pointer-events: none;
 }
-.tw-device .tw-ring.tw-play { animation: tw-ring 280ms ease-out 1; }
-@keyframes tw-ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
-.tw-map.tw-reduced .tw-ring.tw-play { animation: none; }
+.tw-device.tw-triggered .tw-ring { border-radius: 2px; animation: tw-halo 1.6s ease-out infinite; }
+@keyframes tw-halo { 0% { transform: scale(0.8); opacity: 0.85; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
+/* Selected: a focus ring with a soft glow; the label gets the accent edge. */
+.tw-device.tw-selected .tw-mark { outline: 2px solid var(--tw-accent, #ffd60a); outline-offset: 3px; box-shadow: 0 0 0 1.5px var(--tw-bg, #121212), 0 0 14px 4px var(--tw-glow, rgba(255, 214, 10, 0.5)); }
+.tw-device.tw-triggered.tw-selected .tw-mark { outline-offset: 4px; }
+.tw-device.tw-selected .tw-label { border-color: var(--tw-accent, #ffd60a); }
+.tw-device.tw-hover .tw-label { border-color: var(--tw-muted, #888); }
+.tw-map.tw-reduced .tw-ring, .tw-map.tw-reduced .tw-badge.tw-fresh { animation: none !important; }
+.tw-map.tw-reduced .tw-device.tw-triggered .tw-ring { opacity: 0.6; transform: scale(1.4); }
+@media (prefers-reduced-motion: reduce) {
+  .tw-map .tw-ring, .tw-map .tw-badge.tw-fresh { animation: none !important; }
+  .tw-map .tw-device.tw-triggered .tw-ring { opacity: 0.6; transform: scale(1.4); }
+}
 
-/* Context labels at the footprint's centre. */
+/* Context labels at the footprint's north corner: a name tag in the context's state. */
 .tw-context-label {
-  white-space: nowrap; font-size: 11px; padding: 1px 5px; pointer-events: none;
-  color: var(--tw-fg, #ddd); background: var(--tw-bg, #121212); border: 1px solid var(--tw-line, #333);
-  border-radius: var(--tw-radius, 0px); opacity: 0.92;
+  white-space: nowrap; font-size: 11px; line-height: 1.4; padding: 1px 6px; pointer-events: none;
+  color: var(--tw-fg, #ddd); background: var(--tw-label-bg, #121212); border: 1px solid var(--tw-line, #333);
+  border-radius: var(--tw-radius, 0px); font-weight: 600; letter-spacing: 0.01em;
 }
-.tw-context-label .tw-badge { font-family: var(--tw-mono, monospace); color: var(--tw-muted, #aaa); margin-left: 0.35em; }
-.tw-context-label.tw-triggered { border-color: var(--tw-bad, #e5484d); border-width: 2px; }
+.tw-context-label .tw-badge { font-family: var(--tw-mono, monospace); font-weight: 400; color: var(--tw-muted, #aaa); margin-left: 0.4em; }
+.tw-context-label.tw-triggered { border-color: var(--tw-bad, #e5484d); border-width: 2px; box-shadow: 0 0 10px var(--tw-glow-bad, rgba(229, 72, 77, 0.5)); }
+.tw-context-label.tw-selected { border-color: var(--tw-accent, #ffd60a); }
 .tw-context-label .tw-alert { color: var(--tw-bad, #e5484d); font-weight: 700; margin-right: 0.3em; }
+.tw-context-label.tw-l-short .tw-badge { display: none; }
+.tw-context-label.tw-l-short .tw-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.tw-context-label.tw-l-none { visibility: hidden; }
 
 .tw-map.tw-nolabels .tw-label, .tw-map.tw-nolabels .tw-context-label { display: none; }
+.tw-map.tw-nolabels .tw-device.tw-hover .tw-label, .tw-map.tw-nolabels .tw-device.tw-selected .tw-label { display: flex; }
+.tw-map.tw-nocontexts .tw-context-label { display: none; }
+
+/* Hover summary of a context. */
+.tw-tooltip {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; max-width: 260px;
+  padding: 4px 8px; font-size: 12px; line-height: 1.4; color: var(--tw-fg, #ddd);
+  background: var(--tw-surface, #1c1c1c); border: 1px solid var(--tw-line, #333); border-radius: var(--tw-radius, 0px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.tw-tooltip[hidden] { display: none; }
+.tw-tooltip.tw-triggered { border-color: var(--tw-bad, #e5484d); }
+.tw-tip-head { display: flex; gap: 6px; align-items: baseline; font-weight: 600; }
+.tw-tip-state { font-family: var(--tw-mono, monospace); color: var(--tw-muted, #aaa); }
+.tw-tip-state.tw-triggered { color: var(--tw-bad, #e5484d); }
+.tw-tip-badge { font-family: var(--tw-mono, monospace); color: var(--tw-muted, #aaa); }
 
 /* Attribution: plain text, bottom right, always shown while an OpenStreetMap area is on the map. */
 .tw-attribution {
   position: absolute; right: 0; bottom: 0; max-width: 70%; z-index: 2; padding: 2px 6px;
   font-size: 10.5px; line-height: 1.4; text-align: right; pointer-events: none;
-  color: var(--tw-muted, #aaa); background: var(--tw-bg, #121212); opacity: 0.88;
+  color: var(--tw-muted, #aaa); background: var(--tw-label-bg, #121212);
 }
 .tw-attribution:empty { display: none; }

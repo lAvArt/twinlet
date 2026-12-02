@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// Theme -> MapLibre style for the map view (docs/design/05-ux.md, "Map style"). Pure functions: no DOM, no
+// Theme -> MapLibre style for the map view (docs/design/05-ux.md, "Map style"): a palette derived from the Theme tokens
+// (mapPalette), paint per layer kind, sky, light and the hatch for triggered contexts. Pure functions: no DOM, no
 // MapLibre import, so they run under `node --test`. No raster imagery, no glyphs, no sprites: every layer is
 // drawn from the local area GeoJSON and coloured from the theme, so nothing is fetched from another host.
 
@@ -74,6 +75,156 @@ export function normaliseTheme(t) {
   return theme;
 }
 
+/** Moves `c` toward `toward` until it has `min` contrast on `bg` (or arrives). */
+export function nudge(c, bg, min, toward) {
+  if (contrast(c, bg) >= min) return c;
+  for (let t = 0.05; t <= 1.0001; t += 0.05) {
+    const m = mix(c, toward, t);
+    if (contrast(m, bg) >= min) return m;
+  }
+  return toward;
+}
+
+/** HSL hue (0-360, null for greys) and saturation (0-1). */
+export function hueSat(c) {
+  const [r, g, b] = parseHex(c).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: null, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s, l };
+}
+
+/** The series colour whose hue is nearest `target` (within 50°, saturation >= 0.2), or null. */
+export function pickHue(colors, target) {
+  let best = null;
+  for (const c of colors || []) {
+    const { h, s } = hueSat(c);
+    if (h === null || s < 0.2) continue;
+    const d = Math.min(Math.abs(h - target), 360 - Math.abs(h - target));
+    if (d <= 50 && (!best || d < best.d)) best = { c, d };
+  }
+  return best?.c ?? null;
+}
+
+const isDark = (t) => (t.mode === 'light' ? false : t.mode === 'dark' ? luminance(t.background) < 0.45 : luminance(t.background) < 0.4);
+
+const PALETTES = new WeakMap();
+
+/**
+ * Every colour the map draws, derived from the Theme tokens alone (no fixed palette), so any Omarchy theme and any
+ * map style preset (which hands the map a transformed Theme) restyles the whole view. Principles: the ground is the
+ * theme background faintly tinted by the accent; parks and water take the theme's own green and blue when its
+ * palette has them; buildings gain contrast with height (lighter in dark themes, denser in light ones), roofs are a
+ * step lighter than walls, and a blurred ground outline gives each building a contact shadow; the sky and fog are
+ * tinted by the accent; glow strength follows how luminous the accent is against the ground.
+ */
+export function mapPalette(theme) {
+  if (PALETTES.has(theme)) return PALETTES.get(theme);
+  const t = normaliseTheme(theme);
+  const dark = isDark(t);
+  const bg = t.background;
+  const fg = t.foreground;
+  const ac = t.accent;
+  const light = '#ffffff';
+  const black = '#000000';
+  const extreme = dark ? light : black;
+  const ground = mix(bg, ac, 0.025);
+  const greenish = pickHue(t.series, 115) || pickHue([ac, t.ok, t.warn], 115) || mix(ac, fg, 0.5);
+  const blueish = pickHue(t.series, 210) || pickHue([ac], 210) || mix(ac, fg, 0.3);
+  const park = mix(ground, greenish, dark ? 0.14 : 0.2);
+  const water = mix(ground, blueish, dark ? 0.22 : 0.24);
+  // Roads follow the theme's `line` token (so a style that changes lines changes the streets), and must read on
+  // the ground: at least 1.35:1 for major roads, 1.18:1 for minor ones.
+  const roadMajor = nudge(mix(mix(ground, fg, dark ? 0.24 : 0.22), t.line, 0.6), ground, 1.35, extreme);
+  const roadMinor = nudge(mix(mix(ground, fg, dark ? 0.15 : 0.14), t.line, 0.45), ground, 1.18, extreme);
+  // Buildings start from the theme's `raised` tone and gain contrast with height.
+  const body = mix(ground, t.raised || t.surface, 0.7);
+  const buildings = (dark ? [0.05, 0.14, 0.27, 0.42] : [0.1, 0.16, 0.23, 0.31]).map((k, i) => {
+    const c = mix(mix(body, fg, k), ac, [0, 0.03, 0.06, 0.1][i]);
+    return nudge(c, ground, 1.15 + i * 0.12, extreme);
+  });
+  // Luminous accents (high glow) light the roof edges a little.
+  const sat = hueSat(ac).s;
+  const roofGlow = dark ? Math.max(0, Math.min(0.3, (sat - 0.45) * 0.6)) : 0;
+  const roofs = buildings.map((c) => mix(dark ? mix(c, fg, 0.1) : mix(c, ground, 0.22), ac, roofGlow));
+  const surface = t.surface;
+  const labelFg = nudge(fg, surface, 4.5, extreme);
+  const p = {
+    dark,
+    ground,
+    park,
+    parkEdge: mix(park, fg, 0.08),
+    water,
+    waterEdge: mix(water, fg, dark ? 0.12 : 0.1),
+    roadMajor,
+    roadMinor,
+    path: mix(ground, fg, dark ? 0.2 : 0.18),
+    rail: nudge(mix(ground, fg, 0.3), ground, 1.5, extreme),
+    buildings, // height stops 0, 12, 35, 90 m
+    roofs,
+    ao: dark ? mix(ground, black, 0.6) : mix(ground, fg, 0.32),
+    aoOpacity: dark ? 0.7 : 0.45,
+    sky: dark ? mix(mix(bg, black, 0.25), ac, 0.1) : mix(mix(bg, light, 0.5), ac, 0.12),
+    horizon: mix(mix(ground, fg, dark ? 0.16 : 0.07), ac, 0.06),
+    fog: mix(ground, mix(ground, fg, dark ? 0.1 : 0.05), 0.6),
+    vignette: dark ? mix(bg, black, 0.65) : mix(bg, fg, 0.3),
+    vignetteAlpha: dark ? 0.5 : 0.2,
+    accent: nudge(ac, ground, 3, extreme),
+    bad: nudge(t.bad, ground, 3, extreme),
+    labelBg: surface,
+    labelFg,
+    labelMuted: nudge(t.muted, surface, 4.5, labelFg),
+    labelLine: t.line,
+    contextFill: dark ? 0.12 : 0.16,
+    glow: Math.round(Math.max(0.2, Math.min(1, 0.25 + 0.75 * hueSat(ac).s * (dark ? 1 : 0.5) * Math.min(1, contrast(ac, ground) / 6))) * 100) / 100,
+  };
+  PALETTES.set(theme, p);
+  return p;
+}
+
+/** MapLibre `sky` (sky, horizon and fog colours) for a theme; seen when the map is tilted. */
+export function skyFor(theme) {
+  const p = mapPalette(theme);
+  return {
+    'sky-color': p.sky,
+    'horizon-color': p.horizon,
+    'fog-color': p.fog,
+    'fog-ground-blend': 0.55,
+    'horizon-fog-blend': 0.7,
+    'sky-horizon-blend': 0.8,
+    'atmosphere-blend': 0,
+  };
+}
+
+/** MapLibre `light` for the extrusions: a soft sun from the south-west, a little tinted by the accent. */
+export function lightFor(theme) {
+  const p = mapPalette(theme);
+  const t = normaliseTheme(theme);
+  return { anchor: 'viewport', color: mix('#ffffff', t.accent, 0.06), intensity: p.dark ? 0.42 : 0.32, position: [1.2, 205, 38] };
+}
+
+/** RGBA pixels of the hatch drawn over triggered contexts (diagonal stripes in `bad`), `size` x `size`. */
+export function hatchPixels(theme, size = 10) {
+  const [r, g, b] = parseHex(mapPalette(theme).bad);
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = (x + y) % size;
+      const a = d < 1 ? 220 : d < 2 ? 120 : 0; // a thin stripe with a soft edge, repeating seamlessly
+      const i = (y * size + x) * 4;
+      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = a;
+    }
+  }
+  return { width: size, height: size, data };
+}
+
 /** `['match', ['get', 'tone'], 1, series0, ...]` for data-driven tone colours. */
 export function toneExpression(theme, fallbackIndex = 0) {
   const e = ['match', ['to-number', ['get', 'tone']]];
@@ -93,70 +244,96 @@ function widthByZoom(stops) {
   return ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
 }
 
+const HEIGHT_STOPS = [0, 12, 35, 90];
+function byHeight(colors, offset = 0) {
+  const e = ['interpolate', ['linear'], ['+', ['to-number', ['coalesce', ['get', 'h'], 0]], offset]];
+  HEIGHT_STOPS.forEach((h, i) => e.push(h, colors[i]));
+  return e;
+}
+
+const TRIGGERED = ['==', ['get', 'state'], 'triggered'];
+
 /**
  * Paint properties of every layer kind for a theme. `index.js` applies them with setPaintProperty on a theme
  * change, so a restyle never reloads data.
  */
 export function paintFor(kind, theme) {
-  const t = theme;
+  const t = normaliseTheme(theme);
+  const p = mapPalette(theme);
   switch (kind) {
     case 'background':
-      return { 'background-color': t.background };
+      return { 'background-color': p.ground };
     case 'green':
-      return { 'fill-color': mix(t.background, t.series[3], 0.1), 'fill-outline-color': t.line };
+      return { 'fill-color': p.park, 'fill-outline-color': p.parkEdge };
     case 'water':
-      return { 'fill-color': mix(t.background, t.foreground, 0.08), 'fill-outline-color': t.line };
+      return { 'fill-color': p.water, 'fill-outline-color': p.waterEdge };
     case 'water-line':
-      return { 'line-color': mix(t.background, t.foreground, 0.14), 'line-width': widthByZoom([12, 1, 18, 6]) };
+      return { 'line-color': p.waterEdge, 'line-width': widthByZoom([12, 1, 18, 6]) };
     case 'road-major':
-      return { 'line-color': t.line, 'line-width': widthByZoom(ROAD_WIDTH.major) };
+      return { 'line-color': p.roadMajor, 'line-width': widthByZoom(ROAD_WIDTH.major) };
     case 'road-minor':
-      return { 'line-color': t.line, 'line-width': widthByZoom(ROAD_WIDTH.minor) };
+      return { 'line-color': p.roadMinor, 'line-width': widthByZoom(ROAD_WIDTH.minor) };
     case 'road-path':
-      return { 'line-color': t.line, 'line-width': widthByZoom(ROAD_WIDTH.path), 'line-dasharray': [2, 2] };
+      return { 'line-color': p.path, 'line-width': widthByZoom(ROAD_WIDTH.path), 'line-dasharray': [2, 2] };
     case 'road-rail':
-      return { 'line-color': mix(t.line, t.foreground, 0.2), 'line-width': widthByZoom(ROAD_WIDTH.rail), 'line-dasharray': [3, 2] };
+      return { 'line-color': p.rail, 'line-width': widthByZoom(ROAD_WIDTH.rail), 'line-dasharray': [3, 2] };
     case 'building-outline':
-      return { 'line-color': t.line, 'line-width': 0.8 };
+      // A soft contact shadow round each footprint (cheap ambient occlusion).
+      return { 'line-color': p.ao, 'line-width': widthByZoom([13, 0.8, 16, 3, 19, 8]), 'line-blur': widthByZoom([13, 0.6, 16, 2.5, 19, 7]), 'line-opacity': p.aoOpacity };
     case 'building':
       return {
-        'fill-extrusion-color': t.surface,
+        'fill-extrusion-color': byHeight(p.buildings),
         'fill-extrusion-height': ['get', 'h'],
         'fill-extrusion-base': ['get', 'base'],
-        'fill-extrusion-opacity': 0.92,
-        'fill-extrusion-vertical-gradient': false,
+        'fill-extrusion-opacity': 0.96,
+        // Walls darken toward the ground: depth at a glance.
+        'fill-extrusion-vertical-gradient': true,
       };
     case 'building-roof':
       return {
-        'fill-extrusion-color': t.raised,
+        'fill-extrusion-color': byHeight(p.roofs),
         'fill-extrusion-height': ['+', ['get', 'h'], 0.35],
         'fill-extrusion-base': ['get', 'h'],
-        'fill-extrusion-opacity': 0.92,
+        'fill-extrusion-opacity': 0.96,
         'fill-extrusion-vertical-gradient': false,
       };
     case 'building-selected':
-      return { 'line-color': t.accent, 'line-width': 2.5 };
+      return { 'line-color': p.accent, 'line-width': 3, 'line-blur': 0.5 };
     case 'context-fill':
-      return { 'fill-color': toneExpression(t), 'fill-opacity': 0.14 };
+      return { 'fill-color': toneExpression(t), 'fill-opacity': ['case', TRIGGERED, p.contextFill * 0.6, p.contextFill] };
+    case 'context-hatch':
+      // Fades as you zoom in, so a close view is not all stripes.
+      return { 'fill-pattern': 'tw-hatch', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, p.dark ? 0.42 : 0.52, 18, p.dark ? 0.16 : 0.2] };
     case 'context-prism':
       return {
         'fill-extrusion-color': toneExpression(t),
         'fill-extrusion-height': ['get', 'top'],
         'fill-extrusion-base': ['get', 'base'],
-        'fill-extrusion-opacity': 0.14,
+        'fill-extrusion-opacity': p.contextFill + 0.02,
         'fill-extrusion-vertical-gradient': false,
       };
+    case 'context-glow':
+      return { 'line-color': p.bad, 'line-width': 8, 'line-blur': 6, 'line-opacity': Math.round(p.glow * 0.6 * 100) / 100 };
     case 'context-line':
       return {
-        'line-color': ['case', ['==', ['get', 'state'], 'triggered'], t.bad, toneExpression(t)],
-        'line-width': ['case', ['==', ['get', 'state'], 'triggered'], 2, 1],
+        'line-color': ['case', TRIGGERED, p.bad, toneExpression(t)],
+        'line-width': ['case', TRIGGERED, 2.5, 1.5],
       };
+    case 'context-selected-glow':
+      return { 'line-color': p.accent, 'line-width': 9, 'line-blur': 7, 'line-opacity': Math.round(p.glow * 0.55 * 100) / 100 };
     case 'context-selected':
-      return { 'line-color': t.accent, 'line-width': 2 };
+      return { 'line-color': p.accent, 'line-width': 2.5 };
+    case 'draft-fill':
+      return { 'fill-color': p.accent, 'fill-opacity': p.dark ? 0.12 : 0.16 };
     case 'draft-line':
-      return { 'line-color': t.accent, 'line-width': 2, 'line-dasharray': [2, 1] };
+      return { 'line-color': p.accent, 'line-width': 2, 'line-dasharray': [2, 1] };
     case 'draft-point':
-      return { 'circle-color': t.accent, 'circle-radius': 4, 'circle-stroke-color': t.background, 'circle-stroke-width': 1 };
+      return {
+        'circle-color': ['case', ['get', 'first'], p.ground, p.accent],
+        'circle-radius': ['case', ['get', 'first'], 7, 5],
+        'circle-stroke-color': ['case', ['get', 'first'], p.accent, p.ground],
+        'circle-stroke-width': ['case', ['get', 'first'], 3, 2],
+      };
     default:
       throw new Error(`unknown layer kind ${kind}`);
   }
@@ -194,10 +371,14 @@ export function overlayLayers(theme) {
   const L = (id, kind, type, source, extra = {}) => ({ id, type, source, metadata: { kind }, paint: paintFor(kind, theme), ...extra });
   return [
     L('contexts:fill', 'context-fill', 'fill', 'contexts', { filter: ['!', ['get', 'prism']] }),
+    L('contexts:hatch', 'context-hatch', 'fill', 'contexts', { filter: TRIGGERED }),
     L('contexts:prism', 'context-prism', 'fill-extrusion', 'contexts', { filter: ['get', 'prism'] }),
-    L('contexts:line', 'context-line', 'line', 'contexts'),
-    L('contexts:selected', 'context-selected', 'line', 'contexts', { filter: ['==', ['get', 'id'], ''] }),
-    L('draft:line', 'draft-line', 'line', 'draft'),
+    L('contexts:glow', 'context-glow', 'line', 'contexts', { filter: TRIGGERED, layout: { 'line-join': 'round' } }),
+    L('contexts:selected-glow', 'context-selected-glow', 'line', 'contexts', { filter: ['==', ['get', 'id'], ''], layout: { 'line-join': 'round' } }),
+    L('contexts:line', 'context-line', 'line', 'contexts', { layout: { 'line-join': 'round' } }),
+    L('contexts:selected', 'context-selected', 'line', 'contexts', { filter: ['==', ['get', 'id'], ''], layout: { 'line-join': 'round' } }),
+    L('draft:fill', 'draft-fill', 'fill', 'draft', { filter: ['==', ['geometry-type'], 'Polygon'] }),
+    L('draft:line', 'draft-line', 'line', 'draft', { filter: ['==', ['geometry-type'], 'LineString'] }),
     L('draft:point', 'draft-point', 'circle', 'draft', { filter: ['==', ['geometry-type'], 'Point'] }),
   ];
 }
@@ -213,6 +394,8 @@ export function baseStyle(theme) {
       contexts: { type: 'geojson', data: EMPTY },
       draft: { type: 'geojson', data: EMPTY },
     },
+    sky: skyFor(theme),
+    light: lightFor(theme),
     layers: [{ id: 'background', type: 'background', metadata: { kind: 'background' }, paint: paintFor('background', theme) }, ...overlayLayers(theme)],
   };
 }

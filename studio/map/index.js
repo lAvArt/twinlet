@@ -8,24 +8,31 @@
 //
 // MapLibre GL JS draws the OpenStreetMap layers (fill-extrusion buildings, roads, water, green) and the contexts;
 // a three.js custom layer draws imported models; devices and labels are DOM markers (plain text only: names come
-// from devices and are never interpreted as markup). Everything is loaded from this page's own origin: the vendored
+// from devices and are never interpreted as markup). Labels are decluttered every frame the camera moves
+// (labels.js: alert > selected > hovered > the rest; full, short value chip, or none). Elements the host lays over
+// the map (a toolbar, a legend) can carry `data-map-obstacle` on any element inside the map element's parent, and
+// labels keep clear of them. Everything is loaded from this page's own origin: the vendored
 // libraries (studio/map/vendor/, see fetch-vendor.sh) and the area/model files under `dataBase`. No glyphs, sprites,
 // tiles or fonts are fetched from anywhere, so the studio's `default-src 'self'` policy holds.
 
 import * as maplibregl from './vendor/maplibre-gl.mjs';
 import * as THREE from './vendor/three.module.js';
-import { DEFAULT_THEME, areaLayers, baseStyle, contextsGeoJSON, normaliseTheme, paintFor, parseHex } from './style.js';
+import { DEFAULT_THEME, areaLayers, baseStyle, contextsGeoJSON, contrast, hatchPixels, lightFor, mapPalette, normaliseTheme, paintFor, parseHex, skyFor } from './style.js';
+import { declutter, labelPriority, tally } from './labels.js';
 import { modelBounds, outerFootprint, pointsBounds, stemPixels, unionBounds, closeRing } from './geometry.js';
 import { parseMtl, parseObj } from './obj.js';
 import { validateCall } from './validate.js';
 
 /** Version of this module, reported in the `ready` event. */
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 const OSM = '© OpenStreetMap contributors';
 const LAYER_NAMES = ['buildings', 'roads', 'water', 'green'];
 const EASE_MS = 280; // studio motion rule: under 300 ms, ease-out
 const IDLE_TIMEOUT_MS = 30000;
+const FULL_LABEL_ZOOM = 14; // below this, ordinary labels start as short chips
+const BUILDING_KINDS = new Set(['building', 'building-roof', 'building-outline', 'building-selected']);
+const rgba = (hex, a) => `rgba(${parseHex(hex).join(', ')}, ${a})`;
 
 function ensureStylesheets() {
   for (const href of ['./vendor/maplibre-gl.css', './map.css']) {
@@ -77,12 +84,17 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   let models = { assets: [], instances: [] };
   let selection = { kind: null, id: null };
   let mode = { mode: 'navigate', subject_id: null };
+  const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const options = {
     labels: true,
     attribution: true,
-    reduced_motion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    reduced_motion: !!motionQuery?.matches,
     max_fps: 30,
   };
+  // Layer visibility (not in the bridge yet: docs/design/10-requests-UI2.md; exposed as view.ext.setLayers).
+  const layers = { buildings: true, contexts: true };
+  let hovered = null; // device id under the pointer
+  const stats = { layouts: 0, totalMs: 0, last: null };
   const listeners = new Map();
   const pending = new Set();
   const sticky = {};
@@ -92,9 +104,13 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   while (element.firstChild) element.removeChild(element.firstChild);
   const root = el('div', 'tw-map');
   const canvasHost = el('div', 'tw-canvas');
+  const vignette = el('div', 'tw-vignette'); // soft darkening toward the edges: the ground reads as a surface
+  const tooltip = el('div', 'tw-tooltip');
+  tooltip.hidden = true;
+  tooltip.setAttribute('role', 'tooltip');
   const attribution = el('div', 'tw-attribution');
   attribution.setAttribute('role', 'contentinfo');
-  root.append(canvasHost, attribution);
+  root.append(canvasHost, vignette, tooltip, attribution);
   element.appendChild(root);
 
   function emit(name, payload) {
@@ -132,19 +148,26 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     map.once('error', (e) => reject(e.error || new Error('map failed to load')));
   });
   map.on('error', (e) => emit('error', { code: 'MAP_ERROR', message: String(e?.error?.message || e?.error || 'map error') }));
+  map.addImage('tw-hatch', hatchPixels(theme));
 
   // ---- theme --------------------------------------------------------------------------------------------------
   function applyCssTheme() {
     const s = root.style;
     const set = (k, v) => v !== undefined && s.setProperty(k, v);
-    set('--tw-bg', theme.background);
-    set('--tw-surface', theme.surface);
+    const p = mapPalette(theme);
+    set('--tw-bg', p.ground);
+    set('--tw-surface', p.labelBg);
     set('--tw-line', theme.line);
-    set('--tw-fg', theme.foreground);
-    set('--tw-muted', theme.muted);
-    set('--tw-accent', theme.accent);
+    set('--tw-fg', p.labelFg);
+    set('--tw-muted', p.labelMuted);
+    set('--tw-accent', p.accent);
     set('--tw-on-accent', theme.on_accent);
-    set('--tw-bad', theme.bad);
+    set('--tw-bad', p.bad);
+    set('--tw-glow', rgba(p.accent, p.glow * 0.75));
+    set('--tw-glow-bad', rgba(p.bad, p.glow * 0.8));
+    set('--tw-on-bad', contrast('#000000', p.bad) >= contrast('#ffffff', p.bad) ? '#000000' : '#ffffff');
+    set('--tw-vignette', rgba(p.vignette, p.vignetteAlpha));
+    set('--tw-label-bg', rgba(p.labelBg, 0.94));
     set('--tw-radius', `${Number(theme.radius || 0)}px`);
     if (theme.font) set('--tw-font', `"${theme.font.replace(/["\\]/g, '')}", system-ui, sans-serif`);
     if (theme.mono) set('--tw-mono', `"${theme.mono.replace(/["\\]/g, '')}", monospace`);
@@ -157,7 +180,13 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       if (!kind) continue;
       for (const [k, v] of Object.entries(paintFor(kind, theme))) map.setPaintProperty(layer.id, k, v);
     }
+    map.setSky(skyFor(theme));
+    map.setLight(lightFor(theme));
+    const hatch = hatchPixels(theme);
+    if (map.hasImage('tw-hatch')) map.updateImage('tw-hatch', hatch);
+    else map.addImage('tw-hatch', hatch);
     modelLayer.restyle();
+    measureAll();
     map.triggerRepaint();
   }
 
@@ -186,7 +215,10 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     for (const layer of LAYER_NAMES) {
       map.addSource(`area:${area.id}:${layer}`, { type: 'geojson', data: data[layer] || { type: 'FeatureCollection', features: [] } });
     }
-    for (const spec of areaLayers(area.id, theme)) map.addLayer(spec, before);
+    for (const spec of areaLayers(area.id, theme)) {
+      if (BUILDING_KINDS.has(spec.metadata.kind) && !layers.buildings) spec.layout = { ...(spec.layout || {}), visibility: 'none' };
+      map.addLayer(spec, before);
+    }
     applySelection();
   }
 
@@ -208,7 +240,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
 
   // ---- devices ------------------------------------------------------------------------------------------------
-  const markers = new Map(); // id -> {marker, el, parts, device}
+  const markers = new Map(); // id -> {marker, parts, device, size: {full, short, mark}, stemPx}
 
   function deviceElement(id) {
     const root = el('div', 'tw-device');
@@ -217,8 +249,9 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     const badge = el('span', 'tw-badge');
     label.append(name, badge);
     const mark = el('div', 'tw-mark');
+    const glyph = el('span', 'tw-glyph');
     const ring = el('div', 'tw-ring');
-    mark.appendChild(ring);
+    mark.append(glyph, ring);
     const stem = el('div', 'tw-stem');
     root.append(label, mark, stem);
     const host = el('div', 'tw-marker-host'); // MapLibre owns this element's classes and transform
@@ -230,39 +263,47 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       if (mode.mode !== 'navigate') return clickAt(map.project([d.position.lon, d.position.lat]), [d.position.lon, d.position.lat]);
       emit('picked', { kind: 'device', id, lat: d.position.lat, lon: d.position.lon });
     });
-    return { host, root, name, badge, mark, ring, stem };
+    // Hovering a marker discloses its full label (priority "hovered") and lifts it above its neighbours.
+    root.addEventListener('mouseenter', () => { hovered = id; scheduleLayout(); });
+    root.addEventListener('mouseleave', () => { if (hovered === id) { hovered = null; scheduleLayout(); } });
+    return { host, root, label, name, badge, mark, glyph, ring, stem };
   }
 
-  function renderDevice(entry) {
+  const isSelected = (kind, id) => selection.kind === kind && selection.id === id;
+
+  function renderDevice(entry, prev) {
     const d = entry.device;
     const p = entry.parts;
+    const textChanged = !prev || prev.name !== d.name || prev.badge !== d.badge || prev.simulated !== d.simulated || prev.state !== d.state || prev.status !== d.status;
     p.name.textContent = d.name;
     p.badge.textContent = d.badge ?? '';
     p.badge.hidden = !d.badge;
-    // The simulated mark carries an "s", a triggered one "!"; text nodes only.
-    for (const n of [...p.mark.childNodes]) if (n.nodeType === Node.TEXT_NODE) n.remove();
-    const letter = d.simulated ? 's' : d.state === 'triggered' ? '!' : '';
-    if (letter) p.mark.appendChild(document.createTextNode(letter));
-    const cls = ['tw-device', `tw-${d.status}`];
+    // Glyph inside the marker: "!" for an alert, "s" for a simulated device; text nodes only.
+    p.glyph.textContent = d.state === 'triggered' ? '!' : d.simulated ? 's' : '';
+    const cls = ['tw-device', `tw-${d.status}`, `tw-l-${entry.mode || 'full'}`];
     if (d.simulated) cls.push('tw-sim');
     if (d.state === 'triggered') cls.push('tw-triggered');
-    if (selection.kind === 'device' && selection.id === d.id) cls.push('tw-selected');
+    if (isSelected('device', d.id)) cls.push('tw-selected');
+    if (hovered === d.id) cls.push('tw-hover');
     p.root.className = cls.join(' ');
-    p.root.title = `${d.name} (${d.status}${d.simulated ? ', simulated' : ''})`;
+    p.root.title = `${d.name}${d.badge ? ' · ' + d.badge : ''} (${d.state === 'triggered' ? 'alert, ' : ''}${d.status}${d.simulated ? ', simulated' : ''})`;
     entry.marker.setLngLat([d.position.lon, d.position.lat]);
+    // Fresh telemetry: a short flash of the value only (no moving ring: rings are for alerts). Off under reduced motion.
     if (d.pulse && !options.reduced_motion) {
-      p.ring.classList.remove('tw-play');
-      void p.ring.offsetWidth; // restart the animation
-      p.ring.classList.add('tw-play');
+      p.badge.classList.remove('tw-fresh');
+      void p.badge.offsetWidth; // restart the animation
+      p.badge.classList.add('tw-fresh');
     }
+    if (textChanged) entry.size = null;
   }
 
   function updateStems() {
     const zoom = map.getZoom();
     const pitch = map.getPitch();
-    for (const { device, parts } of markers.values()) {
-      const h = stemPixels(device.position.height_m ?? 0, device.position.lat, zoom, pitch);
-      parts.stem.style.height = `${Math.min(400, Math.round(h))}px`;
+    for (const entry of markers.values()) {
+      const h = stemPixels(entry.device.position.height_m ?? 0, entry.device.position.lat, zoom, pitch);
+      entry.stemPx = Math.min(400, Math.round(h));
+      entry.parts.stem.style.height = `${entry.stemPx}px`;
     }
   }
 
@@ -272,26 +313,29 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     for (const d of list) {
       seen.add(d.id);
       let entry = markers.get(d.id);
+      const prev = entry?.device;
       if (!entry) {
         const parts = deviceElement(d.id);
         const marker = new maplibregl.Marker({ element: parts.host, anchor: 'bottom' }).setLngLat([d.position.lon, d.position.lat]).addTo(map);
-        entry = { marker, parts, device: d };
+        entry = { marker, parts, device: d, size: null, stemPx: 0, mode: 'full' };
         markers.set(d.id, entry);
       }
       entry.device = d;
-      renderDevice(entry);
+      renderDevice(entry, prev);
     }
     for (const [id, entry] of markers) {
       if (!seen.has(id)) {
         entry.marker.remove();
         markers.delete(id);
+        if (hovered === id) hovered = null;
       }
     }
     updateStems();
+    measureAll();
   }
 
   // ---- contexts -----------------------------------------------------------------------------------------------
-  const contextLabels = new Map();
+  const contextLabels = new Map(); // id -> {node, marker, context, size, mode}
 
   // A context's label sits at its north-most corner, clear of the device labels inside it.
   function labelPoint(ring) {
@@ -309,16 +353,21 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         const node = el('div', 'tw-context-label');
         const host = el('div', 'tw-marker-host'); // MapLibre owns this element's classes and transform
         host.appendChild(node);
-        entry = { node, marker: new maplibregl.Marker({ element: host, anchor: 'bottom-left', offset: [4, -2] }) };
+        entry = { node, host, marker: new maplibregl.Marker({ element: host, anchor: 'bottom-left', offset: [4, -2] }), size: null, mode: 'full' };
         contextLabels.set(c.id, entry);
         entry.marker.setLngLat(labelPoint(c.footprint.coordinates[0])).addTo(map);
       }
-      const node = entry.node;
-      while (node.firstChild) node.removeChild(node.firstChild);
-      if (c.state === 'triggered') node.appendChild(el('span', 'tw-alert', '!'));
-      node.appendChild(el('span', 'tw-name', c.name));
-      if (c.badge) node.appendChild(el('span', 'tw-badge', c.badge));
-      node.className = `tw-context-label${c.state === 'triggered' ? ' tw-triggered' : ''}`;
+      const prev = entry.context;
+      entry.context = c;
+      if (!prev || prev.name !== c.name || prev.badge !== c.badge || prev.state !== c.state) {
+        const node = entry.node;
+        while (node.firstChild) node.removeChild(node.firstChild);
+        if (c.state === 'triggered') node.appendChild(el('span', 'tw-alert', '!'));
+        node.appendChild(el('span', 'tw-name', c.name));
+        if (c.badge) node.appendChild(el('span', 'tw-badge', c.badge));
+        entry.size = null;
+      }
+      paintContextLabel(entry);
       entry.marker.setLngLat(labelPoint(c.footprint.coordinates[0]));
     }
     for (const [id, entry] of contextLabels) {
@@ -327,7 +376,146 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         contextLabels.delete(id);
       }
     }
+    measureAll();
   }
+
+  function paintContextLabel(entry) {
+    const c = entry.context;
+    const cls = ['tw-context-label', `tw-l-${entry.mode}`];
+    if (c.state === 'triggered') cls.push('tw-triggered');
+    if (isSelected('context', c.id)) cls.push('tw-selected');
+    entry.node.className = cls.join(' ');
+  }
+
+  // ---- label layout -------------------------------------------------------------------------------------------
+  let layoutQueued = false;
+  let obstacleCache = null;
+
+  function scheduleLayout() {
+    if (layoutQueued) return;
+    layoutQueued = true;
+    requestAnimationFrame(() => {
+      layoutQueued = false;
+      layout();
+    });
+  }
+
+  function setLabelMode(node, m) {
+    node.classList.remove('tw-l-full', 'tw-l-short', 'tw-l-none');
+    node.classList.add(`tw-l-${m}`);
+  }
+
+  /** Measures every label whose text changed, in its full and short forms (two batched layout reads). */
+  function measureAll() {
+    const todo = [
+      ...[...markers.values()].filter((e) => !e.size).map((e) => ({ e, node: e.parts.root, label: e.parts.label })),
+      ...[...contextLabels.values()].filter((e) => !e.size).map((e) => ({ e, node: e.node, label: e.node })),
+    ];
+    if (todo.length) {
+      for (const x of todo) setLabelMode(x.node, 'full');
+      for (const x of todo) x.full = [x.label.offsetWidth, x.label.offsetHeight];
+      for (const x of todo) setLabelMode(x.node, 'short');
+      for (const x of todo) x.short = [x.label.offsetWidth, x.label.offsetHeight];
+      for (const x of todo) {
+        x.e.size = { full: x.full, short: x.short[0] && x.short[0] < x.full[0] ? x.short : null, mark: x.e.parts ? x.e.parts.mark.offsetHeight || 14 : 0 };
+        setLabelMode(x.node, x.e.mode || 'full');
+      }
+    }
+    scheduleLayout();
+  }
+
+  function obstacles() {
+    if (obstacleCache) return obstacleCache;
+    const base = root.getBoundingClientRect();
+    const list = [attribution, ...(element.parentElement ? element.parentElement.querySelectorAll('[data-map-obstacle]') : [])];
+    obstacleCache = list
+      .filter((n) => n && n.offsetParent !== null && !n.hidden)
+      .map((n) => n.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height }));
+    return obstacleCache;
+  }
+
+  function layout() {
+    const t0 = performance.now();
+    const w = root.clientWidth;
+    const h = root.clientHeight;
+    const items = [];
+    // Markers are obstacles too: a label never covers another device's marker, so every marker stays visible and
+    // can be pointed at (its own label sits 3 px above it, clear of its own box).
+    const marks = [];
+    for (const e of markers.values()) {
+      if (!e.size) continue;
+      const d = e.device;
+      const p = map.project([d.position.lon, d.position.lat]);
+      const mh = e.size.mark || 14;
+      if (p.x > -20 && p.x < w + 20 && p.y > -20) marks.push({ x: p.x - mh / 2 - 1, y: p.y - e.stemPx - mh + 1, w: mh + 2, h: mh });
+      items.push({ id: `d:${d.id}`, x: p.x, y: p.y - e.stemPx - e.size.mark - 3, full: e.size.full, short: e.size.short,
+        priority: labelPriority({ alert: d.state === 'triggered', selected: isSelected('device', d.id), hovered: hovered === d.id }) });
+    }
+    if (layers.contexts) {
+      for (const e of contextLabels.values()) {
+        if (!e.size) continue;
+        const pt = labelPoint(e.context.footprint.coordinates[0]);
+        const p = map.project(pt);
+        items.push({ id: `c:${e.context.id}`, x: p.x + 4, y: p.y - 2, full: e.size.full, short: e.size.short, place: 'right',
+          priority: labelPriority({ kind: 'context', alert: e.context.state === 'triggered', selected: isSelected('context', e.context.id) }) });
+      }
+    }
+    const result = declutter(items, { width: w, height: h, zoom: map.getZoom(), fullZoom: FULL_LABEL_ZOOM, obstacles: [...obstacles(), ...marks] });
+    for (const e of markers.values()) {
+      const m = result.get(`d:${e.device.id}`) || 'full';
+      if (m !== e.mode) { e.mode = m; setLabelMode(e.parts.root, m); }
+      const lift = e.device.state === 'triggered' ? 3 : isSelected('device', e.device.id) || hovered === e.device.id ? 4 : m === 'full' ? 2 : 1;
+      e.parts.root.classList.toggle('tw-hover', hovered === e.device.id);
+      e.parts.host.style.zIndex = String(lift);
+    }
+    for (const e of contextLabels.values()) {
+      const m = layers.contexts ? result.get(`c:${e.context.id}`) || 'full' : 'none';
+      if (m !== e.mode) { e.mode = m; paintContextLabel(e); }
+    }
+    stats.layouts++;
+    stats.totalMs += performance.now() - t0;
+    stats.last = tally(result);
+  }
+
+  map.on('move', scheduleLayout);
+  map.on('resize', () => { obstacleCache = null; scheduleLayout(); });
+  if (typeof ResizeObserver === 'function' && element.parentElement) new ResizeObserver(() => { obstacleCache = null; scheduleLayout(); }).observe(element.parentElement);
+
+  // ---- hover summary for contexts -----------------------------------------------------------------------------
+  let hoverQueued = null;
+  function contextAtPoint(point) {
+    if (!layers.contexts) return null;
+    const hit = map.queryRenderedFeatures(point, { layers: ['contexts:fill', 'contexts:prism', 'contexts:line'] })[0];
+    return hit ? contexts.find((c) => c.id === hit.properties.id) || null : null;
+  }
+  function showTooltip(c, point) {
+    if (!c) { tooltip.hidden = true; return; }
+    while (tooltip.firstChild) tooltip.removeChild(tooltip.firstChild);
+    const head = el('div', 'tw-tip-head');
+    head.append(el('span', `tw-tip-state tw-${c.state}`, c.state === 'triggered' ? '!' : c.state === 'ok' ? '✓' : '–'), el('span', 'tw-tip-name', c.name));
+    tooltip.appendChild(head);
+    if (c.badge) tooltip.appendChild(el('div', 'tw-tip-badge', c.badge));
+    tooltip.className = `tw-tooltip${c.state === 'triggered' ? ' tw-triggered' : ''}`;
+    tooltip.hidden = false;
+    const x = Math.min(point.x + 14, root.clientWidth - tooltip.offsetWidth - 6);
+    const y = Math.max(6, point.y - tooltip.offsetHeight - 10);
+    tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+  map.on('mousemove', (e) => {
+    if (mode.mode === 'draw_context') { updateDraft([e.lngLat.lng, e.lngLat.lat]); return; }
+    if (hoverQueued) { hoverQueued = e.point; return; }
+    hoverQueued = e.point;
+    requestAnimationFrame(() => {
+      const pt = hoverQueued;
+      hoverQueued = null;
+      if (mode.mode !== 'navigate' || map.isMoving()) return showTooltip(null);
+      showTooltip(contextAtPoint(pt), pt);
+    });
+  });
+  map.on('mouseout', () => showTooltip(null));
+  map.on('movestart', () => showTooltip(null));
 
   // ---- models (three.js custom layer) -------------------------------------------------------------------------
   const modelLayer = createModelLayer();
@@ -456,12 +644,30 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       const lid = `area:${id}:building-selected`;
       if (map.getLayer(lid)) map.setFilter(lid, ['==', ['get', 'id'], bid]);
     }
-    map.setFilter('contexts:selected', ['==', ['get', 'id'], selection.kind === 'context' ? selection.id || '' : '']);
-    for (const entry of markers.values()) renderDeviceSelectionOnly(entry);
+    const cid = ['==', ['get', 'id'], selection.kind === 'context' ? selection.id || '' : ''];
+    map.setFilter('contexts:selected', cid);
+    map.setFilter('contexts:selected-glow', cid);
+    for (const entry of markers.values()) entry.parts.root.classList.toggle('tw-selected', isSelected('device', entry.device.id));
+    for (const entry of contextLabels.values()) paintContextLabel(entry);
+    scheduleLayout();
   }
 
-  function renderDeviceSelectionOnly(entry) {
-    entry.parts.root.classList.toggle('tw-selected', selection.kind === 'device' && selection.id === entry.device.id);
+  /**
+   * The camera eases to a newly selected device when it is outside the middle of the view, keeping zoom, tilt and
+   * heading so the surroundings stay recognisable (zooming in only from very far out). Instant under reduced motion.
+   */
+  function revealSelection() {
+    if (selection.kind !== 'device') return;
+    const d = devices.find((x) => x.id === selection.id);
+    if (!d) return;
+    const p = map.project([d.position.lon, d.position.lat]);
+    const w = root.clientWidth;
+    const h = root.clientHeight;
+    const inside = p.x > w * 0.18 && p.x < w * 0.82 && p.y > h * 0.2 && p.y < h * 0.85;
+    if (inside) return;
+    const target = { lat: d.position.lat, lon: d.position.lon };
+    if (map.getZoom() < 13) target.zoom = 15.5;
+    moveTo(target, true);
   }
 
   // ---- camera -------------------------------------------------------------------------------------------------
@@ -493,7 +699,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       const d = devices.find((x) => x.id === p.device_id);
       if (!d) throw new Error(`no device "${p.device_id}" on the map`);
       const { lat, lon } = d.position;
-      return [lon - 0.0006, lat - 0.0004, lon + 0.0006, lat + 0.0004];
+      // About 250 m around the device: close enough to see it, wide enough to keep the street around it.
+      return [lon - 0.0018, lat - 0.0011, lon + 0.0018, lat + 0.0011];
     }
     if (p.context_id) {
       const c = contexts.find((x) => x.id === p.context_id);
@@ -531,9 +738,13 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     emit('modeChanged', { mode: mode.mode });
   }
 
-  function updateDraft() {
-    const features = draft.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: {} }));
-    if (draft.length > 1) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: draft.length > 2 ? [...draft, draft[0]] : draft }, properties: {} });
+  /** The context being drawn: corners (the first one marked: clicking it closes), edges, a fill preview, and a
+   *  rubber band from the last corner to the pointer. */
+  function updateDraft(cursor = null) {
+    const features = draft.map((p, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { first: i === 0 && draft.length >= 3 } }));
+    const path = cursor && draft.length ? [...draft, cursor] : draft;
+    if (path.length > 1) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: path.length > 2 ? [...path, path[0]] : path }, properties: { first: false } });
+    if (path.length > 2) features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...path, path[0]]] }, properties: { first: false } });
     map.getSource('draft')?.setData({ type: 'FeatureCollection', features });
   }
 
@@ -598,10 +809,16 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         emit('placed', { mode: m.mode, subject_id: m.subject_id, position: { lat, lon, height_m: 0 } });
         return;
       }
-      case 'draw_context':
+      case 'draw_context': {
+        // A click on the first corner (within 12 px) closes the context once it has three corners.
+        if (draft.length >= 3) {
+          const f = map.project(draft[0]);
+          if (Math.hypot(f.x - point.x, f.y - point.y) <= 12) return finishDraft();
+        }
         draft.push([lon, lat]);
         updateDraft();
         return;
+      }
       case 'pick_building': {
         const f = buildingAt(point);
         if (!f) return;
@@ -699,8 +916,10 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       return camera();
     },
     async setSelection(p) {
+      const changed = selection.kind !== (p.kind ?? null) || selection.id !== (p.id ?? null);
       selection = { kind: p.kind ?? null, id: p.id ?? null };
       applySelection();
+      if (changed) revealSelection();
       return null;
     },
     async setMode(p) {
@@ -710,16 +929,39 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     async setOptions(p) {
       if (p.attribution === false && areas.size > 0) throw new Error('The OpenStreetMap attribution cannot be hidden while a map area is shown.');
       Object.assign(options, p);
-      root.classList.toggle('tw-nolabels', !options.labels);
-      root.classList.toggle('tw-reduced', !!options.reduced_motion);
-      updateAttribution();
+      applyOptions();
       return null;
     },
     whenIdle,
   };
 
+  function applyOptions() {
+    root.classList.toggle('tw-nolabels', !options.labels);
+    root.classList.toggle('tw-reduced', !!options.reduced_motion);
+    updateAttribution();
+    obstacleCache = null;
+    scheduleLayout();
+  }
+  motionQuery?.addEventListener?.('change', (e) => { options.reduced_motion = e.matches; applyOptions(); });
+
+  /** Shows or hides the building layers and the contexts (with their labels). */
+  function setLayers(next) {
+    if (typeof next.buildings === 'boolean') layers.buildings = next.buildings;
+    if (typeof next.contexts === 'boolean') layers.contexts = next.contexts;
+    for (const l of map.getStyle().layers) {
+      const kind = l.metadata?.kind;
+      if (!kind) continue;
+      const vis = BUILDING_KINDS.has(kind) ? layers.buildings : kind.startsWith('context') ? layers.contexts : null;
+      if (vis !== null) map.setLayoutProperty(l.id, 'visibility', vis ? 'visible' : 'none');
+    }
+    root.classList.toggle('tw-nocontexts', !layers.contexts);
+    if (!layers.contexts) showTooltip(null);
+    scheduleLayout();
+    return { ...layers };
+  }
+
   applyCssTheme();
-  updateAttribution();
+  applyOptions();
 
   const view = {
     /** Run one bridge call; resolves with its result, rejects (and emits `error`) on a bad payload. */
@@ -743,6 +985,17 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       window.removeEventListener('keydown', onKey, true);
       map.remove();
       root.remove();
+    },
+    /**
+     * Extensions beyond the bridge, feature-detected by the host (docs/design/10-requests-UI2.md asks for them in
+     * the contract): layer visibility, and label-layout figures for the performance record.
+     */
+    ext: {
+      setLayers,
+      getLayers: () => ({ ...layers }),
+      /** Screen position (CSS px in the map's box) of a point, for hosts that place things over the map. */
+      project: (lon, lat) => { const p = map.project([lon, lat]); return { x: p.x, y: p.y }; },
+      stats: () => ({ layouts: stats.layouts, avg_ms: stats.layouts ? +(stats.totalMs / stats.layouts).toFixed(3) : 0, labels: stats.last }),
     },
   };
   setTimeout(() => emit('ready', { version: VERSION, webgl: renderer }), 0);
