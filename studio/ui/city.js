@@ -342,7 +342,7 @@ export function mountCity(ctx) {
     btnCity.hidden = !showCity && st.devices.size < 2;
     btnTour.hidden = !ext.flyTo || st.contexts.size === 0;
     if (note.hidden) return;
-    note.textContent = t('city.note', cv.sensors, cv.sensorKm2, cv.tiles, cv.buildingKm2);
+    note.textContent = t('city.note', cv.sensors, cv.sensorKm2, cv.tiles, cv.buildingKm2, CITY.tiles.length);
     note.title = t('city.note_title');
   }
 

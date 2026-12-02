@@ -6,7 +6,10 @@
 # display, guarded browsers, mDNS off, any free device port), then studio/tools/city-shots.mjs drives the studio
 # served by that daemon (with the studio files of this checkout) and writes the screenshots.
 #
-#   studio/tools/city-shots.sh <raw-dir> [--network] [--out DIR]
+#   studio/tools/city-shots.sh <raw-dir> [--network] [--overpass-cache DIR] [--out DIR]
+#
+# --overpass-cache: building tiles saved by an earlier run (the sandbox's cache/overpass), copied in so a retry only
+# asks the map server for the tiles that are still missing.
 #
 # <raw-dir>: the answers `twinlet geo city fetch` saved. They are copied into the sandbox's cache, so the daemon builds
 # and imports the city through its own code without asking the Observatory again. --network lets the daemon fetch
@@ -19,10 +22,12 @@ raw=${1:?usage: city-shots.sh <raw-dir> [--network] [--out DIR]}
 raw=$(cd "$raw" && pwd)
 shift
 network=0
+opcache=''
 OUT=$repo/docs/qa/out/city
 while [[ $# -gt 0 ]]; do
   case $1 in
     --network) network=1; shift ;;
+    --overpass-cache) opcache=$(cd "$2" && pwd); shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     *) echo "usage: $0 <raw-dir> [--network] [--out DIR]" >&2; exit 2 ;;
   esac
@@ -42,6 +47,7 @@ CHROMIUM=${CHROMIUM:-$(command -v chromium || command -v chromium-browser || com
 mkdir -p "$TWINLET_HOME/config" "$TWINLET_HOME/cache/observatory/2026-11-30"
 printf '[link]\nport = 0\nmdns = false\n' >"$TWINLET_HOME/config/config.toml"
 cp "$raw"/sensors.json "$raw"/data-*.json "$raw"/retrieved_at.txt "$TWINLET_HOME/cache/observatory/2026-11-30/"
+[[ -n $opcache ]] && { mkdir -p "$TWINLET_HOME/cache/overpass"; cp "$opcache"/*.json "$TWINLET_HOME/cache/overpass/"; }
 export TWINLET_STUDIO_DIR=$repo/studio
 e2e_start_daemon
 url=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print("http://127.0.0.1:%s/?s=%s" % (s["port"], s["token"]))' "$(e2e_studio_session)")

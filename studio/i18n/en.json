@@ -70,7 +70,7 @@
  "city.load_short": "Load all of Newcastle",
  "city.loaded_note": "The city demo is already here; loading again only adds what is missing (for example buildings the map server could not send last time).",
  "city.loading": "Loading Newcastle…",
- "city.note": "City demo: %1 sensors over about %2 km²; buildings for %3 areas (%4 km²), elsewhere sensors stand on a plain ground. Recorded 30 Nov 2026, replayed, not live; silent sensors are not shown.",
+ "city.note": "City demo: %1 sensors over about %2 km²; buildings for %3 of %5 city-centre areas (%4 km²), elsewhere sensors stand on a plain ground. Recorded 30 Nov 2026, replayed, not live; silent sensors are not shown.",
  "city.note_title": "Sensor data: Urban Observatory, Newcastle University, CC BY 4.0. Map data © OpenStreetMap contributors.",
  "city.offline": "Internet features are off in Settings, so the download cannot start (a city demo downloaded before still loads).",
  "city.retry": "Try again",
