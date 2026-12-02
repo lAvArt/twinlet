@@ -220,6 +220,8 @@
   "serial.chart": "Live values",
   "serial.liveSpark": "%1, last %2 values",
   "serial.matches": "%1 matching",
+  "serial.garbled": "This looks garbled: the board may print at another speed than %1 baud. Trying one only reopens the port; nothing is sent to the board.",
+  "serial.tryBaud": "Try %1",
   "serial.jump": "Jump to latest",
   "serial.jumpN": "Jump to latest · %1 new",
   "serial.sb.lines": "%1 lines",
