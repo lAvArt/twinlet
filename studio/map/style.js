@@ -323,6 +323,34 @@ export function paintFor(kind, theme) {
       return { 'line-color': p.accent, 'line-width': 9, 'line-blur': 7, 'line-opacity': Math.round(p.glow * 0.55 * 100) / 100 };
     case 'context-selected':
       return { 'line-color': p.accent, 'line-width': 2.5 };
+    case 'device-dot': {
+      // Devices drawn by the GPU when there are many (the city demo): state colours, or the heat colour of the
+      // selected metric when the heat layer is on (`heat` 0..1; -1 = no value).
+      const muted = mix(p.ground, t.foreground, 0.42);
+      return {
+        'circle-color': ['case', TRIGGERED, p.bad,
+          ['>=', ['to-number', ['get', 'heat'], -1], 0], heatRamp(t, ['get', 'heat']),
+          ['in', ['get', 'status'], ['literal', ['offline', 'never_seen']]], muted,
+          p.accent],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'],
+          9, ['case', TRIGGERED, 4.5, ['>=', ['to-number', ['get', 'heat'], -1], 0], 5, 3],
+          13, ['case', TRIGGERED, 7, ['>=', ['to-number', ['get', 'heat'], -1], 0], 7.5, 5],
+          17, ['case', TRIGGERED, 9, ['>=', ['to-number', ['get', 'heat'], -1], 0], 10, 7]],
+        'circle-stroke-color': p.ground,
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 9, 1, 15, 2],
+        'circle-opacity': 0.95,
+      };
+    }
+    case 'device-heat':
+      // A density-style heat field of the selected metric (weights 0..1 from the studio's chosen domain).
+      return {
+        'heatmap-weight': ['max', 0, ['to-number', ['get', 'heat'], 0]],
+        'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 1.6, 13, 2.4, 16, 3.2],
+        'heatmap-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 9, 34, 13, 80, 16, 170],
+        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
+          0, 'rgba(0,0,0,0)', 0.06, withAlpha(heatStops(t)[0], 0.3), 0.3, withAlpha(heatStops(t)[1], 0.55), 0.65, withAlpha(heatStops(t)[2], 0.72), 1, withAlpha(heatStops(t)[2], 0.85)],
+        'heatmap-opacity': p.dark ? 0.85 : 0.75,
+      };
     case 'draft-fill':
       return { 'fill-color': p.accent, 'fill-opacity': p.dark ? 0.12 : 0.16 };
     case 'draft-line':
@@ -337,6 +365,22 @@ export function paintFor(kind, theme) {
     default:
       throw new Error(`unknown layer kind ${kind}`);
   }
+}
+
+/** Low, middle and high colours of the heat layer: the theme's own ok, warn and bad colours. */
+export function heatStops(theme) {
+  const t = normaliseTheme(theme);
+  return [t.ok || '#3fb950', t.warn || '#d29922', t.bad || '#f85149'];
+}
+
+function heatRamp(theme, input) {
+  const [lo, mid, hi] = heatStops(theme);
+  return ['interpolate', ['linear'], input, 0, lo, 0.5, mid, 1, hi];
+}
+
+function withAlpha(hex, a) {
+  const [r, g, b] = parseHex(hex);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
 /** Layers that draw one area (ids are prefixed so several areas coexist and can be removed alone). */
@@ -377,6 +421,9 @@ export function overlayLayers(theme) {
     L('contexts:selected-glow', 'context-selected-glow', 'line', 'contexts', { filter: ['==', ['get', 'id'], ''], layout: { 'line-join': 'round' } }),
     L('contexts:line', 'context-line', 'line', 'contexts', { layout: { 'line-join': 'round' } }),
     L('contexts:selected', 'context-selected', 'line', 'contexts', { filter: ['==', ['get', 'id'], ''], layout: { 'line-join': 'round' } }),
+    // Many devices: a heat field (off until the studio turns it on) and GPU dots for devices without a DOM marker.
+    L('devices:heat', 'device-heat', 'heatmap', 'devices', { layout: { visibility: 'none' } }),
+    L('devices:dots', 'device-dot', 'circle', 'devices', { filter: ['==', ['get', 'dot'], true] }),
     L('draft:fill', 'draft-fill', 'fill', 'draft', { filter: ['==', ['geometry-type'], 'Polygon'] }),
     L('draft:line', 'draft-line', 'line', 'draft', { filter: ['==', ['geometry-type'], 'LineString'] }),
     L('draft:point', 'draft-point', 'circle', 'draft', { filter: ['==', ['geometry-type'], 'Point'] }),
@@ -392,6 +439,7 @@ export function baseStyle(theme) {
     name: 'twinlet',
     sources: {
       contexts: { type: 'geojson', data: EMPTY },
+      devices: { type: 'geojson', data: EMPTY },
       draft: { type: 'geojson', data: EMPTY },
     },
     sky: skyFor(theme),

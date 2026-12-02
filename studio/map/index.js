@@ -21,6 +21,7 @@ import { DEFAULT_THEME, areaLayers, baseStyle, contextsGeoJSON, contrast, hatchP
 import { declutter, labelPriority, tally } from './labels.js';
 import { modelBounds, outerFootprint, pointsBounds, stemPixels, unionBounds, closeRing } from './geometry.js';
 import { parseMtl, parseObj } from './obj.js';
+import { clusterScreen, detailSet, fanOffsets, samePosition } from './cluster.js';
 import { validateCall } from './validate.js';
 
 /** Version of this module, reported in the `ready` event. */
@@ -32,6 +33,12 @@ const EASE_MS = 280; // studio motion rule: under 300 ms, ease-out
 const IDLE_TIMEOUT_MS = 30000;
 const FULL_LABEL_ZOOM = 14; // below this, ordinary labels start as short chips
 const BUILDING_KINDS = new Set(['building', 'building-roof', 'building-outline', 'building-selected']);
+// Many devices (the city demo): above DENSE_MIN, devices far out are GPU dots with cluster chips, and full DOM
+// markers appear only from DETAIL_ZOOM, for at most MAX_DOM devices in view (nearest the middle first).
+const DENSE_MIN = 20;
+const DETAIL_ZOOM = 14.5;
+const MAX_DOM = 150;
+const CLUSTER_PX = 42;
 const rgba = (hex, a) => `rgba(${parseHex(hex).join(', ')}, ${a})`;
 
 function ensureStylesheets() {
@@ -307,31 +314,151 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     }
   }
 
-  function setDevices(list) {
-    devices = list;
-    const seen = new Set();
-    for (const d of list) {
-      seen.add(d.id);
-      let entry = markers.get(d.id);
-      const prev = entry?.device;
-      if (!entry) {
-        const parts = deviceElement(d.id);
-        const marker = new maplibregl.Marker({ element: parts.host, anchor: 'bottom' }).setLngLat([d.position.lon, d.position.lat]).addTo(map);
-        entry = { marker, parts, device: d, size: null, stemPx: 0, mode: 'full' };
-        markers.set(d.id, entry);
-      }
-      entry.device = d;
-      renderDevice(entry, prev);
+  // Level of detail: which devices get a DOM marker, which are GPU dots, and the cluster chips over the dots.
+  let heat = null; // Map(id -> 0..1) while the heat layer is on
+  let lodState = { dense: false, detail: true, dom: 0, dots: 0, clusters: 0, clustered: 0 };
+  const chips = []; // pooled cluster chips: {host, node, marker, ids}
+
+  function ensureMarker(d) {
+    let entry = markers.get(d.id);
+    const prev = entry?.device;
+    if (!entry) {
+      const parts = deviceElement(d.id);
+      const marker = new maplibregl.Marker({ element: parts.host, anchor: 'bottom' }).setLngLat([d.position.lon, d.position.lat]).addTo(map);
+      entry = { marker, parts, device: d, size: null, stemPx: 0, mode: 'full', offset: [0, 0] };
+      markers.set(d.id, entry);
     }
-    for (const [id, entry] of markers) {
-      if (!seen.has(id)) {
-        entry.marker.remove();
-        markers.delete(id);
-        if (hovered === id) hovered = null;
-      }
+    entry.device = d;
+    if (prev !== d) renderDevice(entry, prev);
+  }
+
+  function dropMarker(id) {
+    const entry = markers.get(id);
+    if (!entry) return;
+    entry.marker.remove();
+    markers.delete(id);
+    if (hovered === id) hovered = null;
+  }
+
+  function devicesGeoJSON(dots) {
+    return {
+      type: 'FeatureCollection',
+      features: devices.map((d) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [d.position.lon, d.position.lat] },
+        properties: { id: d.id, state: d.state || 'normal', status: d.status, heat: heat?.has(d.id) ? heat.get(d.id) : -1, dot: dots.has(d.id) },
+      })),
+    };
+  }
+
+  function chipFor(i) {
+    if (chips[i]) return chips[i];
+    const node = el('button', 'tw-cluster');
+    node.type = 'button';
+    const host = el('div', 'tw-marker-host');
+    host.appendChild(node);
+    const chip = { host, node, marker: new maplibregl.Marker({ element: host, anchor: 'center' }), ids: [], on: false };
+    node.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      zoomIntoCluster(chip.ids);
+    });
+    chips[i] = chip;
+    return chip;
+  }
+
+  /** A click on a cluster: zoom to its devices (to the detail zoom when they share a place). */
+  function zoomIntoCluster(ids) {
+    const pts = devices.filter((d) => ids.includes(d.id)).map((d) => [d.position.lon, d.position.lat]);
+    if (!pts.length) return;
+    const b = pointsBounds(pts);
+    const tiny = Math.abs(b[2] - b[0]) < 0.0015 && Math.abs(b[3] - b[1]) < 0.001;
+    if (tiny) {
+      moveTo({ lon: (b[0] + b[2]) / 2, lat: (b[1] + b[3]) / 2, zoom: Math.max(DETAIL_ZOOM + 1.5, map.getZoom() + 2) }, true);
+      return;
     }
+    const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 80, maxZoom: DETAIL_ZOOM + 1, pitch: map.getPitch(), bearing: map.getBearing() });
+    if (cam) moveTo({ lat: cam.center.lat, lon: cam.center.lng, zoom: Math.max(cam.zoom, map.getZoom() + 1) }, true);
+  }
+
+  function renderClusters(list) {
+    list.forEach((c, i) => {
+      const chip = chipFor(i);
+      chip.ids = c.ids;
+      const ll = map.unproject([c.x, c.y]);
+      chip.marker.setLngLat(ll);
+      if (!chip.on) { chip.marker.addTo(map); chip.on = true; }
+      chip.node.textContent = String(c.ids.length);
+      chip.node.className = `tw-cluster${c.alerts ? ' tw-triggered' : ''}${c.ids.length >= 10 ? ' tw-big' : ''}`;
+      const names = c.ids.slice(0, 4).map((id) => devices.find((d) => d.id === id)?.name || id).join(', ');
+      chip.node.title = `${c.ids.length} devices${c.alerts ? `, ${c.alerts} in alert` : ''}: ${names}${c.ids.length > 4 ? ', …' : ''}. Click to zoom in.`;
+      chip.node.setAttribute('aria-label', chip.node.title);
+      chip.x = c.x;
+      chip.y = c.y;
+    });
+    for (let i = list.length; i < chips.length; i++) {
+      if (chips[i].on) { chips[i].marker.remove(); chips[i].on = false; }
+      chips[i].ids = [];
+    }
+  }
+
+  function applyLod() {
+    const w = root.clientWidth;
+    const h = root.clientHeight;
+    const dense = devices.length > DENSE_MIN;
+    const zoom = map.getZoom();
+    const detail = !dense || zoom >= DETAIL_ZOOM;
+    let dom;
+    const dots = new Set();
+    let clusters = [];
+    const selId = selection.kind === 'device' ? selection.id : null;
+    if (!dense) {
+      dom = new Set(devices.map((d) => d.id));
+    } else {
+      const proj = devices.map((d) => {
+        const p = map.project([d.position.lon, d.position.lat]);
+        return { id: d.id, x: p.x, y: p.y, alert: d.state === 'triggered' };
+      });
+      if (detail) {
+        dom = new Set(detailSet(proj, w, h, MAX_DOM));
+        for (const d of devices) if (!dom.has(d.id)) dots.add(d.id);
+      } else {
+        dom = new Set();
+        const inView = proj.filter((p) => p.x > -60 && p.x < w + 60 && p.y > -60 && p.y < h + 60 && p.id !== selId);
+        // With the heat layer on, every device is its own coloured dot (a chip would hide the values).
+        clusters = heat ? inView.map((p) => ({ ids: [p.id], x: p.x, y: p.y, alerts: p.alert ? 1 : 0 })) : clusterScreen(inView, CLUSTER_PX);
+        for (const c of clusters) if (c.ids.length === 1) dots.add(c.ids[0]);
+        const seen = new Set(inView.map((p) => p.id));
+        for (const d of devices) if (!seen.has(d.id) && d.id !== selId) dots.add(d.id);
+      }
+      if (selId && devices.some((d) => d.id === selId)) { dom.add(selId); dots.delete(selId); }
+    }
+    for (const d of devices) if (dom.has(d.id)) ensureMarker(d);
+    for (const id of [...markers.keys()]) if (!dom.has(id)) dropMarker(id);
+    // Devices that share one position are fanned out on a ring so each marker can be seen and clicked.
+    const offsets = new Map();
+    for (const g of samePosition(devices.filter((d) => dom.has(d.id)))) fanOffsets(g.length).forEach((o, i) => offsets.set(g[i], o));
+    for (const [id, e] of markers) {
+      const o = offsets.get(id) || [0, 0];
+      if (e.offset[0] !== o[0] || e.offset[1] !== o[1]) { e.offset = o; e.marker.setOffset(o); }
+    }
+    const shown = clusters.filter((c) => c.ids.length > 1);
+    renderClusters(shown);
+    map.getSource('devices')?.setData(devicesGeoJSON(dots));
+    lodState = { dense, detail, dom: markers.size, dots: dots.size, clusters: shown.length, clustered: shown.reduce((n, c) => n + c.ids.length, 0) };
     updateStems();
     measureAll();
+  }
+
+  let lodQueued = false;
+  function scheduleLod() {
+    if (lodQueued) return;
+    lodQueued = true;
+    requestAnimationFrame(() => { lodQueued = false; applyLod(); });
+  }
+
+  function setDevices(list) {
+    devices = list;
+    applyLod();
   }
 
   // ---- contexts -----------------------------------------------------------------------------------------------
@@ -447,11 +574,17 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     for (const e of markers.values()) {
       if (!e.size) continue;
       const d = e.device;
-      const p = map.project([d.position.lon, d.position.lat]);
+      const p0 = map.project([d.position.lon, d.position.lat]);
+      const p = { x: p0.x + e.offset[0], y: p0.y + e.offset[1] };
       const mh = e.size.mark || 14;
       if (p.x > -20 && p.x < w + 20 && p.y > -20) marks.push({ x: p.x - mh / 2 - 1, y: p.y - e.stemPx - mh + 1, w: mh + 2, h: mh });
       items.push({ id: `d:${d.id}`, x: p.x, y: p.y - e.stemPx - e.size.mark - 3, full: e.size.full, short: e.size.short,
         priority: labelPriority({ alert: d.state === 'triggered', selected: isSelected('device', d.id), hovered: hovered === d.id }) });
+    }
+    for (const c of chips) {
+      if (!c.on) continue;
+      const p = map.project(c.marker.getLngLat());
+      marks.push({ x: p.x - 16, y: p.y - 16, w: 32, h: 32 });
     }
     if (layers.contexts) {
       for (const e of contextLabels.values()) {
@@ -480,7 +613,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
 
   map.on('move', scheduleLayout);
-  map.on('resize', () => { obstacleCache = null; scheduleLayout(); });
+  map.on('moveend', () => { if (devices.length > DENSE_MIN) scheduleLod(); });
+  map.on('resize', () => { obstacleCache = null; scheduleLayout(); if (devices.length > DENSE_MIN) scheduleLod(); });
   if (typeof ResizeObserver === 'function' && element.parentElement) new ResizeObserver(() => { obstacleCache = null; scheduleLayout(); }).observe(element.parentElement);
 
   // ---- hover summary for contexts -----------------------------------------------------------------------------
@@ -489,6 +623,23 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     if (!layers.contexts) return null;
     const hit = map.queryRenderedFeatures(point, { layers: ['contexts:fill', 'contexts:prism', 'contexts:line'] })[0];
     return hit ? contexts.find((c) => c.id === hit.properties.id) || null : null;
+  }
+  function dotAtPoint(point) {
+    if (!map.getLayer('devices:dots')) return null;
+    const hit = map.queryRenderedFeatures([[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]], { layers: ['devices:dots'] })[0];
+    return hit ? devices.find((d) => d.id === hit.properties.id) || null : null;
+  }
+  function showDeviceTooltip(d, point) {
+    while (tooltip.firstChild) tooltip.removeChild(tooltip.firstChild);
+    const head = el('div', 'tw-tip-head');
+    head.append(el('span', `tw-tip-state tw-${d.state === 'triggered' ? 'triggered' : 'ok'}`, d.state === 'triggered' ? '!' : '•'), el('span', 'tw-tip-name', d.name));
+    tooltip.appendChild(head);
+    if (d.badge) tooltip.appendChild(el('div', 'tw-tip-badge', d.badge));
+    tooltip.className = `tw-tooltip${d.state === 'triggered' ? ' tw-triggered' : ''}`;
+    tooltip.hidden = false;
+    const x = Math.min(point.x + 14, root.clientWidth - tooltip.offsetWidth - 6);
+    const y = Math.max(6, point.y - tooltip.offsetHeight - 10);
+    tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
   function showTooltip(c, point) {
     if (!c) { tooltip.hidden = true; return; }
@@ -511,6 +662,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       const pt = hoverQueued;
       hoverQueued = null;
       if (mode.mode !== 'navigate' || map.isMoving()) return showTooltip(null);
+      const dot = dotAtPoint(pt);
+      if (dot) return showDeviceTooltip(dot, pt);
       showTooltip(contextAtPoint(pt), pt);
     });
   });
@@ -829,6 +982,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         return;
       }
       default: {
+        const dot = dotAtPoint(point);
+        if (dot) return emit('picked', { kind: 'device', id: dot.id, lat: dot.position.lat, lon: dot.position.lon });
         const inst = modelAt(point);
         if (inst) return emit('picked', { kind: 'model', id: inst.id, lat, lon });
         const b = buildingAt(point);
@@ -918,6 +1073,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     async setSelection(p) {
       const changed = selection.kind !== (p.kind ?? null) || selection.id !== (p.id ?? null);
       selection = { kind: p.kind ?? null, id: p.id ?? null };
+      if (changed && devices.length > DENSE_MIN) applyLod();
       applySelection();
       if (changed) revealSelection();
       return null;
@@ -995,7 +1151,41 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       getLayers: () => ({ ...layers }),
       /** Screen position (CSS px in the map's box) of a point, for hosts that place things over the map. */
       project: (lon, lat) => { const p = map.project([lon, lat]); return { x: p.x, y: p.y }; },
-      stats: () => ({ layouts: stats.layouts, avg_ms: stats.layouts ? +(stats.totalMs / stats.layouts).toFixed(3) : 0, labels: stats.last }),
+      stats: () => ({ layouts: stats.layouts, avg_ms: stats.layouts ? +(stats.totalMs / stats.layouts).toFixed(3) : 0, labels: stats.last, lod: { ...lodState } }),
+      /** Level of detail now: dense mode, DOM markers, GPU dots, cluster chips (for tests and the studio's note). */
+      lod: () => ({ ...lodState }),
+      /**
+       * Heat colouring by a metric: `{values: {device_id: 0..1}}` (the studio picks the metric and the domain), or
+       * null to switch it off. Draws a heat field under the devices and colours the GPU dots.
+       */
+      setHeat(spec) {
+        heat = spec && spec.values ? new Map(Object.entries(spec.values).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, Math.max(0, Math.min(1, v))])) : null;
+        if (map.getLayer('devices:heat')) map.setLayoutProperty('devices:heat', 'visibility', heat ? 'visible' : 'none');
+        applyLod();
+        return { on: !!heat, points: heat ? heat.size : 0 };
+      },
+      /**
+       * A slow fly-over to a camera (for "Fit city" and the tour): `duration` ms, instant under reduced motion.
+       * Any drag or wheel stops it (MapLibre stops camera animations on input). Resolves when the camera stops.
+       */
+      flyTo(target, { duration = 2600 } = {}) {
+        return new Promise((resolve) => {
+          const opts = { center: [target.lon, target.lat] };
+          for (const k of ['zoom', 'pitch', 'bearing']) if (target[k] !== undefined) opts[k] = target[k];
+          map.once('moveend', () => resolve(camera()));
+          if (options.reduced_motion) map.jumpTo(opts);
+          else map.flyTo({ ...opts, duration, essential: false, curve: 1.3 });
+        });
+      },
+      /** The camera that frames everything (or a bounding box) without moving: for fly-overs. */
+      cameraFor(p = { all: true }) {
+        const b = p.bbox || boundsFor(p);
+        if (!b) return null;
+        const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 60, maxZoom: 17, pitch: 0, bearing: 0 });
+        return cam ? { lat: cam.center.lat, lon: cam.center.lng, zoom: cam.zoom } : null;
+      },
+      /** Stop a fly-over or ease now. */
+      stop: () => map.stop(),
     },
   };
   setTimeout(() => emit('ready', { version: VERSION, webgl: renderer }), 0);

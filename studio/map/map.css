@@ -126,3 +126,17 @@
   color: var(--tw-muted, #aaa); background: var(--tw-label-bg, #121212);
 }
 .tw-attribution:empty { display: none; }
+
+/* Cluster chips (many devices, zoomed out): the count of devices under the chip; red edge and glow when any of
+   them is in alert. A click zooms in to them. */
+.tw-cluster {
+  min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; box-sizing: border-box; cursor: pointer;
+  border: 2px solid var(--tw-accent, #ffd60a); background: var(--tw-label-bg, #1c1c1c); color: var(--tw-fg, #ddd);
+  font: 700 12px/22px var(--tw-mono, monospace); font-variant-numeric: tabular-nums; text-align: center;
+  box-shadow: 0 0 0 2px var(--tw-bg, #121212), 0 0 12px 2px var(--tw-glow, rgba(255, 214, 10, 0.35));
+  pointer-events: auto;
+}
+.tw-cluster.tw-big { min-width: 32px; height: 32px; border-radius: 16px; line-height: 28px; font-size: 13px; }
+.tw-cluster.tw-triggered { border-color: var(--tw-bad, #e5484d); box-shadow: 0 0 0 2px var(--tw-bg, #121212), 0 0 14px 3px var(--tw-glow-bad, rgba(229, 72, 77, 0.6)); }
+.tw-cluster:hover, .tw-cluster:focus-visible { background: var(--tw-accent, #ffd60a); color: var(--tw-on-accent, #000); outline: none; }
+.tw-cluster.tw-triggered:hover, .tw-cluster.tw-triggered:focus-visible { background: var(--tw-bad, #e5484d); color: var(--tw-on-bad, #fff); }
