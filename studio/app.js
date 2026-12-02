@@ -15,15 +15,15 @@ import { RpcClient } from './lib/rpc.js';
 import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './lib/store.js';
 import { applyTheme } from './lib/theme.js';
 import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
-import { throttle } from './lib/city.js';
+import { throttle } from './lib/kinds.js';
 import { createApprovals } from './ui/approval.js';
-import { mountCity } from './ui/city.js';
 import { mountMembership } from './ui/contexts.js';
 import { createToaster, prompt } from './ui/common.js';
 import { mountDialogs } from './ui/dialogs.js';
 import { mountEvents } from './ui/events.js';
 import { mountFirstRun } from './ui/firstrun.js';
 import { mountInspector } from './ui/inspector.js';
+import { mountKinds } from './ui/kinds.js';
 import { mountMapChrome } from './ui/mapchrome.js';
 import { mountSerial } from './ui/serial.js';
 import { mountSidebar } from './ui/sidebar.js';
@@ -363,7 +363,7 @@ async function main() {
   const dialogs = mountDialogs(ctx);
   mountFirstRun(ctx);
   ctx.mapChrome = mountMapChrome(ctx);
-  mountCity(ctx);
+  mountKinds(ctx);
   ctx.drawer.close();
   applyDrawer(false);
   ctx.el('btn-new-sim').addEventListener('click', async () => {
@@ -415,7 +415,7 @@ async function main() {
       // The map gets the theme through the map chrome, transformed by the chosen map style (lib/mapstyle.js).
       applyTheme(doc.documentElement, s.theme);
     }
-    // Telemetry alone repaints the markers at most twice a second (hundreds of devices with the city demo);
+    // Telemetry alone repaints the markers at most twice a second (there may be hundreds of devices);
     // anything else (devices, rules, the type filter) at once.
     if (changes.some((c) => ['devices', 'rules', 'filter'].includes(c))) pushDevices();
     else if (changes.includes('telemetry')) pushDevicesSoon();
@@ -558,7 +558,7 @@ async function main() {
       'layer:labels': () => ctx.mapChrome.toggleLayer('labels'),
       'map-style': () => ctx.mapChrome.cycleStyle(),
       legend: () => ctx.mapChrome.toggleLegend(),
-      heat: () => ctx.city?.toggleHeat(),
+      heat: () => ctx.heat?.toggleHeat(),
       rotate: async () => { ctx.mapChrome.dismissHint(); const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, bearing: ((c.bearing ?? 0) + 30) % 360, pitch: (c.pitch ?? 0) > 0 ? c.pitch : 50 } }); },
       place: () => ctx.mapActions.place(),
       lower: () => ctx.mapActions.height(-0.5),

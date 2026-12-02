@@ -677,27 +677,9 @@ button.icon { min-width: 26px; padding: 1px 6px; font-family: var(--mono); }
 .diag .explain { color: var(--muted-2); }
 .diag:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* ---------- the city demo and many devices (ui/city.js, the sidebar's groups and chips) ---------- */
-.city-tools .mc-btn.on { color: var(--accent); }
+/* ---------- many devices: heat colouring, type chips, the sidebar's groups (ui/kinds.js, ui/sidebar.js) ---------- */
+.heat-tools .mc-btn.on { color: var(--accent); }
 .heat-panel { width: 240px; }
-.city-card { position: absolute; left: 10px; top: 10px; z-index: 6; width: min(360px, calc(100% - 80px)); padding: 10px 14px 12px; display: grid; gap: 6px;
-  background: var(--surface); border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / .3); font-size: 13px; }
-.city-card[hidden] { display: none; }
-.city-card h3 { margin: 0; font-size: 14px; }
-.city-card p { margin: 0; }
-.city-card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.city-card .city-chip { justify-self: start; }
-.city-card .small { font-size: 11.5px; }
-.city-line { color: var(--muted); font-size: 12.5px; min-height: 1.4em; overflow-wrap: anywhere; }
-.city-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
-.city-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 280ms ease-out; }
-.city-bar.indeterminate > span { width: 30%; animation: city-slide 1.4s ease-in-out infinite; }
-@keyframes city-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-@media (prefers-reduced-motion: reduce) { .city-bar > span { transition: none; } .city-bar.indeterminate > span { animation: none; width: 100%; opacity: .5; } }
-.city-note { left: auto; top: auto; right: 10px; bottom: 30px; max-width: min(460px, calc(100% - 140px)); border-radius: var(--radius); border-style: solid; font-size: 11.5px; line-height: 1.35; padding: 4px 10px; }
-.city-dialog { max-width: 560px; }
-.city-dialog .city-facts { margin: 8px 0; padding-inline-start: 18px; display: grid; gap: 4px; }
-.city-dialog .credit { font-size: 11.5px; }
 .bad-text { color: var(--bad-text, var(--bad)); }
 .warn-text { color: var(--warn-text, var(--warn)); }
 

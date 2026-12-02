@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// Level of detail for many devices (the city demo): screen-space clustering when zoomed out, and fanning out
+// Level of detail for many devices (tens to hundreds): screen-space clustering when zoomed out, and fanning out
 // devices that share one position when zoomed in. Pure functions, no DOM, so they are tested in Node.
 
 /**

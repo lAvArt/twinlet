@@ -58,18 +58,6 @@ the same.
 The bundled demo is a part of Newcastle upon Tyne with four recorded air-quality sensors replayed as simulated
 devices. It works with no network. See [Demo data](#demo-data).
 
-### Optional: all of Newcastle
-
-**Load all of Newcastle** on the empty map (or **City demo** in the studio's top bar, or `twinlet demo city`) adds
-every environmental sensor the Newcastle Urban Observatory runs itself that reported on 30 November 2026: 23 air
-monitors, replayed as simulated devices in 10 neighbourhood contexts with NO2 and PM2.5 rules, and buildings for three
-city-centre areas. The first load downloads about 11 MB from the Observatory's public API and three areas from
-OpenStreetMap; later loads work offline and add nothing twice. It is recorded public data, replayed, not live, and
-sensors that were silent that day are not shown (most of the 1,538 sensors the Observatory lists measure people or
-traffic, are third-party feeds, or were not reporting). Outside the three areas the sensors stand on a plain ground.
-The map then has **Fit city**, an optional tour (off until you start it; any key or click stops it), heat colouring
-by a metric (`H`) and type chips in the legend. Details and counts: [`demo/city/README.md`](demo/city/README.md).
-
 ## A board on USB: the serial monitor
 
 Plug in an Arduino, ESP32, ESP8266 or Raspberry Pi Pico with a data cable. The **Serial** tab of the panel (and the
@@ -168,7 +156,6 @@ Removing the plugin stops the Twinlet service. `twinlet doctor` also prints the 
 | This project's GitHub release page | When you press *Set up* or *Update* in the panel | A plain download request for the runtime (checked against a SHA-256 in the plugin before use) | It is the install; nothing is fetched without the click |
 | The Arduino project's release page and the Arduino and board vendors' package servers, through `arduino-cli` | Only when you first build for a board family, after you approve | What a download of `arduino-cli` and a board package sends | Yes: do not install; an existing `arduino-cli` and installed cores are used as they are |
 | This project's repository on GitHub (the board catalogue, `boards.json`) | Only when you or your agent ask for a newer board catalogue | A plain download request for the file and its SHA-256 | Yes: internet features off in Settings; the built-in catalogue keeps working |
-| The Urban Observatory API (Newcastle University's public sensor data) | Only when you or your agent load the optional city demo, the first time | Requests for its sensor list and one recorded day | Yes: internet features off in Settings; the bundled demo needs nothing |
 | Devices on your own network or cable | When you connect them | The protocol in [`docs/design/02-protocols.md`](docs/design/02-protocols.md) | Yes: LAN listening is off by default |
 
 Nothing else. No account, no keys, no analytics, no automatic update check, no crash reports. The studio page is
@@ -184,8 +171,7 @@ Map data © OpenStreetMap contributors, under the Open Database Licence
 ([openstreetmap.org/copyright](https://www.openstreetmap.org/copyright)). Public sensor data © Newcastle University,
 Urban Observatory, CC BY 4.0, recorded 30 November 2026 and replayed on this computer (dataset: James, PM; Dawson, RJ;
 Harris, N; Joncyzk, J (2014), *Urban Observatory Environment*, Newcastle University, doi:10.17634/154300-19). The
-studio marks the demo with "Demo: recorded public data, replayed. Not live." The optional city demo uses the same
-recorded day of the same source, downloaded on request and never bundled. Twinlet and Twinise are not affiliated
+studio marks the demo with "Demo: recorded public data, replayed. Not live." Twinlet and Twinise are not affiliated
 with or endorsed by Newcastle University or the Urban Observatory. Full notices: [`demo/NOTICE`](demo/NOTICE).
 
 ## Not yet

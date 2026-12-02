@@ -1,23 +1,9 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// The optional Newcastle city demo, seen from the studio: what it is, the building tiles fetched after the import,
-// device types for the filter chips, heat colouring of one metric, the tour order and the honest coverage note.
-// Pure functions (no DOM), tested in studio/test/city.test.js. The download itself is the daemon's
-// (`workspace.import {"path": "demo-city"}`, crates/twinlet-daemon/src/city.rs).
-
-/** What the city demo is; the tiles are kept equal to twinlet_geo::city::CORE_TILES by studio/test/city.test.js. */
-export const CITY = Object.freeze({
-  alias: 'demo-city',
-  day: '2026-11-30',
-  api: 'api.v2.urbanobservatory.ac.uk',
-  sizeMb: 11,
-  tiles: Object.freeze([
-    Object.freeze({ id: 'city-core-centre', name: 'Newcastle city centre', bbox: Object.freeze([-1.6280, 54.9650, -1.6000, 54.9820]) }),
-    Object.freeze({ id: 'city-core-quayside', name: 'Quayside, Ouseburn and Gateshead Quays', bbox: Object.freeze([-1.6000, 54.9600, -1.5720, 54.9760]) }),
-    Object.freeze({ id: 'city-core-jesmond', name: 'Jesmond and Sandyford', bbox: Object.freeze([-1.6150, 54.9820, -1.5870, 54.9960]) }),
-  ]),
-});
+// Many devices, seen from the studio: device types for the filter chips, heat colouring of one metric, grouping a
+// long device list by context, and a throttle for telemetry-driven repaints. Pure functions (no DOM), tested in
+// studio/test/kinds.test.js.
 
 /** Device types for the legend and list chips, in display order. */
 export const KINDS = Object.freeze(['air', 'weather', 'water', 'noise', 'bees', 'other']);
@@ -30,7 +16,7 @@ const BY_METRIC = [
   ['noise', ['sound', 'noise', 'db']],
 ];
 
-/** The type of a device: a city kind tag when present, else guessed from its metric keys. */
+/** The type of a device: a kind tag (`air`, `weather`, ...) when present, else guessed from its metric keys. */
 export function deviceKind(d) {
   const tags = Array.isArray(d?.tags) ? d.tags : [];
   for (const k of KINDS) if (k !== 'other' && tags.includes(k)) return k;
@@ -46,16 +32,10 @@ export function kindCounts(devices) {
   return KINDS.filter((k) => n.has(k)).map((k) => ({ kind: k, count: n.get(k) }));
 }
 
-/** Whether a device came from the city demo. */
-export function isCityDevice(d) {
-  const tags = Array.isArray(d?.tags) ? d.tags : [];
-  return tags.includes('city') && tags.includes('urban-observatory');
-}
-
 const METRIC_ORDER = ['no2', 'pm25', 'pm10', 'o3', 'temp', 'hum', 'sound', 'rain', 'wind', 'level'];
 
 /**
- * Numeric metrics that at least `min` placed devices report now, best first (NO2 first for the city), as
+ * Numeric metrics that at least `min` placed devices report now, best first (air quality first), as
  * [{key, unit, count}].
  */
 export function heatMetrics(devices, latest, min = 3) {
@@ -107,75 +87,6 @@ export function heatValues(devices, latest, metric, fixed = null) {
   for (const [id, v] of pts) values[id] = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
   const r = (x) => Math.round(x * 10) / 10;
   return { values, domain: [r(lo), r(hi)], unit, count: pts.length };
-}
-
-/** Centroid of a context's footprint ring. */
-function centroid(c) {
-  const ring = c.footprint?.coordinates?.[0] || [];
-  const pts = ring.length > 1 ? ring.slice(0, -1) : ring;
-  const n = pts.length || 1;
-  return [pts.reduce((s, p) => s + p[0], 0) / n, pts.reduce((s, p) => s + p[1], 0) / n];
-}
-
-/**
- * The tour: contexts in a loop that reads like a walk (west to east, then back along the north), contexts in alert
- * marked so the tour can linger. [{id, name, lon, lat, alert}]
- */
-export function tourStops(contexts, alerting = new Set()) {
-  const stops = contexts.map((c) => {
-    const [lon, lat] = centroid(c);
-    return { id: c.id, name: c.name || c.id, lon, lat, alert: alerting.has(c.id) };
-  });
-  if (stops.length < 3) return stops;
-  const midLat = stops.reduce((s, p) => s + p.lat, 0) / stops.length;
-  const south = stops.filter((p) => p.lat <= midLat).sort((a, b) => a.lon - b.lon);
-  const north = stops.filter((p) => p.lat > midLat).sort((a, b) => b.lon - a.lon);
-  return [...south, ...north];
-}
-
-const EARTH_R = 6371008.8;
-/** km² of a [west, south, east, north] box. */
-export function bboxKm2(b) {
-  const rad = Math.PI / 180;
-  return (EARTH_R ** 2 * Math.abs(Math.sin(b[3] * rad) - Math.sin(b[1] * rad)) * Math.abs(b[2] - b[0]) * rad) / 1e6;
-}
-
-/**
- * The honest coverage note: how much ground the city sensors spread over, and how much of it has buildings.
- * @returns {{sensors: number, sensorKm2: number, buildingKm2: number, tiles: number, missing: string[]}}
- */
-export function coverage(areas, devices) {
-  const city = devices.filter((d) => isCityDevice(d) && d.position);
-  const have = new Set((areas || []).map((a) => a.id));
-  const tiles = CITY.tiles.filter((t) => have.has(t.id));
-  let sensorKm2 = 0;
-  if (city.length > 1) {
-    const lons = city.map((d) => d.position.lon);
-    const lats = city.map((d) => d.position.lat);
-    sensorKm2 = bboxKm2([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)]);
-  }
-  const buildingKm2 = (areas || []).filter((a) => a.id.startsWith('city-core-') || a.id === 'demo').reduce((s, a) => s + bboxKm2(a.bbox), 0);
-  return {
-    sensors: city.length,
-    sensorKm2: Math.round(sensorKm2),
-    buildingKm2: Math.round(buildingKm2 * 10) / 10,
-    tiles: tiles.length,
-    missing: CITY.tiles.filter((t) => !have.has(t.id)).map((t) => t.id),
-  };
-}
-
-/** The i18n key that explains a failed city download in plain words (the studio adds the daemon's detail). */
-export function cityErrorKey(code, { cancelled = false } = {}) {
-  if (cancelled) return 'city.err.cancelled';
-  return {
-    NETWORK_DISABLED: 'city.err.network',
-    UPSTREAM_BUSY: 'city.err.busy',
-    UPSTREAM_FAILED: 'city.err.upstream',
-    LIMIT_EXCEEDED: 'city.err.upstream',
-    DAEMON_UNAVAILABLE: 'city.err.lost',
-    APPROVAL_DENIED: 'city.err.denied',
-    APPROVAL_DENIED_LOCAL: 'city.err.denied',
-  }[code] || 'city.err.other';
 }
 
 /** Throttle: run `fn` at most every `ms` (the last call wins), for telemetry-driven repaints. */

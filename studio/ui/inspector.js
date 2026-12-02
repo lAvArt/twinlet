@@ -8,7 +8,7 @@
 // Remove under More.
 // Repaints patch the DOM in place (lib/dom.js), so the scroll position, focus, typed values and open sections stay.
 
-import { throttle } from '../lib/city.js';
+import { throttle } from '../lib/kinds.js';
 import { rerender } from '../lib/dom.js';
 import { ago, buildRule, formatValue, slug, sparkline, statusOf, STATUS_SHAPES } from '../lib/models.js';
 import { createCommands } from './commands.js';

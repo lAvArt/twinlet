@@ -324,7 +324,7 @@ export function paintFor(kind, theme) {
     case 'context-selected':
       return { 'line-color': p.accent, 'line-width': 2.5 };
     case 'device-dot': {
-      // Devices drawn by the GPU when there are many (the city demo): state colours, or the heat colour of the
+      // Devices drawn by the GPU when there are many: state colours, or the heat colour of the
       // selected metric when the heat layer is on (`heat` 0..1; -1 = no value).
       const muted = mix(p.ground, t.foreground, 0.42);
       return {

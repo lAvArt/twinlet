@@ -11,7 +11,6 @@
 
 import { PRESETS, needleRotation, nextPreset, presetTheme, readPrefs, scaleBar, tiltCamera } from '../lib/mapstyle.js';
 import { normalizeTheme } from '../lib/theme.js';
-import { isCityDevice } from '../lib/city.js';
 
 const PREFS_KEY = 'twinlet.map';
 
@@ -136,9 +135,7 @@ export function mountMapChrome(ctx) {
     const noAreas = !(st.map?.areas || []).length;
     const firstRunShown = !ctx.el('first-run').hidden;
     const placed = [...st.devices.values()].some((d) => d.position);
-    // With the city demo loaded, the plain ground is intended (its coverage note says so): no "no map" strip.
-    const city = [...st.devices.values()].some(isCityDevice);
-    empty.hidden = !noAreas || firstRunShown || st.conn !== 'open' || city;
+    empty.hidden = !noAreas || firstRunShown || st.conn !== 'open';
     const compact = placed || st.contexts.size > 0;
     stage.classList.toggle('map-is-empty', !empty.hidden && !compact);
     if (empty.hidden) return;
@@ -156,10 +153,7 @@ export function mountMapChrome(ctx) {
     // Offline, the bundled demo is the thing that works: it becomes the main action.
     form.append(input, h('button', { type: 'submit', class: network ? 'primary' : '', disabled: search.busy, text: search.busy ? t('mapui.searching') : t('mapui.search') }));
     const demo = h('button', { type: 'button', id: 'map-load-demo', class: network ? '' : 'primary', text: t('mapui.load_demo'), onclick: () => loadDemo() });
-    // The optional city demo: every Urban Observatory environmental sensor that reported on the recorded day,
-    // downloaded on request (ui/city.js explains what it fetches before anything is downloaded).
-    const cityBtn = h('button', { type: 'button', id: 'map-load-city', text: t('city.load_short'), title: t('city.top_title'), onclick: () => ctx.city?.open() });
-    body.append(form, h('div', { class: 'me-or' }, h('span', { class: 'muted', text: t('mapui.or') }), demo, cityBtn));
+    body.append(form, h('div', { class: 'me-or' }, h('span', { class: 'muted', text: t('mapui.or') }), demo));
     if (search.error) body.appendChild(h('p', { class: 'me-error', role: 'alert' }, search.error,
       search.errorCode === 'NETWORK_DISABLED' ? h('button', { type: 'button', class: 'link', text: ` ${t('mapui.open_settings')}`, onclick: () => ctx.el('btn-settings').click() }) : null));
     if (search.results) {

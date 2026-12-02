@@ -13,14 +13,14 @@
 // focused row back into view on every repaint, so the list kept jumping up while a person scrolled down.)
 // A device row can be dragged onto a context row to add it to that context.
 
-import { groupDevices, kindCounts, throttle } from '../lib/city.js';
+import { groupDevices, kindCounts, throttle } from '../lib/kinds.js';
 import { rerender } from '../lib/dom.js';
 import { resolvedMembers } from './contexts.js';
 import { ago, contextRow, contextState, deviceAttention, deviceRow, filterDevices, formatValue, sortDevices, statusOf, STATUS_SHAPES, transportBadge, valueSummary } from '../lib/models.js';
 
 const EXPANDED_KEY = 'twinlet.sidebar.expanded';
 const GROUPS_KEY = 'twinlet.sidebar.groups';
-// Longer device lists (the city demo) are grouped by context, folded, with type chips above them.
+// Longer device lists (over GROUP_MIN devices) are grouped by context, folded, with type chips above them.
 const GROUP_MIN = 20;
 const DRAG_TYPE = 'application/x-twinlet-device';
 
@@ -84,7 +84,7 @@ export function mountSidebar(ctx) {
   }
   let autoOpen = new Set();
 
-  // Type chips (shared with the map legend through ctx.kindFilter, ui/city.js).
+  // Type chips (shared with the map legend through ctx.kindFilter, ui/kinds.js).
   const chipRow = h('div', { class: 'type-chips side-chips', role: 'group', 'aria-label': t('side.types'), hidden: true });
   list.parentNode?.insertBefore?.(chipRow, list);
 
@@ -224,8 +224,8 @@ export function mountSidebar(ctx) {
       const on = !hidden.has(kind);
       return h('button', {
         type: 'button', class: ['type-chip', `kind-${kind}`, on && 'on'], 'aria-pressed': String(on), dataset: { kind, fk: `chip:${kind}` },
-        title: t(on ? 'city.type_hide' : 'city.type_show', t(`city.kind.${kind}`)), onclick: () => ctx.kindFilter.toggle(kind),
-      }, h('span', { class: 'kind-dot', 'aria-hidden': 'true' }), h('span', { text: t(`city.kind.${kind}`) }), h('span', { class: 'count', text: String(count) }));
+        title: t(on ? 'kind.hide' : 'kind.show', t(`kind.${kind}`)), onclick: () => ctx.kindFilter.toggle(kind),
+      }, h('span', { class: 'kind-dot', 'aria-hidden': 'true' }), h('span', { text: t(`kind.${kind}`) }), h('span', { class: 'count', text: String(count) }));
     });
   }
 

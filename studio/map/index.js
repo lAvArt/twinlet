@@ -33,7 +33,7 @@ const EASE_MS = 280; // studio motion rule: under 300 ms, ease-out
 const IDLE_TIMEOUT_MS = 30000;
 const FULL_LABEL_ZOOM = 14; // below this, ordinary labels start as short chips
 const BUILDING_KINDS = new Set(['building', 'building-roof', 'building-outline', 'building-selected']);
-// Many devices (the city demo): above DENSE_MIN, devices far out are GPU dots with cluster chips, and full DOM
+// Many devices: above DENSE_MIN, devices far out are GPU dots with cluster chips, and full DOM
 // markers appear only from DETAIL_ZOOM, for at most MAX_DOM devices in view (nearest the middle first).
 const DENSE_MIN = 20;
 const DETAIL_ZOOM = 14.5;
@@ -1167,28 +1167,6 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         applyLod();
         return { on: !!heat, points: heat ? heat.size : 0 };
       },
-      /**
-       * A slow fly-over to a camera (for "Fit city" and the tour): `duration` ms, instant under reduced motion.
-       * Any drag or wheel stops it (MapLibre stops camera animations on input). Resolves when the camera stops.
-       */
-      flyTo(target, { duration = 2600 } = {}) {
-        return new Promise((resolve) => {
-          const opts = { center: [target.lon, target.lat] };
-          for (const k of ['zoom', 'pitch', 'bearing']) if (target[k] !== undefined) opts[k] = target[k];
-          map.once('moveend', () => resolve(camera()));
-          if (options.reduced_motion) map.jumpTo(opts);
-          else map.flyTo({ ...opts, duration, essential: false, curve: 1.3 });
-        });
-      },
-      /** The camera that frames everything (or a bounding box) without moving: for fly-overs. */
-      cameraFor(p = { all: true }) {
-        const b = p.bbox || boundsFor(p);
-        if (!b) return null;
-        const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 60, maxZoom: 17, pitch: 0, bearing: 0 });
-        return cam ? { lat: cam.center.lat, lon: cam.center.lng, zoom: cam.zoom } : null;
-      },
-      /** Stop a fly-over or ease now. */
-      stop: () => map.stop(),
       /**
        * Make some devices stand out and dim the rest (the members of the selected context), or null for none.
        * Not in the bridge yet: docs/design/10-requests-UI3.md (request U1).

@@ -28,7 +28,6 @@ export const DISCLOSURE_ROWS = [
   ['This project\'s GitHub release page', 'When you press Set up or Update in the panel', 'A plain download request for the runtime (checked against a SHA-256 in the plugin before use)', 'It is the install; nothing is fetched without the click'],
   ['The Arduino project\'s release page and the Arduino and board vendors\' package servers, through arduino-cli', 'Only when you first build for a board family, after you approve', 'What a download of arduino-cli and a board package sends', 'Yes: do not install; an existing arduino-cli and installed cores are used as they are'],
   ['This project\'s repository on GitHub (the board catalogue, boards.json)', 'Only when you or your agent ask for a newer board catalogue', 'A plain download request for the file and its SHA-256', 'Yes: internet features off in Settings; the built-in catalogue keeps working'],
-  ['The Urban Observatory API (Newcastle University\'s public sensor data)', 'Only when you or your agent load the optional city demo, the first time', 'Requests for its sensor list and one recorded day', 'Yes: internet features off in Settings; the bundled demo needs nothing'],
   ['Devices on your own network or cable', 'When you connect them', 'The protocol in docs/design/02-protocols.md', 'Yes: LAN listening is off by default'],
 ];
 export const DISCLOSURE_TAIL = 'Nothing else. No account, no keys, no analytics, no automatic update check, no crash reports. The studio page is sealed to this computer (its content policy allows no other host). Loading or enabling the plugin contacts nothing. The "Discover Twinise" link opens your browser only if you click it; it carries a campaign tag in the URL (utm_source=twinlet) so the website can count arrivals, and nothing about you or your devices.';
@@ -42,7 +41,7 @@ export const THIRD_PARTY = [
 
 // Shown under "Third-party licences" in About, after THIRD_PARTY (kept in step with THIRD_PARTY_NOTICES.md).
 export const EXTRA_PARTY = [
-  { name: 'Urban Observatory sensor data', licence: 'CC BY 4.0', note: '© Newcastle University, Urban Observatory. The bundled demo and the optional city demo.' },
+  { name: 'Urban Observatory sensor data', licence: 'CC BY 4.0', note: '© Newcastle University, Urban Observatory. The bundled demo.' },
   { name: 'arduino-cli', licence: 'GPL-3.0', note: 'Not included: your own copy is used, or the pinned release is downloaded after you approve, and run as a separate program.' },
   { name: 'Rust crates in the runtime', licence: 'MIT, Apache-2.0, BSD and similar permissive licences', note: 'The full list with versions is in THIRD_PARTY_NOTICES.md.' },
   { name: 'SQLite', licence: 'Public domain', note: 'Bundled through rusqlite.' },
