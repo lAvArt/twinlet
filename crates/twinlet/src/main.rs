@@ -49,7 +49,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     // A simulated device is one TCP connection and a few timers: one thread is plenty. The daemon starts one
     // `sim run` per simulator, and a worker thread per core in each of them added up to thousands of threads with
-    // the city demo (docs/qa/perf.md).
+    // a few hundred replayed devices (docs/qa/perf.md).
     let single = route(&args) == Route::Sim && args.get(2).is_some_and(|w| w == "run");
     let builder = if single {
         tokio::runtime::Builder::new_current_thread().enable_all().build()
