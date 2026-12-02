@@ -133,6 +133,120 @@ const click = async (selector) => {
 };
 const decideCalls = () => evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'approval.decide').map(e => e.params.decision)`);
 
+// ---- Serial monitor, second pass: marks, Find, plot, per-line tools, layout per port, contrast, small windows ----
+// Runs on the open /dev/ttyACM0 of mock-control; lines are added through the store as the daemon's serial.line
+// notifications would arrive. Nothing is written to any port (checked at the end through the RPC log).
+const CONTRAST_JS = `(() => {
+  // rgb()/rgba(), and color(srgb r g b / a) which is how Chromium reports color-mix() results.
+  const rgba = (c) => {
+    const s = c.match(/color\\(srgb ([^)]+)\\)/);
+    if (s) { const p = s[1].split(/[ \\/]+/).filter(Boolean).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p.length > 3 ? p[3] : 1]; }
+    const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+  const over = (top, under) => { const a = top[3]; return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat(1); };
+  const bgOf = (el) => { const stack = []; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c && c[3] > 0) stack.push(c); if (c && c[3] >= 1) break; }
+    let out = [255, 255, 255, 1]; for (let i = stack.length - 1; i >= 0; i--) out = over(stack[i], out); return out; };
+  const lum = (c) => { const l = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const out = {};
+  for (const [name, sel, prop] of [['sent line', '.log .ln.tx .tx'], ['error line', '.log .ln.error .tx'], ['boot line (dimmed)', '.log.dim-boot .ln.boot .tx'], ['note', '.log .ln.info .tx'],
+    ['time', '.log .ts'], ['match count', '.match-count'], ['suggestion', '.suggest .sg-text'], ['status bar', '.status-bar .sb'], ['menu button', '.menu > summary'], ['plot tick', '.plot-svg .tick', 'fill'], ['legend range', '.lg .lr'], ['which board', '.pc-board.ask'], ['no access', '.pc-state.st-denied'], ['hint', '#pane-serial .hint']]) {
+    const el = document.querySelector(sel); if (!el) continue;
+    const fg = rgba(getComputedStyle(el)[prop || 'color']); if (!fg) continue;
+    const bg = bgOf(el); out[name] = Math.round(ratio(over(fg, bg), bg) * 100) / 100;
+  }
+  return out;
+})()`;
+
+async function serialSecondPass() {
+  const port = '/dev/ttyACM0';
+  const now = Date.now();
+  const add = (lines) => evaluate(`window.__twinlet.store.notify('serial.line', { port: ${JSON.stringify(port)}, lines: ${JSON.stringify(lines)} })`);
+  const numeric = Array.from({ length: 24 }, (_, i) => ({ seq: 5000 + i, ts: now - (24 - i) * 1000, dir: 'rx', text: `temp=${(20 + Math.sin(i / 3)).toFixed(1)} hum=${40 + (i % 5)}` }));
+  await add([{ seq: 4990, ts: now - 30000, dir: 'rx', text: 'rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)' }, { seq: 4991, ts: now - 29990, dir: 'rx', text: 'E (12) sensor: did not answer' },
+    { seq: 4992, ts: now - 29980, dir: 'tx', text: 'status' }, ...numeric]);
+  await sleep(300);
+  const writesBefore = await evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'serial.write').length`);
+
+  // Ctrl+M marks the newest line; the marks menu says so.
+  await evaluate(`document.activeElement && document.activeElement.blur()`);
+  await key('m', 'KeyM', { modifiers: 2 });
+  const marked = await waitFor(`document.querySelector('summary[data-fk="menu:marks"]')?.textContent === '◆ Marks (1)' && !!document.querySelector('.log .ln.marked')`, 2000);
+  check('Ctrl+M marks the newest serial line; the Marks menu counts it', marked, await evaluate(`document.querySelector('summary[data-fk="menu:marks"]')?.textContent`));
+
+  // Find keeps every line and steps through the matches with Enter.
+  const shownBefore = await evaluate(`document.querySelectorAll('.log .ln').length`);
+  await evaluate(`(() => { const m = document.querySelector('.q-mode'); m.value = 'find'; m.dispatchEvent(new Event('change')); })()`);
+  await evaluate(`(() => { const f = document.querySelector('.mon-head input[type="search"]'); f.focus(); f.value = 'hum=42'; f.dispatchEvent(new Event('input')); })()`);
+  await sleep(150);
+  await key('Enter', 'Enter');
+  await key('Enter', 'Enter');
+  const find = await evaluate(`(() => { const c = document.querySelector('.match-count').textContent; const cur = document.querySelector('.log .ln.cur'); const log = document.querySelector('.log').getBoundingClientRect();
+    const r = cur && cur.getBoundingClientRect(); return { c, n: document.querySelectorAll('.log .ln').length, cur: cur && cur.textContent, inView: !!r && r.top >= log.top - 1 && r.bottom <= log.bottom + 1 }; })()`);
+  check('Find keeps every line, Enter steps to the next match ("2 of n"), the match is scrolled into view',
+    /^2 of \d+$/.test(find.c) && find.n === shownBefore && /hum=42/.test(find.cur || '') && find.inView, JSON.stringify(find));
+  await evaluate(`(() => { const f = document.querySelector('.mon-head input[type="search"]'); f.value = ''; f.dispatchEvent(new Event('input')); const m = document.querySelector('.q-mode'); m.value = 'filter'; m.dispatchEvent(new Event('change')); document.activeElement.blur(); })()`);
+
+  // Copy / Mark appear beside the line under the pointer.
+  const lineBox = await evaluate(`(() => { const ln = [...document.querySelectorAll('.log .ln')].at(-3); ln.scrollIntoView({ block: 'center' }); const r = ln.getBoundingClientRect(); return { x: r.x + 80, y: r.y + r.height / 2 }; })()`);
+  await page('Input.dispatchMouseEvent', { type: 'mouseMoved', x: lineBox.x, y: lineBox.y });
+  const tools = await waitFor(`(() => { const t = document.querySelector('.line-tools'); return t && !t.hidden && getComputedStyle(t).visibility === 'visible'; })()`, 2000);
+  check('Copy and Mark appear beside the line under the pointer', tools);
+
+  // Contrast of the log's line kinds and the toolbar, in this theme.
+  await evaluate(`window.__twinlet.ctx.serialView.setLayout({ mode: 'log' })`);
+  const darkContrast = await evaluate(CONTRAST_JS);
+  const low = (o) => Object.entries(o).filter(([, v]) => v < 4.5);
+  check('serial text contrast is at least 4.5:1 (log kinds, times, status, menus)', Object.keys(darkContrast).length >= 6 && low(darkContrast).length === 0, JSON.stringify(darkContrast));
+
+  // Plot: all series on one axis; the wheel zooms out; the choice is remembered for this adapter.
+  await click('button[data-fk="mode:plot"]');
+  const plotted = await waitFor(`document.querySelectorAll('.plot-svg polyline.pl').length >= 2`, 3000);
+  const win0 = await evaluate(`document.querySelector('.plot-ctl .win')?.textContent`);
+  const box = await evaluate(`(() => { const r = document.querySelector('.plot-svg').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: 120 });
+  await sleep(250);
+  const win1 = await evaluate(`document.querySelector('.plot-ctl .win')?.textContent`);
+  const keys = await evaluate(`document.querySelectorAll('.legend .lg').length`);
+  const plotContrast = await evaluate(CONTRAST_JS);
+  check('Plot draws every series on one time axis with a legend; the wheel zooms out', plotted && keys >= 2 && win0 === 'Last 1 min' && win1 === 'Last 5 min', JSON.stringify({ keys, win0, win1 }));
+  check('plot text contrast is at least 4.5:1', low(plotContrast).length === 0, JSON.stringify(plotContrast));
+  const remembered = await evaluate(`Object.values(JSON.parse(localStorage.getItem('twinlet.serial.layout') || '{}')).some((l) => l.mode === 'plot' && l.plotWindow === 300000)`);
+  check('the monitor layout is remembered per adapter', remembered);
+
+  // Light theme: the same contrast checks, then the theme that was there before.
+  const before = await evaluate(`JSON.stringify(window.__twinlet.store.state.theme)`);
+  await evaluate(`window.__twinlet.store.notify('theme.changed', { theme: { mode: 'light', background: '#f5f5f0', surface: '#ebebe4', line: '#c8c8c0', foreground: '#2b2b2b', muted: '#6f6f6f', accent: '#c25d00', on_accent: '#ffffff', ok: '#2b2b2b', warn: '#c25d00', bad: '#c62828', series: ['#c25d00', '#00838f', '#8e24aa', '#2e7d32', '#ef6c00', '#1565c0'] } })`);
+  await sleep(250);
+  const lightPlot = await evaluate(CONTRAST_JS);
+  await evaluate(`window.__twinlet.ctx.serialView.setLayout({ mode: 'log' })`);
+  await sleep(200);
+  const lightLog = await evaluate(CONTRAST_JS);
+  await shot('03b-serial-light.png');
+  if (before && before !== 'null' && before !== 'undefined') await evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${before} })`);
+  check('light theme: serial text contrast is at least 4.5:1', low(lightPlot).length === 0 && low(lightLog).length === 0, JSON.stringify({ ...lightLog, ...Object.fromEntries(Object.entries(lightPlot).map(([k, v]) => [`plot ${k}`, v])) }));
+
+  // Keyboard: a toolbar menu shows a focus ring; Esc closes it.
+  await evaluate(`document.querySelector('summary[data-fk="menu:view"]').focus()`);
+  await key(' ', 'Space');
+  const menuOpened = await waitFor(`document.querySelector('details.menu[data-menu="view"]').open`, 1500);
+  await key('Escape', 'Escape');
+  const ring = await evaluate(`(() => { const s = document.querySelector('summary[data-fk="menu:view"]'); const cs = getComputedStyle(s); return { focused: document.activeElement === s, visible: s.matches(':focus-visible'), outline: cs.outlineStyle + ' ' + cs.outlineWidth, open: s.parentElement.open }; })()`);
+  check('the More menu opens with Space, closes with Esc, and its button keeps a visible focus ring', menuOpened && ring.focused && !ring.open && ring.visible && ring.outline.startsWith('solid') && parseFloat(ring.outline.split(' ')[1]) >= 2, JSON.stringify(ring));
+  await evaluate(`document.activeElement && document.activeElement.blur()`);
+
+  // 1280×720: the toolbar is one row and the log keeps room to read.
+  await page('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const small = await evaluate(`(() => { const h = document.querySelector('.mon-head').getBoundingClientRect().height; const l = document.querySelector('.log').clientHeight; return { head: Math.round(h), log: l }; })()`);
+  await shot('03c-serial-1280x720.png');
+  await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(300);
+  check('at 1280×720 the monitor toolbar is one row and the log is at least 150 px tall', small.head <= 36 && small.log >= 150, JSON.stringify(small));
+
+  const writesAfter = await evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'serial.write').length`);
+  check('none of this wrote to the port', writesAfter === writesBefore, `${writesBefore} → ${writesAfter}`);
+}
+
 let exitCode = 1;
 try {
   await page('Page.navigate', { url });
@@ -224,6 +338,7 @@ try {
     await evaluate(`document.activeElement && document.activeElement.blur()`);
   }
   await shot('03-serial-drawer.png');
+  if (ports) await serialSecondPass();
 
   // 4. About and Settings
   await evaluate(`document.activeElement && document.activeElement.blur()`);

@@ -399,6 +399,15 @@ html.snapshot #map { position: fixed; inset: 0; z-index: 2147483000; width: 100v
 html.snapshot #map-hint, html.snapshot .toasts { display: none !important; }
 
 /* ---- serial second pass ---- */
+/* --muted is nudged to 4.5:1 against the background only; small text on the drawer's surface needs a step more. */
+.drawer { --muted-2: color-mix(in srgb, var(--muted) 72%, var(--fg)); }
+.match-count, .status-bar, .lg .lr, .plot-ctl .win, .mark-go .ts, .drawer .hint { color: var(--muted-2); }
+/* The state word is text: accent colours often miss 4.5:1, so the word uses the text colour; the glyph keeps the accent. */
+.status-bar .sb.st-open, .status-bar .sb.st-device, .status-bar .sb.st-flashing { color: var(--fg); }
+.status-bar .sb.warn { color: var(--fg); font-weight: 600; }
+.pc-board.ask, .mon-board.ask { color: color-mix(in srgb, var(--warn) 55%, var(--fg)); }
+.pc-state.st-denied, .pc-state.st-busy { color: color-mix(in srgb, var(--bad) 60%, var(--fg)); }
+.pc-state.st-busy { color: color-mix(in srgb, var(--warn) 55%, var(--fg)); }
 /* Toolbar: the port and board give way first; menus are disclosures that open below their button. */
 .mon-head { gap: 4px 6px; }
 /* flex-basis 0: the identity takes what the controls leave, down to 90px, before the toolbar wraps. */
@@ -433,7 +442,7 @@ button.icon { min-width: 26px; padding: 1px 6px; font-family: var(--mono); }
 .mark-list li { display: flex; align-items: center; gap: 4px; }
 .mark-go { flex: 1; min-width: 0; display: flex; gap: 8px; text-align: start; background: transparent; border-color: transparent; font-size: 12px; min-height: 24px; padding: 1px 4px; }
 .mark-go:hover { border-color: var(--line); }
-.mark-go .ts { color: var(--muted); flex: none; }
+.mark-go .ts { color: var(--muted-2); flex: none; }
 .mark-go .mt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Suggestions under the toolbar: values that could become a device, or text that looks like a wrong speed. */
@@ -451,17 +460,17 @@ button.icon { min-width: 26px; padding: 1px 6px; font-family: var(--mono); }
 .log .ln.tx { color: var(--fg); background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 2px 0 var(--accent); }
 .log .ln.tx .g { color: var(--accent); font-weight: 700; }
 .log .ln.error { color: color-mix(in srgb, var(--bad) 72%, var(--fg)); box-shadow: inset 2px 0 var(--bad); }
-.log .ln.boot .g { color: var(--muted); }
-.log.dim-boot .ln.boot { color: var(--muted); }
+.log .ln.boot .g { color: var(--muted-2); }
+.log.dim-boot .ln.boot { color: var(--muted-2); }
 .log .ln.marked { background-image: linear-gradient(to right, var(--accent) 3px, transparent 3px); background-color: color-mix(in srgb, var(--accent) 11%, transparent); }
 .log .ln.cursor { outline: 1px dashed var(--accent); outline-offset: -1px; }
 .log .ln.cur { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
 .log .ln.cur mark { background: var(--accent); color: var(--on-accent); }
 .log .ln.hex .hx { color: var(--fg); }
-.log .ln.hex .as { color: var(--muted); margin-inline-start: 2ch; }
-.log .ln.hex .more { color: var(--muted); margin-inline-start: 1ch; }
+.log .ln.hex .as { color: var(--muted-2); margin-inline-start: 2ch; }
+.log .ln.hex .more { color: var(--muted-2); margin-inline-start: 1ch; }
 .log button.ln.fold { display: grid; grid-template-columns: 2ch 1fr; width: 100%; min-height: 0; margin: 1px 0; padding: 0 var(--pad) 0 4px; border: 0; border-radius: 0;
-  background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--muted); font: inherit; text-align: start; cursor: pointer; }
+  background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--muted-2); font: inherit; text-align: start; cursor: pointer; }
 .log button.ln.fold:hover .tx { text-decoration: underline; }
 .log button.ln.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -482,22 +491,22 @@ button.icon { min-width: 26px; padding: 1px 6px; font-family: var(--mono); }
 .lg { display: inline-flex; align-items: baseline; gap: 6px; min-height: 24px; padding: 1px 8px; font-size: 12.5px; background: transparent; }
 .lg .sw, .readout .sw { display: inline-block; width: 10px; height: 10px; background: var(--tone); align-self: center; }
 .lg .lv { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.lg .lr { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.lg .lr { color: var(--muted-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .lg[aria-pressed="false"] .sw { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
-.lg[aria-pressed="false"] .lk { text-decoration: line-through; color: var(--muted); }
+.lg[aria-pressed="false"] .lk { text-decoration: line-through; color: var(--muted-2); }
 .plot-ctl { display: inline-flex; align-items: center; gap: 4px; }
-.plot-ctl .win { font-size: 12px; color: var(--muted); min-width: 9ch; text-align: center; }
+.plot-ctl .win { font-size: 12px; color: var(--muted-2); min-width: 9ch; text-align: center; }
 .plot-box { position: relative; flex: 1; min-height: 90px; min-width: 0; overflow: hidden; }
 .plot-box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .plot-svg { display: block; }
 .plot-svg .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
-.plot-svg .tick { fill: var(--muted); font: 11px var(--mono); }
+.plot-svg .tick { fill: var(--muted-2); font: 11px var(--mono); }
 .plot-svg .pl { fill: none; stroke: var(--tone); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .plot-svg .cross { stroke: var(--muted); stroke-dasharray: 3 3; }
 .readout { position: absolute; top: 8px; display: grid; gap: 2px; padding: 4px 8px; font-size: 12px; pointer-events: none; background: var(--surface); border: 1px solid var(--line); }
 .readout[hidden] { display: none; }
 .readout .rv { display: flex; align-items: center; gap: 6px; }
-.readout .ts { color: var(--muted); }
+.readout .ts { color: var(--muted-2); }
 
 /* Small windows (1280×720 and below): keep the log tall enough to read. */
 @media (max-width: 1400px) {
