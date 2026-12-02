@@ -49,6 +49,7 @@ export function mountMembership(ctx) {
   async function load(id) {
     try {
       const r = await ctx.rpc.call('context.show', { context_id: id });
+      if (r?.context?.id && r.context.id !== id) return; // an answer about another context is not used
       store.update(['members'], (s) => {
         s.members.set(id, r.devices || []);
         if (r.context) s.contexts.set(id, r.context);

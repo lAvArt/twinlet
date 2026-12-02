@@ -262,6 +262,26 @@ try {
     await sleep(350);
     await shot(`${theme}-devices-expanded`);
     if (expandApi) await evaluate(`window.__twinlet.ctx.sidebar.collapseAll()`);
+    // ---- Inspector (third pass): a device with commands, a context with its devices ----
+    await evaluate(`document.getElementById('inspector').scrollTop = 0`);
+    await sleep(250);
+    await shot(`${theme}-inspector-device`);
+    await evaluate(`window.__twinlet.ctx.select({ kind: 'context', id: 'studio' })`);
+    await sleep(500);
+    await shot(`${theme}-inspector-context`);
+    await evaluate(`window.__twinlet.ctx.select(null)`);
+    // ---- About (button may sit in the top bar or in its More menu) ----
+    await evaluate(`document.getElementById('btn-about').click()`);
+    await waitFor(`document.getElementById('dlg-about').open`, 2000);
+    await sleep(400);
+    await shot(`${theme}-about`);
+    if (await evaluate(`!!document.getElementById('about-tab-running')`)) {
+      await evaluate(`document.getElementById('about-tab-running').click()`);
+      await sleep(600);
+      await shot(`${theme}-about-running`);
+    }
+    await evaluate(`document.getElementById('dlg-about').close()`);
+    await sleep(200);
   }
   const outside = requests.filter((u) => !(u.startsWith(origin) || u.startsWith(origin.replace(/^http/, 'ws')) || u.startsWith('data:') || u.startsWith('blob:') || u === 'about:blank'));
   if (outside.length) { console.error('requests left the origin:', outside); code = 1; }
