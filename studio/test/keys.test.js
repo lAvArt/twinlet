@@ -12,6 +12,10 @@ test('the studio key map (05-ux.md)', () => {
   for (const [key, action] of Object.entries(cases)) assert.equal(actionFor({ key: String(key) }), action, key);
   assert.equal(actionFor({ key: 'b', ctrlKey: true }), 'compile');
   assert.equal(actionFor({ key: 'u', ctrlKey: true }), 'flash');
+  // map toolbar equivalents
+  const map = { n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', N: 'north' };
+  for (const [key, action] of Object.entries(map)) assert.equal(actionFor({ key: String(key) }), action, key);
+  assert.equal(actionFor({ key: 's', ctrlKey: true }), null, 'Ctrl+S stays the browser\'s');
   assert.equal(actionFor({ key: 'z', ctrlKey: true }), 'undo');
   assert.equal(actionFor({ key: 'Z', ctrlKey: true, shiftKey: true }), 'redo');
 });

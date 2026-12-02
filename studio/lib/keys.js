@@ -13,6 +13,12 @@ export const KEYMAP = [
   { keys: '0', action: 'home', label: 'keys.home' },
   { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
   { keys: 'R', action: 'rotate', label: 'keys.rotate' },
+  { keys: 'N', action: 'north', label: 'keys.north' },
+  { keys: 'T', action: 'tilt', label: 'keys.tilt' },
+  { keys: 'A', action: 'fit-all', label: 'keys.fit_all' },
+  { keys: '1 2 3', action: 'layers', label: 'keys.layers' },
+  { keys: 'S', action: 'map-style', label: 'keys.map_style' },
+  { keys: 'G', action: 'legend', label: 'keys.legend' },
   { keys: 'P', action: 'place', label: 'keys.place' },
   { keys: '[ ]', action: 'height', label: 'keys.height' },
   { keys: 'C', action: 'context', label: 'keys.context' },
@@ -32,6 +38,7 @@ export const KEYMAP = [
 const PLAIN = {
   '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
   r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
+  n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend',
   l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
 };
 

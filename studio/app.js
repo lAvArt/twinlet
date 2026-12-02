@@ -21,6 +21,7 @@ import { mountDialogs } from './ui/dialogs.js';
 import { mountEvents } from './ui/events.js';
 import { mountFirstRun } from './ui/firstrun.js';
 import { mountInspector } from './ui/inspector.js';
+import { mountMapChrome } from './ui/mapchrome.js';
 import { mountSerial } from './ui/serial.js';
 import { mountSidebar } from './ui/sidebar.js';
 import { mountSketch } from './ui/sketch.js';
@@ -221,7 +222,8 @@ async function main() {
   }
   map.on('contextDrawn', (p) => { hint.textContent = ''; createContext(p.footprint); });
   map.on('buildingPicked', (p) => { hint.textContent = ''; createContext(p.footprint, { height_m: p.height_m }); });
-  map.on('error', (p) => ctx.toaster.toast({ title: p.message || t('map.error'), kind: 'error' }));
+  // Area and model load failures get a lasting banner with Retry on the map (ui/mapchrome.js), not a toast.
+  map.on('error', (p) => { if (p.code !== 'AREA_LOAD_FAILED' && p.code !== 'MODEL_LOAD_FAILED') ctx.toaster.toast({ title: p.message || t('map.error'), kind: 'error' }); });
 
   // ----- refreshers -----
   const refresh = {
@@ -336,6 +338,7 @@ async function main() {
   panes.events = mountEvents(ctx);
   const dialogs = mountDialogs(ctx);
   mountFirstRun(ctx);
+  ctx.mapChrome = mountMapChrome(ctx);
   ctx.drawer.close();
   applyDrawer(false);
   ctx.el('btn-new-sim').addEventListener('click', async () => {
@@ -382,8 +385,8 @@ async function main() {
   let lastEventId = null;
   store.subscribe((changes, s) => {
     if (changes.includes('theme')) {
-      const theme = applyTheme(doc.documentElement, s.theme);
-      map.call('setTheme', theme).catch(() => {});
+      // The map gets the theme through the map chrome, transformed by the chosen map style (lib/mapstyle.js).
+      applyTheme(doc.documentElement, s.theme);
     }
     if (changes.some((c) => ['devices', 'telemetry', 'rules'].includes(c))) map.call('setDevices', viewDevices(s)).catch(() => {});
     if (changes.some((c) => ['contexts', 'rules', 'summaries'].includes(c))) map.call('setContexts', viewContexts(s)).catch(() => {});
@@ -490,9 +493,17 @@ async function main() {
       cancel: () => { ctx.mapActions.cancel(); if (isTypingTarget(ev.target)) ev.target.blur(); },
       fly: () => ctx.fly(),
       home: () => { const h0 = store.state.map.home; if (h0) map.call('setCamera', { camera: { lat: h0.lat, lon: h0.lon, zoom: h0.zoom ?? 16, pitch: 0, bearing: 0 } }); },
-      'zoom-in': async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, zoom: Math.min(22, (c.zoom ?? 16) + 1) } }); },
-      'zoom-out': async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, zoom: Math.max(0, (c.zoom ?? 16) - 1) } }); },
-      rotate: async () => { const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, bearing: ((c.bearing ?? 0) + 30) % 360, pitch: (c.pitch ?? 0) > 0 ? c.pitch : 50 } }); },
+      'zoom-in': () => ctx.mapChrome.zoomBy(1),
+      'zoom-out': () => ctx.mapChrome.zoomBy(-1),
+      north: () => ctx.mapChrome.north(),
+      tilt: () => ctx.mapChrome.tilt(),
+      'fit-all': () => ctx.mapChrome.fitAll(),
+      'layer:buildings': () => ctx.mapChrome.toggleLayer('buildings'),
+      'layer:contexts': () => ctx.mapChrome.toggleLayer('contexts'),
+      'layer:labels': () => ctx.mapChrome.toggleLayer('labels'),
+      'map-style': () => ctx.mapChrome.cycleStyle(),
+      legend: () => ctx.mapChrome.toggleLegend(),
+      rotate: async () => { ctx.mapChrome.dismissHint(); const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, bearing: ((c.bearing ?? 0) + 30) % 360, pitch: (c.pitch ?? 0) > 0 ? c.pitch : 50 } }); },
       place: () => ctx.mapActions.place(),
       lower: () => ctx.mapActions.height(-0.5),
       raise: () => ctx.mapActions.height(0.5),

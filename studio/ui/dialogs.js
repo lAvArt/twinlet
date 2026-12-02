@@ -69,6 +69,7 @@ export function mountDialogs(ctx) {
     shortcuts.appendChild(h('div', {},
       h('h2', { id: 'shortcuts-title', text: t('keys.title') }),
       h('div', { class: 'shortcuts-grid' }, KEYMAP.flatMap((k) => [h('kbd', { text: k.keys }), h('span', { text: t(k.label) })])),
+      h('p', { class: 'hint', text: t('keys.mouse_note') }),
       h('p', { class: 'hint', text: t('keys.q_note') }),
       h('div', { class: 'actions' }, closeButton(ctx, shortcuts))));
     shortcuts.showModal();

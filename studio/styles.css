@@ -125,25 +125,153 @@ code { font-family: var(--mono); }
 .map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .map-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--line); padding: 4px 12px; border-radius: var(--radius); font-size: 13px; pointer-events: none; }
 .map-hint:empty { display: none; }
-.map-stub { width: 100%; height: 100%; display: block; font-family: var(--font); }
-.map-stub .ground { fill: var(--bg); }
-.map-stub .grid line { stroke: var(--line); stroke-width: .5; opacity: .5; }
-.map-stub .context polygon { fill: var(--tone); fill-opacity: .14; stroke: var(--tone); stroke-width: 1; }
-.map-stub .context.triggered polygon { stroke: var(--bad); stroke-width: 2; }
-.map-stub .context.selected polygon { stroke: var(--accent); stroke-width: 2; }
-.map-stub .context text { fill: var(--fg); font-size: 12px; }
-.map-stub .device .marker { fill: var(--fg); stroke: var(--bg); stroke-width: 1.5; }
-.map-stub .device.status-offline .marker { fill: none; stroke: var(--muted); stroke-width: 2; }
-.map-stub .device.status-never_seen .marker { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 2; }
-.map-stub .device.status-pending .marker { fill: var(--accent); }
-.map-stub .device.selected .marker { stroke: var(--accent); stroke-width: 3; }
-.map-stub .device .sim-s { fill: var(--bg); font: 600 10px var(--mono); }
-.map-stub .device .label { fill: var(--fg); font-size: 12px; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
-.map-stub .draft { fill: none; stroke: var(--accent); stroke-dasharray: 4 3; }
-.map-stub .model { fill: var(--raised); stroke: var(--fg); }
-.map-stub .attribution { fill: var(--muted); font-size: 11px; }
-.map-stub .stub-note { fill: var(--muted); font-size: 11px; }
-.map-stub[data-mode="place_device"], .map-stub[data-mode="draw_context"] { cursor: crosshair; }
+/* Plan view (no WebGL): the same marker language as the 3D map, drawn in SVG. Its colours come from the map theme
+   it is given (lib/map-stub.js sets --pv-* on the svg); the studio tokens are the fallbacks. */
+.map-stub { width: 100%; height: 100%; display: block; font-family: var(--font); cursor: grab; touch-action: none; }
+.map-stub.dragging { cursor: grabbing; }
+.map-stub .ground { fill: var(--pv-ground, var(--bg)); }
+.map-stub .vignette { pointer-events: none; }
+.map-stub .grid line { stroke: var(--pv-line, var(--line)); stroke-width: .6; opacity: .45; }
+.map-stub .grid line.major { opacity: .8; }
+.map-stub .context polygon { fill: var(--tone); fill-opacity: .14; stroke: var(--tone); stroke-width: 1.5; stroke-linejoin: round; }
+.map-stub .context .hatch { fill: url(#pv-hatch); stroke: none; }
+.map-stub .context.triggered polygon.outline { stroke: var(--pv-bad, var(--bad)); stroke-width: 2.5; }
+.map-stub .context.selected polygon.outline { stroke: var(--pv-accent, var(--accent)); stroke-width: 2.5; }
+.map-stub .context .tag rect { fill: var(--pv-surface, var(--surface)); stroke: var(--pv-line, var(--line)); }
+.map-stub .context.triggered .tag rect { stroke: var(--pv-bad, var(--bad)); stroke-width: 2; }
+.map-stub .context .tag text { fill: var(--pv-fg, var(--fg)); font-size: 11px; font-weight: 600; }
+.map-stub .context .tag .alert { fill: var(--pv-bad, var(--bad)); font-weight: 700; }
+.map-stub .device { cursor: pointer; }
+.map-stub .device .marker { fill: var(--pv-accent, var(--accent)); stroke: var(--pv-ground, var(--bg)); stroke-width: 1.5; }
+.map-stub .device.status-offline .marker { fill: var(--pv-ground, var(--bg)); stroke: var(--pv-muted, var(--muted)); stroke-width: 2; }
+.map-stub .device.status-never_seen .marker { fill: var(--pv-ground, var(--bg)); stroke: var(--pv-muted, var(--muted)); stroke-width: 2; stroke-dasharray: 2 2; }
+.map-stub .device.status-pending .marker { fill: var(--pv-ground, var(--bg)); stroke: var(--pv-accent, var(--accent)); stroke-width: 2; stroke-dasharray: 3 2; }
+.map-stub .device.triggered .marker { fill: var(--pv-bad, var(--bad)); }
+.map-stub .device .halo { fill: none; stroke: var(--pv-bad, var(--bad)); stroke-width: 2; opacity: 0; }
+.map-stub .device.selected .focus { fill: none; stroke: var(--pv-accent, var(--accent)); stroke-width: 2; }
+.map-stub .device .glyph { fill: var(--pv-on-accent, var(--on-accent)); font: 700 9px var(--mono); pointer-events: none; }
+.map-stub .device.status-offline .glyph, .map-stub .device.status-never_seen .glyph { fill: var(--pv-muted, var(--muted)); }
+.map-stub .device.status-pending .glyph { fill: var(--pv-accent, var(--accent)); }
+.map-stub .device.triggered .glyph { fill: var(--pv-on-bad, #fff); }
+.map-stub .hatch-stripe { fill: var(--pv-bad, var(--bad)); opacity: .55; }
+.map-stub .vg-stop { stop-color: var(--pv-vignette, var(--bg)); }
+.map-stub .device .label rect { fill: var(--pv-surface, var(--surface)); stroke: var(--pv-line, var(--line)); }
+.map-stub .device.triggered .label rect { stroke: var(--pv-bad, var(--bad)); }
+.map-stub .device.selected .label rect { stroke: var(--pv-accent, var(--accent)); }
+.map-stub .device .label text { fill: var(--pv-fg, var(--fg)); font-size: 11px; }
+.map-stub .device .label .val { fill: var(--pv-muted, var(--muted)); font-family: var(--mono); }
+.map-stub .draft { fill: color-mix(in srgb, var(--pv-accent, var(--accent)) 14%, transparent); stroke: var(--pv-accent, var(--accent)); stroke-width: 2; stroke-dasharray: 4 3; }
+.map-stub .draft-pt { fill: var(--pv-accent, var(--accent)); stroke: var(--pv-ground, var(--bg)); stroke-width: 2; }
+.map-stub .draft-pt.first { fill: var(--pv-ground, var(--bg)); stroke: var(--pv-accent, var(--accent)); stroke-width: 3; }
+.map-stub .model { fill: var(--pv-surface, var(--raised)); stroke: var(--pv-fg, var(--fg)); }
+.map-stub .attribution { fill: var(--pv-muted, var(--muted)); font-size: 10.5px; }
+.map-stub .attribution-bg { fill: var(--pv-surface, var(--surface)); opacity: .92; }
+.map-stub[data-mode="place_device"], .map-stub[data-mode="place_model"], .map-stub[data-mode="draw_context"] { cursor: crosshair; }
+@media (prefers-reduced-motion: no-preference) {
+  .map-stub .device.triggered .halo { animation: pv-halo 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+}
+@keyframes pv-halo { 0% { transform: scale(.8); opacity: .85; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
+
+/* ---- map chrome (ui/mapchrome.js): toolbar, scale, legend, hint, empty and error states ---- */
+.map-toolbar { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.mc-group { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 8px rgb(0 0 0 / .22); }
+.mc-btn { width: 34px; height: 34px; min-height: 0; padding: 0; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--fg); }
+.mc-group .mc-btn + .mc-btn { border-top: 1px solid var(--line); }
+.mc-btn:hover:not(:disabled) { background: var(--raised); }
+.mc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mc-btn[aria-pressed="true"], .mc-btn[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.mc-btn .ico { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mc-btn .needle { stroke: none; transition: transform 200ms ease-out; }
+.mc-btn .needle .north { fill: var(--bad); }
+.mc-btn .needle .south { fill: var(--muted); }
+.mc-btn.turned .needle .north { fill: var(--accent); }
+.mc-text { font: 600 11.5px var(--mono); letter-spacing: .02em; }
+.mc-panel { position: absolute; top: 0; right: 42px; width: 220px; padding: 10px 12px; display: grid; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / .3); }
+.mc-panel[hidden] { display: none; }
+.mc-panel-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 4px; }
+.mc-check, .mc-radio { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; }
+.mc-check kbd { margin-inline-start: auto; color: var(--muted); }
+.mc-check input, .mc-radio input { margin: 0; accent-color: var(--accent); }
+.mc-radios { display: grid; gap: 0; }
+.mc-swatch { width: 18px; height: 12px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); }
+.mc-swatch.sw-theme { background: linear-gradient(90deg, var(--bg) 50%, var(--accent) 50%); }
+.mc-swatch.sw-tonal { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 80%, var(--accent)) 50%, color-mix(in srgb, var(--fg) 60%, var(--accent)) 50%); }
+.mc-swatch.sw-neon { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 40%, #000) 50%, var(--accent) 50%); }
+.mc-swatch.sw-blueprint { background: linear-gradient(90deg, color-mix(in srgb, var(--s6) 30%, #000) 50%, color-mix(in srgb, var(--s6) 25%, #fff) 50%); }
+.mc-swatch.sw-paper { background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 8%, #fff) 50%, color-mix(in srgb, var(--bg) 70%, #000) 50%); }
+.mc-panel .hint { margin: 4px 0 0; font-size: 11.5px; }
+
+.map-scale { position: absolute; left: 10px; bottom: 8px; z-index: 4; display: flex; align-items: flex-end; gap: 6px; font: 11px var(--mono); color: var(--fg); pointer-events: none;
+  padding: 2px 6px 3px; background: color-mix(in srgb, var(--surface) 85%, transparent); border-radius: var(--radius); }
+.mc-scale-line { display: block; height: 6px; border: 1.5px solid var(--fg); border-top: 0; min-width: 8px; }
+
+.map-legend { position: absolute; left: 10px; bottom: 36px; z-index: 4; width: 230px; max-height: calc(100% - 60px); overflow: auto; padding: 8px 12px 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / .25); font-size: 12.5px; }
+.map-legend[hidden] { display: none; }
+.map-legend h3 { margin: 4px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.map-legend ul { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 3px; }
+.map-legend li { display: flex; align-items: center; gap: 8px; }
+.map-legend .hint { margin: 6px 0 0; font-size: 11.5px; }
+.lg-shape { flex: none; width: 14px; height: 14px; display: grid; place-items: center; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); color: var(--on-accent); font: 700 8px/1 var(--mono); }
+.lg-offline { background: transparent; border-color: var(--muted); }
+.lg-never { background: transparent; border-color: var(--muted); border-style: dotted; }
+.lg-pending { background: transparent; border-style: dashed; }
+.lg-alert { width: 12px; height: 12px; border-radius: 1px; transform: rotate(45deg); background: var(--bad); border-color: var(--bad); color: #fff; }
+.lg-alert { font-size: 0; }
+.lg-selected { outline: 2px solid var(--accent); outline-offset: 2px; width: 10px; height: 10px; }
+.lg-ctx, .lg-ctx-alert, .lg-ctx-selected { border-radius: 2px; width: 18px; height: 12px; background: color-mix(in srgb, var(--s2) 18%, transparent); border: 1.5px solid var(--s2); }
+.lg-ctx-alert { border: 2px solid var(--bad); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--bad) 70%, transparent) 0 2px, transparent 2px 6px); }
+.lg-ctx-selected { border: 2px solid var(--accent); }
+
+.map-firsthint { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 140px); display: flex; align-items: center; gap: 8px;
+  padding: 4px 4px 4px 12px; font-size: 12.5px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+.map-firsthint[hidden] { display: none; }
+.map-firsthint .mc-btn { width: 26px; height: 26px; }
+
+.map-note { position: absolute; left: 10px; top: 10px; z-index: 4; font-size: 12px; padding: 2px 10px; border: 1px dashed var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; }
+.map-note[hidden] { display: none; }
+.map-banner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 120px);
+  padding: 4px 6px 4px 12px; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-inline-start: 3px solid var(--bad); border-radius: var(--radius); }
+.map-banner[hidden] { display: none; }
+
+/* No area downloaded yet: a card in the middle (nothing on the map) or a strip at the top (devices are placed). */
+.map-empty { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 24px; pointer-events: none;
+  background: radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--accent) 6%, var(--bg)) 0%, var(--bg) 75%); }
+.map-empty[hidden] { display: none; }
+.map-empty > * { pointer-events: auto; }
+.me-body { max-width: 440px; display: grid; gap: 10px; }
+.me-body h2 { margin: 0; font-size: 19px; }
+.me-body p { margin: 0; }
+.me-search { display: flex; gap: 6px; }
+.me-search input { flex: 1; min-width: 0; min-height: 32px; }
+.me-search button, .me-or button { min-height: 32px; }
+.me-or { display: flex; align-items: center; gap: 10px; }
+.me-offline { padding: 6px 10px; border-inline-start: 2px solid var(--warn); background: var(--surface); font-size: 13px; }
+.me-error { color: var(--bad); font-size: 13px; }
+.me-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.me-results li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.me-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+/* A few extruded blocks drawn in CSS: what the map will look like once there is an area. */
+.me-art { position: relative; width: 150px; height: 150px; flex: none; transform: rotateX(55deg) rotateZ(-35deg); transform-style: preserve-3d; }
+.me-art::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); background:
+  repeating-linear-gradient(0deg, transparent 0 24px, color-mix(in srgb, var(--line) 60%, transparent) 24px 25px),
+  repeating-linear-gradient(90deg, transparent 0 24px, color-mix(in srgb, var(--line) 60%, transparent) 24px 25px); }
+.me-block { position: absolute; background: color-mix(in srgb, var(--fg) 22%, var(--bg)); box-shadow: 4px 4px 0 color-mix(in srgb, var(--fg) 10%, var(--bg)), 0 0 0 1px var(--line); }
+.me-block.b0 { left: 12px; top: 14px; width: 36px; height: 30px; }
+.me-block.b1 { left: 62px; top: 10px; width: 26px; height: 50px; background: color-mix(in srgb, var(--fg) 34%, var(--bg)); }
+.me-block.b2 { left: 100px; top: 30px; width: 34px; height: 26px; }
+.me-block.b3 { left: 20px; top: 80px; width: 50px; height: 40px; background: color-mix(in srgb, var(--accent) 30%, var(--bg)); box-shadow: 0 0 0 1px var(--accent); }
+.me-block.b4 { left: 90px; top: 86px; width: 40px; height: 44px; }
+.map-empty.compact { inset: 10px auto auto 50%; transform: translateX(-50%); width: min(560px, calc(100% - 120px)); padding: 12px 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / .3); }
+.map-empty.compact .me-art { display: none; }
+.map-empty.compact .me-body { max-width: none; gap: 8px; }
+.map-empty.compact .me-body h2 { font-size: 15px; }
+html.snapshot .map-toolbar, html.snapshot .map-scale, html.snapshot .map-legend, html.snapshot .map-firsthint, html.snapshot .map-note,
+html.snapshot .map-banner, html.snapshot .map-empty { display: none !important; }
+@media (max-width: 1100px) { .me-art { display: none; } }
+/* Nothing to navigate yet: the card alone. */
+.stage.map-is-empty .map-toolbar, .stage.map-is-empty .map-scale, .stage.map-is-empty .map-firsthint, .stage.map-is-empty .map-legend { display: none; }
 
 .first-run { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: color-mix(in srgb, var(--bg) 88%, transparent); padding: 24px; text-align: center; }
 .first-run[hidden] { display: none; }
