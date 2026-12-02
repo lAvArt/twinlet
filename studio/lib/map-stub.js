@@ -15,6 +15,8 @@ let styleLib = null;
 let labelLib = null;
 try { styleLib = await import('../map/style.js'); } catch { styleLib = null; }
 try { labelLib = await import('../map/labels.js'); } catch { labelLib = null; }
+let geoLib = null;
+try { geoLib = await import('../map/geometry.js'); } catch { geoLib = null; }
 
 const textWidth = (text, px = 11, mono = false) => Math.ceil(String(text).length * px * (mono ? 0.62 : 0.56));
 
@@ -26,7 +28,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     camera: { lat: 54.9738, lon: -1.6131, zoom: 15, pitch: 0, bearing: 0 },
     selection: { kind: null, id: null }, mode: 'navigate', subject: null, draft: [],
     options: { labels: true, attribution: true, reduced_motion: false, max_fps: 30 },
-    layers: { buildings: true, contexts: true }, hovered: null,
+    layers: { buildings: true, contexts: true }, hovered: null, highlight: null,
   };
   void dataBase;
 
@@ -348,17 +350,24 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   });
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw()).observe(element);
 
-  function fitTo(points) {
+  // Same framing as the 3D view (studio/map/geometry.js fitView, seen from above): labels and the credit kept clear.
+  function fitTo(points, minSpanM = 60) {
     if (!points.length) return { ...state.camera };
-    const lats = points.map((p) => p[1]);
-    const lons = points.map((p) => p[0]);
-    const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const lon = (Math.min(...lons) + Math.max(...lons)) / 2;
     const { w, h } = size();
-    const spanM = Math.max((Math.max(...lats) - Math.min(...lats)) * M_PER_DEG / (h * 0.7),
-      (Math.max(...lons) - Math.min(...lons)) * M_PER_DEG * Math.cos((lat * Math.PI) / 180) / (w * 0.7), 0.05);
-    const zoom = Math.min(19, Math.max(2, Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180)) / spanM) - 1));
-    state.camera = { ...state.camera, lat, lon, zoom };
+    const cam = geoLib
+      ? geoLib.fitView(points, { width: w, height: h, padding: { top: 72, right: 64, bottom: 56, left: 64 }, minZoom: 2, maxZoom: 18.5, minSpanM })
+      : null;
+    if (cam) state.camera = { ...state.camera, lat: cam.lat, lon: cam.lon, zoom: cam.zoom };
+    else {
+      const lats = points.map((p) => p[1]);
+      const lons = points.map((p) => p[0]);
+      const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
+      const lon = (Math.min(...lons) + Math.max(...lons)) / 2;
+      const spanM = Math.max((Math.max(...lats) - Math.min(...lats)) * M_PER_DEG / (h * 0.7),
+        (Math.max(...lons) - Math.min(...lons)) * M_PER_DEG * Math.cos((lat * Math.PI) / 180) / (w * 0.7), 0.05);
+      const zoom = Math.min(19, Math.max(2, Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180)) / spanM) - 1));
+      state.camera = { ...state.camera, lat, lon, zoom };
+    }
     draw();
     emit('cameraChanged', { ...state.camera });
     return { ...state.camera };
@@ -375,11 +384,15 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     fit(p = {}) {
       if (p.device_id) {
         const d = state.devices.find((x) => x.id === p.device_id && x.position);
-        return d ? fitTo([[d.position.lon, d.position.lat]]) : { ...state.camera };
+        return d ? fitTo([[d.position.lon, d.position.lat]], 300) : { ...state.camera };
       }
       if (p.context_id) {
         const c = state.contexts.find((x) => x.id === p.context_id);
-        return fitTo(c?.footprint?.coordinates?.[0] || []);
+        if (!c) return { ...state.camera };
+        // Members: the devices the host highlights for this selected context (the bridge has no member list).
+        const members = state.selection.kind === 'context' && state.selection.id === c.id && state.highlight
+          ? state.devices.filter((d) => d.position && state.highlight.has(d.id)).map((d) => [d.position.lon, d.position.lat]) : [];
+        return fitTo([...(c.footprint?.coordinates?.[0] || []), ...members]);
       }
       if (p.area_id) {
         const a = state.areas.find((x) => x.id === p.area_id);
@@ -424,6 +437,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       setLayers(next) { if (typeof next.contexts === 'boolean') state.layers.contexts = next.contexts; draw(); return { ...state.layers }; },
       getLayers: () => ({ ...state.layers }),
       stats: () => null,
+      /** The members of the selected context (no dimming in the plan view; `fit` frames them with the context). */
+      setHighlight(ids) { state.highlight = Array.isArray(ids) ? new Set(ids) : null; return { on: !!state.highlight, count: state.highlight ? state.highlight.size : 0 }; },
     },
   };
 }

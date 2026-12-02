@@ -19,7 +19,7 @@ import * as maplibregl from './vendor/maplibre-gl.mjs';
 import * as THREE from './vendor/three.module.js';
 import { DEFAULT_THEME, areaLayers, baseStyle, contextsGeoJSON, contrast, hatchPixels, lightFor, mapPalette, normaliseTheme, paintFor, parseHex, skyFor } from './style.js';
 import { declutter, labelPriority, tally } from './labels.js';
-import { modelBounds, outerFootprint, pointsBounds, stemPixels, unionBounds, closeRing } from './geometry.js';
+import { contextPoints, fitView, modelBounds, outerFootprint, pointsBounds, stemPixels, closeRing } from './geometry.js';
 import { parseMtl, parseObj } from './obj.js';
 import { clusterScreen, detailSet, fanOffsets, samePosition } from './cluster.js';
 import { validateCall } from './validate.js';
@@ -37,6 +37,13 @@ const BUILDING_KINDS = new Set(['building', 'building-roof', 'building-outline',
 // markers appear only from DETAIL_ZOOM, for at most MAX_DOM devices in view (nearest the middle first).
 const DENSE_MIN = 20;
 const DETAIL_ZOOM = 14.5;
+// fit: a margin (labels are measured on top of it) and the credit line below; zoom limits; smallest extent (m).
+const FIT_PADDING = { top: 40, right: 40, bottom: 48, left: 40 };
+const DEVICE_LABEL_BOX = { left: 90, right: 90, up: 56, down: 4 }; // a device's marker and label, when not drawn
+const FIT_MIN_ZOOM = 2;
+const FIT_MAX_ZOOM = 18.5;
+const DEVICE_SPAN_M = 300;
+const MIN_SPAN_M = 60;
 const MAX_DOM = 150;
 const CLUSTER_PX = 42;
 const rgba = (hex, a) => `rgba(${parseHex(hex).join(', ')}, ${a})`;
@@ -850,31 +857,98 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   map.on('zoom', updateStems);
   map.on('pitch', updateStems);
 
-  function boundsFor(p) {
+  /**
+   * Members of a context, as far as the view knows: the bridge's ViewContext has no member list, so they are the
+   * devices the host highlights for the selected context (ext.setHighlight; the studio selects before it fits).
+   * Devices inside the outline are framed with it anyway.
+   */
+  function isMember(contextId, deviceId) {
+    return !!highlight && selection.kind === 'context' && selection.id === contextId && highlight.has(deviceId);
+  }
+
+  /**
+   * What `fit` frames, as [lon, lat, heightM, labelBox] points: a device with ~300 m of street around it, a
+   * context's outline (at its top), its members and its label, an area's box, or everything (geometry.js fitView).
+   */
+  function framePoints(p) {
+    const devicePoint = (d) => [d.position.lon, d.position.lat, d.position.height_m || 0, labelBox(markers.get(d.id)?.marker, DEVICE_LABEL_BOX)];
     if (p.device_id) {
       const d = devices.find((x) => x.id === p.device_id);
       if (!d) throw new Error(`no device "${p.device_id}" on the map`);
-      const { lat, lon } = d.position;
-      // About 250 m around the device: close enough to see it, wide enough to keep the street around it.
-      return [lon - 0.0018, lat - 0.0011, lon + 0.0018, lat + 0.0011];
+      return { points: [devicePoint(d)], minSpanM: DEVICE_SPAN_M };
     }
     if (p.context_id) {
       const c = contexts.find((x) => x.id === p.context_id);
       if (!c) throw new Error(`no context "${p.context_id}" on the map`);
-      return pointsBounds(c.footprint.coordinates[0]);
+      const points = contextPoints(c, []).concat(devices.filter((d) => isMember(c.id, d.id)).map(devicePoint), contextLabelPoint(c));
+      return { points, minSpanM: MIN_SPAN_M };
     }
+    const box = (b) => (b ? [[b[0], b[1]], [b[2], b[3]]] : []);
     if (p.area_id) {
       const a = areas.get(p.area_id);
       if (!a) throw new Error(`no area "${p.area_id}" on the map`);
-      return a.area.bbox;
+      return { points: box(a.area.bbox), minSpanM: MIN_SPAN_M };
     }
     const assetById = new Map(models.assets.map((a) => [a.id, a]));
-    return unionBounds([
-      ...[...areas.values()].map((a) => a.area.bbox),
-      pointsBounds(devices.map((d) => [d.position.lon, d.position.lat])),
-      ...contexts.map((c) => pointsBounds(c.footprint.coordinates[0])),
-      ...models.instances.map((i) => modelBounds(i, assetById.get(i.model_id))),
-    ]);
+    return {
+      points: [
+        ...[...areas.values()].flatMap((a) => box(a.area.bbox)),
+        ...devices.map((d) => [d.position.lon, d.position.lat, d.position.height_m || 0]),
+        ...contexts.flatMap((c) => contextPoints(c, []).concat(contextLabelPoint(c))),
+        ...models.instances.flatMap((i) => box(modelBounds(i, assetById.get(i.model_id)))),
+      ],
+      minSpanM: MIN_SPAN_M,
+    };
+  }
+
+  /** A context's label hangs up and to the right of its northernmost corner: that corner with the label's box. */
+  function contextLabelPoint(c) {
+    const entry = contextLabels.get(c.id);
+    const ring = c.footprint?.coordinates?.[0] || [];
+    if (!entry || !ring.length) return [];
+    // At least the full label's width: the selected label is always drawn in full, whatever the zoom.
+    const est = { left: 0, right: Math.min(320, 7 * (String(c.name || '').length + String(c.badge || '').length) + 40), up: 28, down: 0 };
+    const box = labelBox(entry.marker, est);
+    const at = labelPoint(ring);
+    return [[at[0], at[1], 0, { ...box, right: Math.max(box.right, est.right), up: Math.max(box.up, est.up) }]];
+  }
+
+  /**
+   * Screen pixels a DOM marker (a label) draws around its anchor, measured now: labels keep their pixel size while
+   * the map zooms. `fallback` when the marker is not drawn (clustered, hidden, or no layout yet).
+   */
+  function labelBox(marker, fallback) {
+    const host = marker?.getElement();
+    if (!host || !host.isConnected || !(root.clientWidth > 0)) return fallback;
+    let r = null;
+    for (const n of [host, ...host.querySelectorAll('*')]) {
+      const q = n.getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      r = r ? { left: Math.min(r.left, q.left), top: Math.min(r.top, q.top), right: Math.max(r.right, q.right), bottom: Math.max(r.bottom, q.bottom) } : { left: q.left, top: q.top, right: q.right, bottom: q.bottom };
+    }
+    if (!r) return fallback;
+    const a = map.project(marker.getLngLat());
+    const m = canvasHost.getBoundingClientRect();
+    const x = m.left + a.x;
+    const y = m.top + a.y;
+    return { left: Math.max(0, x - r.left), right: Math.max(0, r.right - x), up: Math.max(0, y - r.top), down: Math.max(0, r.bottom - y) };
+  }
+
+  /** The camera that frames `p` at the current tilt and heading (labels and the credit line kept clear). */
+  function frameCamera(p) {
+    const { points, minSpanM } = framePoints(p);
+    const pitch = map.getPitch();
+    return fitView(points, {
+      width: root.clientWidth || canvasHost.clientWidth,
+      height: root.clientHeight || canvasHost.clientHeight,
+      padding: FIT_PADDING,
+      pitch,
+      bearing: map.getBearing(),
+      fov: typeof map.getVerticalFieldOfView === 'function' ? map.getVerticalFieldOfView() : undefined,
+      minZoom: FIT_MIN_ZOOM,
+      maxZoom: FIT_MAX_ZOOM,
+      minSpanM,
+    });
   }
 
   // ---- modes and clicks ---------------------------------------------------------------------------------------
@@ -1066,11 +1140,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       return camera();
     },
     async fit(p) {
-      const b = boundsFor(p || {});
-      if (!b) return camera();
-      const w = b[0] === b[2] ? [b[0] - 0.0005, b[1] - 0.0003, b[2] + 0.0005, b[3] + 0.0003] : b;
-      const cam = map.cameraForBounds([[w[0], w[1]], [w[2], w[3]]], { padding: 48, maxZoom: 18, pitch: map.getPitch(), bearing: map.getBearing() });
-      if (cam) await moveTo({ lat: cam.center.lat, lon: cam.center.lng, zoom: cam.zoom }, true);
+      const cam = frameCamera(p || {});
+      if (cam) await moveTo({ lat: cam.lat, lon: cam.lon, zoom: cam.zoom }, true);
       return camera();
     },
     async setSelection(p) {
@@ -1154,6 +1225,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       getLayers: () => ({ ...layers }),
       /** Screen position (CSS px in the map's box) of a point, for hosts that place things over the map. */
       project: (lon, lat) => { const p = map.project([lon, lat]); return { x: p.x, y: p.y }; },
+      /** The camera `fit` would move to now, and the points it framed (for tests of the framing). */
+      frame: (p = {}) => ({ camera: frameCamera(p), points: framePoints(p).points }),
       stats: () => ({ layouts: stats.layouts, avg_ms: stats.layouts ? +(stats.totalMs / stats.layouts).toFixed(3) : 0, labels: stats.last, lod: { ...lodState } }),
       /** Level of detail now: dense mode, DOM markers, GPU dots, cluster chips (for tests and the studio's note). */
       lod: () => ({ ...lodState }),

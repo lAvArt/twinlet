@@ -180,6 +180,58 @@ try {
   const tip = await b.waitFor(`(() => { const t = document.querySelector('.tw-tooltip'); return t && !t.hidden && t.textContent.includes('Tyne riverside'); })()`, 2000);
   check('hovering a context shows its summary (name, state, value)', tip, tip ? await b.evaluate(`document.querySelector('.tw-tooltip').textContent`) : '');
   await b.mouse('mouseMoved', 5, 5);
+
+  // Fit (Fly to selection, Show on the map, device/context snapshots) keeps a whole context, its members and its
+  // label in view, flat and tilted, for a 25 m, a demo-sized and a 1 km context whose member lies outside it (the
+  // city prompt run's "City centre", docs/qa/city-prompt-run.md item 3); and MapLibre draws the points where
+  // geometry.js screenPoint (the framing maths) says.
+  const fitRes = await b.evaluate(`(async () => {
+    const tw = window.__twinlet;
+    const geo = await import('/map/geometry.js');
+    const circle = (lat, lon, r) => { const ring = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * 2 * Math.PI; ring.push([lon + r * Math.sin(a) / (111320 * Math.cos(lat * Math.PI / 180)), lat + r * Math.cos(a) / 111320]); } return { type: 'Polygon', coordinates: [ring] }; };
+    const extra = [
+      { id: 'fit-big', name: 'City centre', footprint: circle(54.9745, -1.614, 1000), members: [{ device_id: 'uo-queen-victoria-rd' }, { device_id: 'uo-gateshead-hwy' }], auto_include: false, created_at: Date.now() },
+      { id: 'fit-small', name: 'Bigg Market corner', footprint: circle(54.97149, -1.614848, 25), members: [], auto_include: true, created_at: Date.now() },
+    ];
+    tw.store.update(['contexts'], (s) => { for (const c of extra) s.contexts.set(c.id, c); });
+    await new Promise((r) => setTimeout(r, 100));
+    const m = document.getElementById('map').getBoundingClientRect();
+    const out = [];
+    let worst = 0;
+    for (const id of ['fit-small', 'grainger-town', 'fit-big']) {
+      for (const [pitch, bearing] of [[0, 0], [50, 0], [50, 30]]) {
+        await tw.ctx.map.call('setCamera', { camera: { lat: 54.9745, lon: -1.614, zoom: 15, pitch, bearing }, animate: false });
+        tw.ctx.select({ kind: 'context', id }); // as Fly to selection: the selection highlights the members
+        await tw.ctx.map.call('fit', { context_id: id });
+        await tw.ctx.map.call('whenIdle');
+        const cam = await tw.ctx.map.call('getCamera');
+        const c = tw.store.state.contexts.get(id);
+        const pts = geo.contextPoints(c, [...tw.store.state.devices.values()]);
+        const framed = tw.ctx.map.ext.frame({ context_id: id }).points.length;
+        const bad = [];
+        for (const p of pts) {
+          const s = tw.ctx.map.ext.project(p[0], p[1]);
+          const g = geo.screenPoint(cam, { width: m.width, height: m.height }, [p[0], p[1], 0]);
+          worst = Math.max(worst, Math.hypot(s.x - g[0], s.y - g[1]));
+          if (!(s.x >= 0 && s.x <= m.width && s.y >= 0 && s.y <= m.height)) bad.push(p.slice(0, 2).map((v) => v.toFixed(5)).join(',') + '@' + [s.x, s.y, g[0], g[1]].map((v) => v.toFixed(0)).join(','));
+        }
+        const label = [...document.querySelectorAll('.tw-context-label')].find((n) => n.textContent.includes(c.name));
+        const r = label && label.getBoundingClientRect();
+        const labelIn = !!r && r.left >= m.left - 1 && r.right <= m.right + 1 && r.top >= m.top - 1 && r.bottom <= m.bottom + 1;
+        out.push({ id, pitch, bearing, zoom: +cam.zoom.toFixed(2), bad: bad.length, labelIn, framed, need: pts.length + 1, why: bad.join(' ') });
+      }
+    }
+    tw.store.update(['contexts'], (s) => { for (const c of extra) s.contexts.delete(c.id); });
+    tw.ctx.select(null);
+    return { out, worst };
+  })()`);
+  check('fit keeps every point of a context and its members inside the view, flat and tilted, small to 1 km',
+    fitRes.out.every((r) => r.bad === 0), JSON.stringify(fitRes.out.map((r) => `${r.id}@${r.pitch}/${r.bearing}: z${r.zoom} out ${r.bad} ${r.why}`)));
+  check('fit frames a context\'s outline, its members and its label', fitRes.out.every((r) => r.framed >= r.need), JSON.stringify(fitRes.out.filter((r) => r.framed < r.need)));
+  check('fit keeps the context label in view', fitRes.out.every((r) => r.labelIn), JSON.stringify(fitRes.out.filter((r) => !r.labelIn)));
+  const bigZoom = fitRes.out.find((r) => r.id === 'fit-big' && r.pitch === 50).zoom;
+  check('a 1 km context is framed whole (about zoom 14), not at street level', bigZoom > 13 && bigZoom < 15.2, String(bigZoom));
+  check('the framing maths agree with MapLibre\'s projection (within 2 px)', fitRes.worst < 2, `${fitRes.worst.toFixed(2)} px`);
   await b.evaluate(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 }, animate: false })`);
 
   // ---- toolbar and keys ----

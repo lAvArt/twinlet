@@ -73,6 +73,157 @@ export function fitCamera(bounds, { width, height, padding = 40, maxZoom = 18, m
   return { lat, lon, zoom };
 }
 
+/** MapLibre's default vertical field of view, in degrees. */
+export const DEFAULT_FOV = 36.87;
+
+/**
+ * Where [lon, lat, heightM?] lands on screen for a MapLibre-style perspective camera {lat, lon, zoom, pitch,
+ * bearing} in a `width` x `height` viewport: the centre is drawn at the middle of the viewport at the zoom's scale,
+ * the eye is `height / 2 / tan(fov / 2)` pixels from it, tilted by `pitch` and turned by `bearing`. Returns [x, y]
+ * in CSS pixels, or null for a point behind (or at) the eye.
+ */
+export function screenPoint(camera, { width, height, fov = DEFAULT_FOV }, point) {
+  const view = viewOf(camera, width, height, fov);
+  return view.toScreen(point);
+}
+
+function viewOf(camera, width, height, fov) {
+  const D = height / 2 / Math.tan(((fov || DEFAULT_FOV) * Math.PI) / 360);
+  const p = (Math.max(0, Math.min(85, camera.pitch || 0)) * Math.PI) / 180;
+  const b = ((camera.bearing || 0) * Math.PI) / 180;
+  const [sinP, cosP, sinB, cosB] = [Math.sin(p), Math.cos(p), Math.sin(b), Math.cos(b)];
+  const scale = 2 ** camera.zoom;
+  const [cx, cy] = project(camera.lon, camera.lat);
+  return {
+    toScreen([lon, lat, h = 0]) {
+      const [x, y] = project(lon, lat);
+      const dx = (x - cx) * scale;
+      const dy = (y - cy) * scale;
+      const s = dx * cosB + dy * sinB; // to the right on screen
+      const f = dx * sinB - dy * cosB; // away from the eye (up on screen)
+      const z = (h || 0) / metersPerPixel(lat, camera.zoom);
+      const depth = D + f * sinP - z * cosP;
+      if (!(depth > D * 0.02)) return null;
+      return [width / 2 + (s * D) / depth, height / 2 - ((f * cosP + z * sinP) * D) / depth];
+    },
+    /** The ground point (height 0) under a screen pixel, as [lon, lat], or null above the horizon. */
+    toGround(px, py) {
+      const sx = px - width / 2;
+      const sy = height / 2 - py;
+      const den = D * cosP - sy * sinP;
+      if (!(den > 1e-9)) return null;
+      const f = (sy * D) / den;
+      const s = (sx * (D + f * sinP)) / D;
+      const dx = s * cosB + f * sinB;
+      const dy = s * sinB - f * cosB;
+      return unproject(cx + dx / scale, cy + dy / scale);
+    },
+  };
+}
+
+function paddingOf(padding) {
+  if (typeof padding === 'number') return { top: padding, right: padding, bottom: padding, left: padding };
+  return { top: 0, right: 0, bottom: 0, left: 0, ...(padding || {}) };
+}
+
+const NO_BOX = {};
+
+/**
+ * The camera that shows every point of `points` ([lon, lat, heightM?, box?]) inside a `width` x `height` viewport,
+ * `padding` pixels (a number or {top, right, bottom, left}) clear of each edge, seen with the given `pitch` and
+ * `bearing`. The perspective is MapLibre's (see screenPoint), so a tilted view is fitted as it is drawn: the near
+ * side looks bigger and the far side smaller, and heights stand up towards the top of the screen. Extents smaller
+ * than `minSpanM` metres are grown to it around their middle (one device still shows its street). The zoom is
+ * clamped to [minZoom, maxZoom]; when even minZoom cannot hold everything the camera is centred at minZoom.
+ * A point's optional `box` {left, right, up, down} is screen pixels drawn around it (a label) that must fit too.
+ * Returns {lat, lon, zoom, pitch, bearing}, or null without points.
+ */
+export function fitView(points, { width, height, padding = 48, pitch = 0, bearing = 0, fov = DEFAULT_FOV, minZoom = 1, maxZoom = 18, minSpanM = 0 } = {}) {
+  let pts = (points || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (!pts.length || !(width > 0) || !(height > 0)) return null;
+  const b = pointsBounds(pts);
+  const midLat = (b[1] + b[3]) / 2;
+  // What is really there decides the middle of the picture; the grown extent only limits the zoom.
+  const real = pts;
+  if (minSpanM > 0) {
+    const half = minSpanM / 2;
+    const dLat = half / 111320;
+    const dLon = half / (111320 * Math.max(0.01, Math.cos((midLat * Math.PI) / 180)));
+    const cLon = (b[0] + b[2]) / 2;
+    const extra = [];
+    if ((b[3] - b[1]) * 111320 < minSpanM) extra.push([cLon, midLat - dLat], [cLon, midLat + dLat]);
+    if ((b[2] - b[0]) * 111320 * Math.cos((midLat * Math.PI) / 180) < minSpanM) extra.push([cLon - dLon, midLat], [cLon + dLon, midLat]);
+    pts = pts.concat(extra);
+  }
+  const pad = paddingOf(padding);
+  // Never let the padding eat the whole viewport (tiny snapshots): at most a third of each side.
+  const k = Math.min(1, (width / 3) / Math.max(1, pad.left + pad.right), (height / 3) / Math.max(1, pad.top + pad.bottom));
+  const box = { left: pad.left * k, right: width - pad.right * k, top: pad.top * k, bottom: height - pad.bottom * k };
+  // A raised point counts with its foot and its top (tilted, the top stands up the screen; from above, it is nearer
+  // the eye and drawn farther out).
+  const raise = (list) => list.flatMap((p) => (p[2] > 0 ? [[p[0], p[1], 0], p] : [[p[0], p[1], 0, p[3]]]));
+  const all = raise(pts);
+  const middle = raise(real);
+  const [x0, y1] = project(b[0], b[1]);
+  const [x1, y0] = project(b[2], b[3]);
+  let [lon, lat] = unproject((x0 + x1) / 2, (y0 + y1) / 2);
+  const base = { pitch: Math.max(0, Math.min(85, pitch)), bearing };
+  const extent = (cam, list = all) => {
+    const v = viewOf(cam, width, height, fov);
+    let e = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of list) {
+      const s = v.toScreen(p);
+      if (!s) return null;
+      const l = p[3] || NO_BOX;
+      e = [Math.min(e[0], s[0] - (l.left || 0)), Math.min(e[1], s[1] - (l.up || 0)), Math.max(e[2], s[0] + (l.right || 0)), Math.max(e[3], s[1] + (l.down || 0))];
+    }
+    return { e, v };
+  };
+  const fits = (cam) => {
+    const r = extent(cam);
+    return !!r && r.e[0] >= box.left - 0.5 && r.e[2] <= box.right + 0.5 && r.e[1] >= box.top - 0.5 && r.e[3] <= box.bottom + 0.5;
+  };
+  let zoom = minZoom;
+  for (let round = 0; round < 6; round++) {
+    // Largest zoom that fits around the current centre (a bigger zoom only pushes points outwards).
+    let lo = minZoom;
+    let hi = maxZoom;
+    if (fits({ lat, lon, zoom: hi, ...base })) lo = hi;
+    else if (!fits({ lat, lon, zoom: lo, ...base })) hi = lo;
+    else for (let i = 0; i < 40 && hi - lo > 1e-4; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits({ lat, lon, zoom: mid, ...base })) lo = mid;
+      else hi = mid;
+    }
+    zoom = lo;
+    // Then move the centre so the drawn extent sits in the middle of the padded box (the near side of a tilted
+    // view is drawn larger, so the ground middle is not the screen middle).
+    const r = extent({ lat, lon, zoom, ...base }, middle);
+    if (!r) break;
+    const want = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    const have = [(r.e[0] + r.e[2]) / 2, (r.e[1] + r.e[3]) / 2];
+    if (Math.abs(want[0] - have[0]) < 0.5 && Math.abs(want[1] - have[1]) < 0.5) break;
+    const g = r.v.toGround(width / 2 + (have[0] - want[0]), height / 2 + (have[1] - want[1]));
+    if (!g) break;
+    [lon, lat] = g;
+  }
+  // The recentring can leave the last zoom a hair too big; step down until it really fits.
+  for (let i = 0; i < 40 && zoom > minZoom && !fits({ lat, lon, zoom, ...base }); i++) zoom = Math.max(minZoom, zoom - 0.02);
+  return { lat, lon, zoom, ...base };
+}
+
+/** [lon, lat, heightM] points of a context: its outline (at its top when it has a height) and its members' places. */
+export function contextPoints(context, devices = []) {
+  const ring = context?.footprint?.coordinates?.[0] || [];
+  const top = (context?.base_m || 0) + (context?.height_m > 0 ? context.height_m : 0);
+  const pts = ring.map((p) => [p[0], p[1], top]);
+  const ids = new Set((context?.members || []).map((m) => m.device_id));
+  for (const d of devices) {
+    if (ids.has(d.id) && d.position) pts.push([d.position.lon, d.position.lat, d.position.height_m || 0]);
+  }
+  return pts;
+}
+
 /** Ground metres covered by one CSS pixel at a latitude and zoom. */
 export function metersPerPixel(lat, zoom) {
   return (EARTH_CIRCUMFERENCE * Math.cos((lat * Math.PI) / 180)) / (TILE * 2 ** zoom);
