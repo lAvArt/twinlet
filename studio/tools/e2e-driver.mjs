@@ -170,6 +170,8 @@ async function thirdPass() {
   check('About: Overview / What\'s running / Licences tabs; diagnostics leave out paths, user and tokens', tabs.length === 3 && running && !/someone|secret-token/.test(diag) && /Left out:/.test(diag), JSON.stringify(tabs));
   await key('Escape', 'Escape');
   check('Esc closes About', await waitFor(`!document.getElementById('dlg-about').open`, 1500));
+  await click('#top-more > summary');
+  await waitFor(`document.getElementById('top-more').open`, 1500);
   await click('#btn-settings');
   await waitFor(`document.getElementById('dlg-settings').open`, 3000);
   const sx = await evaluate(`!!document.querySelector('#dlg-settings .dlg-x')`);
@@ -189,17 +191,17 @@ async function thirdPass() {
     });
   })()`);
   await sleep(300);
-  await evaluate(`window.__twinlet.ctx.sidebar.collapseAll()`);
+  await evaluate(`window.__twinlet.ctx.sidebar.setTab('devices'); window.__twinlet.ctx.sidebar.setChip('all')`);
   await click('[data-fk="device:scroll-10:head"]');
   await evaluate(`document.querySelector('[data-fk="device:scroll-10:head"]').focus()`);
-  const before = await evaluate(`(() => { const sb = document.getElementById('sidebar'); sb.scrollTop = 900; return sb.scrollTop; })()`);
+  const before = await evaluate(`(() => { const sb = document.getElementById('rail-devices'); sb.scrollTop = 900; return sb.scrollTop; })()`);
   for (let n = 0; n < 4; n++) {
     await evaluate(`window.__twinlet.store.notify('telemetry.sample', { samples: [...window.__twinlet.store.state.devices.keys()].filter(k => k.startsWith('scroll-')).map((k, i) => ({ device_id: k, metric: 'temp', value: 20 + Math.random() * 5, ts: Date.now() })) })`);
     await sleep(450);
   }
   await sleep(1200);
-  const after = await evaluate(`({ top: document.getElementById('sidebar').scrollTop, focus: document.activeElement?.dataset?.fk || null, open: document.querySelector('[data-fk="device:scroll-10:head"]').getAttribute('aria-expanded') })`);
-  check('telemetry repaints keep the device list\'s scroll position, focus and unfolded rows', before > 300 && after.top === before && after.focus === 'device:scroll-10:head' && after.open === 'true', JSON.stringify({ before, ...after }));
+  const after = await evaluate(`({ top: document.getElementById('rail-devices').scrollTop, focus: document.activeElement?.dataset?.fk || null, sel: document.querySelector('[data-fk="device:scroll-10:head"]').getAttribute('aria-selected') })`);
+  check('telemetry repaints keep the device list\'s scroll position, focus and selection', before > 300 && after.top === before && after.focus === 'device:scroll-10:head' && after.sel === 'true', JSON.stringify({ before, ...after }));
   await shot('11-list-after-telemetry.png');
   await evaluate(`(() => { const s = window.__twinlet.store; s.update(['devices'], (st) => { for (const k of [...st.devices.keys()]) if (k.startsWith('scroll-')) st.devices.delete(k); }); })()`);
 
@@ -223,6 +225,47 @@ async function thirdPass() {
   }
   const forms = await evaluate(`({ text: !!document.querySelector('[data-fk="arg:desk-sensor:cue:name"]')?.matches('input[type=text]'), range: !!document.querySelector('[data-fk="arg:desk-sensor:brightness:percent:slider"]'), sw: document.querySelector('[data-fk="cmd:desk-sensor:led"]')?.getAttribute('role'), btn: document.querySelector('[data-fk="cmd:desk-sensor:identify"]')?.tagName })`);
   check('command controls follow the argument types (text, 0–100 slider, switch, button)', forms.text && forms.range && forms.sw === 'switch' && forms.btn === 'BUTTON', JSON.stringify(forms));
+  await evaluate(`window.__twinlet.ctx.select(null); window.__twinlet.store.update(['devices'], (st) => st.devices.delete('desk-sensor'))`);
+}
+
+// ---- Fourth UI pass (11-studio-ia.md): palette, workspace dialog, primary actions, legend, drawer strip ----
+async function fourthPass() {
+  await evaluate(`document.activeElement && document.activeElement.blur(); window.__twinlet.ctx.drawer.close()`);
+  // Ctrl+K: the palette lists actions; typing narrows; Enter runs the highlighted one.
+  await key('k', 'KeyK', { modifiers: 2 });
+  const pal = await waitFor(`document.getElementById('dlg-palette').open && document.activeElement?.id === 'pal-input'`, 2000);
+  await evaluate(`(() => { const i = document.getElementById('pal-input'); i.value = 'project'; i.dispatchEvent(new Event('input')); })()`);
+  const found = await evaluate(`window.__twinlet.ctx.palette.entries().map((e) => e.id)`);
+  await shot('14-palette.png');
+  await key('Enter', 'Enter');
+  const wsOpen = await waitFor(`document.getElementById('dlg-task').open && !!document.getElementById('ws-path')`, 2000);
+  check('Ctrl+K opens the palette; "project" finds Open workspace; Enter runs it', pal && found[0] === 'ws.open' && wsOpen, JSON.stringify(found));
+  // The path is checked before the daemon is asked, and the problem is said in words.
+  await evaluate(`(() => { const i = document.getElementById('ws-path'); i.value = '~/bench'; document.getElementById('ws-open-go').click(); })()`);
+  const said = await waitFor(`/full path, starting with \\//.test(document.getElementById('ws-error').textContent)`, 2000);
+  const asked = await evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'workspace.import').length`);
+  await shot('15-workspace-open.png');
+  check('Open workspace: a ~ path is refused in words before the daemon is asked', said && asked === 0, await evaluate(`document.getElementById('ws-error').textContent`));
+  await key('Escape', 'Escape');
+  await waitFor(`!document.getElementById('dlg-task').open`, 1500);
+  // The legend is behind a labelled button, closed by default; G opens it; the choice is remembered.
+  await evaluate(`document.activeElement && document.activeElement.blur()`);
+  const legendClosed = await evaluate(`document.getElementById('map-legend').hidden && !!document.querySelector('#map-legend-btn span')?.textContent`);
+  await key('g', 'KeyG');
+  const legendOpen = await waitFor(`!document.getElementById('map-legend').hidden && document.getElementById('map-legend-btn').getAttribute('aria-expanded') === 'true'`, 1500);
+  await key('g', 'KeyG');
+  check('the legend is a labelled button, closed by default; G opens and closes it', legendClosed && legendOpen && await waitFor(`document.getElementById('map-legend').hidden`, 1500));
+  // The drawer strip says the port's state while closed; the toolbar buttons have tooltips.
+  const strip = await evaluate(`document.getElementById('drawer-status').textContent`);
+  const tips = await evaluate(`[...document.querySelectorAll('.map-toolbar .mc-btn')].every((b) => b.dataset.tip && b.getAttribute('aria-label'))`);
+  check('the closed drawer is a strip with the port\'s state; every map button has a tooltip and a name', /open|No port|No board/.test(strip) && tips, strip);
+  // Primary actions for a device with the bench board's commands: Identify (filled), a Cue chooser, Turn LED off.
+  await evaluate(`window.__twinlet.store.update(['devices', 'telemetry'], (st) => { st.devices.set('desk-sensor', { id: 'desk-sensor', name: 'Desk sensor', kind: 'arduino', simulated: false, board: 'esp32:esp32:esp32', transport: { type: 'serial', port: '/dev/ttyUSB0' }, status: 'online', metrics: [{ key: 'led', kind: 'boolean' }], commands: [{ name: 'cue', args: { name: 'string' } }, { name: 'led', args: { on: 'bool' } }, { name: 'identify' }], created_at: 1, last_seen: Date.now() }); st.latest.set('desk-sensor', new Map([['led', { value: true, ts: Date.now() }]])); })`);
+  await evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'desk-sensor' })`);
+  await waitFor(`!!document.querySelector('[data-fk="pa:desk-sensor:identify"]')`, 3000);
+  const strip2 = await evaluate(`({ first: document.querySelector('.actions-strip > button')?.className, texts: [...document.querySelectorAll('.actions-strip > button, .actions-strip > details > summary')].map((b) => b.textContent.trim()) })`);
+  await shot('16-inspector-primary.png');
+  check('primary actions: Identify filled first, a Cue chooser, "Turn LED off"', strip2.first === 'primary' && JSON.stringify(strip2.texts) === JSON.stringify(['Identify', 'Cue', 'Turn LED off']), JSON.stringify(strip2));
   await evaluate(`window.__twinlet.ctx.select(null); window.__twinlet.store.update(['devices'], (st) => st.devices.delete('desk-sensor'))`);
 }
 
@@ -366,7 +409,9 @@ try {
 
   // mock-control's device.list is empty (and its device.changed is followed by device.removed), so a device is
   // made the way a person would: New simulated device → Create. sim.create replays the contract example.
-  await click('#btn-new-sim');
+  await click('#rail-add > summary');
+  await waitFor(`document.getElementById('rail-add').open`, 1500);
+  await click('[data-fk="add:sim.new"]');
   const prompted = await waitFor(`document.getElementById('dlg-prompt').open`, 3000);
   if (prompted) await click('#dlg-prompt button[type="submit"]');
   const listed = await waitFor(`document.querySelectorAll('#device-list li.row').length > 0`, 5000);
@@ -376,16 +421,21 @@ try {
   check('inspector shows the selected device', inspected, inspected ? await evaluate(`document.querySelector('#inspector h2').textContent`) : '');
   await shot('02-devices.png');
 
-  // 2b. compact device rows: one line until unfolded (click, →), folded again with ←; expand all / collapse all
+  // 2b. the rail (11-studio-ia.md): one line per row that never unfolds; a click selects and opens the inspector;
+  // Esc closes it; \\ collapses the rail to icons and back.
   const rowHead = `#device-list li.row .row-head`;
-  const folded = await evaluate(`document.querySelectorAll('#device-list .row-detail').length === 0 && document.querySelector('${rowHead}')?.getAttribute('aria-expanded') === 'false'`);
+  const oneLine = await evaluate(`document.querySelectorAll('#device-list .row-detail').length === 0 && document.querySelector('${rowHead}')?.getAttribute('aria-expanded') === null`);
   await click(rowHead);
-  const unfolded = await waitFor(`!!document.querySelector('#device-list .row-detail') && document.querySelector('${rowHead}').getAttribute('aria-expanded') === 'true'`, 2000);
+  const opened = await waitFor(`document.body.classList.contains('insp-open') && !!document.querySelector('#inspector [role="tab"]')`, 2000);
   await evaluate(`document.querySelector('${rowHead}').focus()`);
-  await key('ArrowLeft', 'ArrowLeft');
-  const refolded = await waitFor(`document.querySelectorAll('#device-list .row-detail').length === 0`, 2000);
-  const allBtn = await evaluate(`[...document.querySelectorAll('.all-toggle')].map(b => b.textContent)`);
-  check('device rows start folded, unfold on click, fold with ←; expand-all control present', folded && unfolded && refolded && allBtn.includes('Expand all'), JSON.stringify({ folded, unfolded, refolded, allBtn }));
+  await key('Escape', 'Escape');
+  const closed = await waitFor(`!document.body.classList.contains('insp-open') && !window.__twinlet.store.state.selection`, 2000);
+  await key('\\', 'Backslash');
+  const mini = await waitFor(`document.body.classList.contains('rail-mini')`, 1500);
+  await key('\\', 'Backslash');
+  const back = await waitFor(`!document.body.classList.contains('rail-mini')`, 1500);
+  check('rail rows are one line; a click opens the inspector, Esc closes it; \\ collapses the rail and brings it back', oneLine && opened && closed && mini && back, JSON.stringify({ oneLine, opened, closed, mini, back }));
+  await evaluate(`document.activeElement && document.activeElement.blur()`);
 
   // 3. serial drawer
   await evaluate(`document.activeElement && document.activeElement.blur()`);
@@ -448,6 +498,8 @@ try {
   await shot('05-about-brand.png');
   await key('Escape', 'Escape');
   await waitFor(`!document.getElementById('dlg-about').open`, 2000);
+  await click('#top-more > summary');
+  await waitFor(`document.getElementById('top-more').open`, 1500);
   await click('#btn-settings');
   const settings = await waitFor(`document.getElementById('dlg-settings').open && !!document.getElementById('wifi-pass')`, 4000);
   const passType = settings ? await evaluate(`document.getElementById('wifi-pass').type`) : '';
@@ -457,6 +509,7 @@ try {
   await waitFor(`!document.getElementById('dlg-settings').open`, 2000);
 
   await thirdPass();
+  await fourthPass();
 
   // Visual only (state injected from the page, not from the daemon): the first-run doors and a light theme.
   await evaluate(`(() => { const s = window.__twinlet.store; s.update(['status', 'devices'], (st) => { st.status = { ...(st.status || {}), first_run: true }; st.devices.clear(); }); })()`);

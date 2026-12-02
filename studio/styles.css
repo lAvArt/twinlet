@@ -61,7 +61,7 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
 button.ghost, button.tertiary { background: transparent; border-color: transparent; }
 button.ghost:hover, button.tertiary:hover { background: var(--hover); border-color: transparent; }
-button.danger, button.destructive { border-color: var(--bad); color: var(--bad-text, var(--bad)); }
+button.danger, button.destructive { border-color: var(--bad); color: color-mix(in srgb, var(--bad-text, var(--bad)) 70%, var(--fg)); }
 button.danger:hover, button.destructive:hover { background: color-mix(in srgb, var(--bad) 10%, transparent); }
 button.small { min-height: var(--ctl-sm); padding: 0 var(--sp-2); font-size: var(--fs-xs); }
 button.link { background: transparent; border: 0; padding: 0; min-height: 0; text-align: start; color: inherit; display: inline; }
@@ -245,6 +245,8 @@ body.rail-mini .rail-collapse { order: 3; }
 .mc-btn.turned .needle .north { fill: var(--accent); }
 @media (prefers-reduced-motion: no-preference) { .mc-btn .needle { transition: transform 200ms ease-out; } }
 .mc-text { font: 600 var(--fs-xs) var(--mono); letter-spacing: .02em; }
+/* words on a pressed button keep 4.5:1 on its tint in every theme; the tint and the icon carry the accent */
+.mc-btn[aria-pressed="true"] .mc-text { color: color-mix(in srgb, var(--accent) 55%, var(--fg)); }
 /* tooltips: the label and the key, to the left of the toolbar button */
 [data-tip] { position: relative; }
 [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); z-index: 30; pointer-events: none;
