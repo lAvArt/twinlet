@@ -6,15 +6,18 @@
 // a device's Contexts section adds it to a context, the map highlights the members; the Sketch drawer lists a sketch
 // made from the command line, says where it runs and offers "Compile for esp32c6 / Flash to Bench board", and picks up
 // a sketch created while it is open; every command of the cue-light board works from the inspector (button, text
-// with a refusal and its suggestions, slider, switch) and an unplugged board gives a plain message with a next step.
+// with a refusal and its suggestions, slider, switch) and an unplugged board gives a plain message with a next step;
+// map snapshots of a 1 km context and of a device frame the whole region and its members.
 // Screenshots go to --out as <tag>-real-*.png. Headless Chromium; nothing leaves 127.0.0.1.
 //
 //   node studio/tools/real-e2e.mjs --url 'http://127.0.0.1:N/?s=TOKEN' --out DIR --tag after3 --bench-pid PID
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { launch, outsideOrigin, sleep } from './cdp.mjs';
+import * as geo from '../map/geometry.js';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => { if (a.startsWith('--')) acc.push([a.slice(2), all[i + 1]]); return acc; }, []));
 const out = args.out || 'docs/qa/out/ui';
@@ -113,6 +116,34 @@ try {
   const offline = await b.waitFor(`/not connected/.test(document.querySelector('[data-fk="cmd-status:bench-board:identify"]')?.textContent || '')`, 15000);
   check('an unplugged board gives a plain message with what to do next (no raw error)', offline && /USB cable/.test(await status('bench-board', 'identify')), await status('bench-board', 'identify'));
   await shot('command-offline');
+
+  // ---- map_snapshot {"context_id"} / {"device_id"} frame the whole region (docs/qa/city-prompt-run.md item 3) ----
+  // The bundled demo plus a 1 km context whose two members are far apart (one outside the circle), snapshotted by
+  // the daemon's headless browser; every point of the outline and both members must project inside the picture
+  // with the camera the snapshot reports (geometry.js screenPoint, which map-e2e checks against MapLibre).
+  {
+    const repo = fileURLToPath(new URL('../..', import.meta.url));
+    cli('workspace', 'import', '--path', join(repo, 'demo'), '--mode', 'merge');
+    cli('context', 'create', '--params', JSON.stringify({ id: 'city-centre', name: 'City centre', around: { lat: 54.9745, lon: -1.614, radius_m: 1000 }, auto_include: false,
+      members: [{ device_id: 'uo-queen-victoria-rd' }, { device_id: 'uo-gateshead-hwy' }] }));
+    const ctx = cli('context', 'show', '--context-id', 'city-centre');
+    const devs = cli('device', 'list').devices;
+    const pos = (id) => devs.find((d) => d.id === id).position;
+    const view = { width: 1024, height: 640 };
+    const inside = (cam, pts) => pts.filter((p) => { const s = geo.screenPoint(cam, view, p); return !s || s[0] < 0 || s[0] > view.width || s[1] < 0 || s[1] > view.height; });
+    const snap = cli('map', 'snapshot', '--params', JSON.stringify({ context_id: 'city-centre', ...view }));
+    const ring = (ctx.context || ctx).footprint.coordinates[0];
+    const members = ['uo-queen-victoria-rd', 'uo-gateshead-hwy'].map((id) => [pos(id).lon, pos(id).lat]);
+    const outside = snap.camera ? inside(snap.camera, [...ring, ...members]) : ['no camera'];
+    check('map_snapshot of a 1 km context shows its whole outline and both members (not street level)',
+      outside.length === 0 && snap.camera.zoom < 15.5 && snap.camera.pitch > 30, `${JSON.stringify(snap.camera)} outside: ${outside.length}`);
+    copyFileSync(snap.path, join(out, `${tag}-real-snapshot-context.png`));
+    const dsnap = cli('map', 'snapshot', '--params', JSON.stringify({ device_id: 'uo-bigg-market', ...view }));
+    const at = geo.screenPoint(dsnap.camera, view, [pos('uo-bigg-market').lon, pos('uo-bigg-market').lat]);
+    check('map_snapshot of a device puts it in the middle with its street around it',
+      at && Math.abs(at[0] - view.width / 2) < 60 && Math.abs(at[1] - view.height / 2) < 60 && dsnap.camera.zoom > 15 && dsnap.camera.zoom < 18.6, `${JSON.stringify(dsnap.camera)} at ${at}`);
+    copyFileSync(dsnap.path, join(out, `${tag}-real-snapshot-device.png`));
+  }
 
   check('no request left 127.0.0.1', outsideOrigin(b.requests, origin).length === 0, JSON.stringify(outsideOrigin(b.requests, origin)));
   check('no uncaught errors in the page', b.errors.filter((e) => !/404/.test(String(e))).length === 0, b.errors.slice(0, 3).join(' / '));

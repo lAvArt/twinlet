@@ -513,6 +513,7 @@ pub fn snapshot_command(browser: &Path, profile: &Path, width: i64, height: i64)
 }
 
 /// Drive the headless browser: open `url` at `width`×`height`, wait for the studio's snapshot flag, write a PNG.
+/// Returns the camera the page ended up with (`window.__twinletSnapshotCamera`), when it said.
 async fn cdp_snapshot(
     browser: &Path,
     args: &[String],
@@ -520,7 +521,7 @@ async fn cdp_snapshot(
     width: i64,
     height: i64,
     out: &Path,
-) -> Result<(), String> {
+) -> Result<Option<Camera>, String> {
     use base64::Engine;
     use tokio::io::AsyncBufReadExt;
     use tokio_tungstenite::tungstenite::Message as TMsg;
@@ -618,6 +619,15 @@ async fn cdp_snapshot(
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     let shot = call(&mut ws, "Page.captureScreenshot", json!({"format": "png"}), s).await?;
+    let framed = call(
+        &mut ws,
+        "Runtime.evaluate",
+        json!({"expression": "window.__twinletSnapshotCamera || null", "returnByValue": true}),
+        s,
+    )
+    .await
+    .ok()
+    .and_then(|r| serde_json::from_value::<Camera>(r["result"]["value"].clone()).ok());
     let png = base64::engine::general_purpose::STANDARD
         .decode(shot["data"].as_str().ok_or("no picture")?)
         .map_err(|e| e.to_string())?;
@@ -625,7 +635,7 @@ async fn cdp_snapshot(
     let _ = call(&mut ws, "Browser.close", json!({}), None).await;
     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
     let _ = child.start_kill();
-    Ok(())
+    Ok(framed)
 }
 
 /// `map.snapshot`: headless browser against `/?snapshot=...`; no window, no focus change.
@@ -642,32 +652,21 @@ pub async fn snapshot(core: &Arc<Core>, q: MapSnapshotParams) -> Result<Json, Ap
         .ok_or_else(|| ApiError::new(ErrorCode::BrowserMissing))?;
     let width = q.width.unwrap_or(1024);
     let height = q.height.unwrap_or(640);
+    // A device or a context is framed by the studio's own `fit` (the framing of Fly to selection: the whole
+    // outline, its members and their labels, at the snapshot tilt), so only an explicit camera or the home view is
+    // decided here. The ids are checked first so a wrong one is a clear error, not a picture of somewhere else.
     let camera = match (&q.camera, &q.device_id, &q.context_id) {
         (Some(c), _, _) => Some(c.clone()),
         (None, Some(d), _) => {
-            let rec = core.device_rec(d)?;
-            rec.position.map(|p| Camera {
-                lat: p.lat,
-                lon: p.lon,
-                zoom: Some(18.0),
-                pitch: Some(50.0),
-                bearing: Some(0.0),
-            })
+            core.device_rec(d)?;
+            None
         }
         (None, None, Some(c)) => {
-            let ctx = core
-                .store
+            core.store
                 .context_get(c)
                 .map_err(ApiError::internal)?
                 .ok_or_else(|| ApiError::not_found("context", c))?;
-            let (w, s, e, n) = crate::store::bbox_of(&ctx.footprint);
-            Some(Camera {
-                lat: (s + n) / 2.0,
-                lon: (w + e) / 2.0,
-                zoom: Some(17.5),
-                pitch: Some(50.0),
-                bearing: Some(0.0),
-            })
+            None
         }
         _ => crate::methods_space::map_home(core).map(|h| Camera {
             lat: h.lat,
@@ -692,7 +691,7 @@ pub async fn snapshot(core: &Arc<Core>, q: MapSnapshotParams) -> Result<Json, Ap
     let out = dir.join(format!("{}.png", core.now()));
     let profile = core.env.paths.cache_dir.join("snapshot-profile");
     let args = snapshot_command(&browser, &profile, width, height);
-    cdp_snapshot(&browser, &args, &url, width, height, &out)
+    let framed = cdp_snapshot(&browser, &args, &url, width, height, &out)
         .await
         .map_err(ApiError::internal)?;
     let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
@@ -703,6 +702,6 @@ pub async fn snapshot(core: &Arc<Core>, q: MapSnapshotParams) -> Result<Json, Ap
         path: out.display().to_string(),
         width,
         height,
-        camera,
+        camera: framed.or(camera),
     })
 }

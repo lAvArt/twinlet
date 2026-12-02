@@ -333,10 +333,27 @@ export function snapshotSpec(search) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const id = (x) => (typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(x) ? x : null);
     const cam = v.camera && typeof v.camera === 'object' && Number.isFinite(v.camera.lat) && Number.isFinite(v.camera.lon) ? v.camera : null;
-    return { camera: cam, device_id: id(v.device_id), context_id: id(v.context_id), labels: v.labels !== false };
+    const num = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : dflt);
+    return {
+      camera: cam, device_id: id(v.device_id), context_id: id(v.context_id), labels: v.labels !== false,
+      pitch: num(v.pitch, 0, 80, SNAPSHOT_PITCH), bearing: num(v.bearing, -360, 360, 0),
+    };
   } catch {
     return null;
   }
+}
+
+// A device or context snapshot without an explicit camera is framed by the view's own `fit` (the same framing as
+// Fly to selection) from this tilt, so the region and its members are in the picture whatever their size.
+export const SNAPSHOT_PITCH = 50;
+
+/** Point the map for a snapshot spec: its camera, else tilt to spec.pitch/bearing and `fit` the device or context. */
+export async function frameSnapshot(map, snap) {
+  if (snap.camera) return map.call('setCamera', { camera: snap.camera, animate: false });
+  if (!snap.device_id && !snap.context_id) return null;
+  const here = await map.call('getCamera');
+  await map.call('setCamera', { camera: { lat: here.lat, lon: here.lon, pitch: snap.pitch, bearing: snap.bearing }, animate: false });
+  return map.call('fit', snap.device_id ? { device_id: snap.device_id } : { context_id: snap.context_id });
 }
 
 export function startView(search) {

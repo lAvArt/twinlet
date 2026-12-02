@@ -9,7 +9,7 @@ import { bind } from './lib/dom.js';
 import { loadI18n, pickLanguage, switchableI18n } from './lib/i18n.js';
 import { actionFor, isTypingTarget } from './lib/keys.js';
 import { loadMapView } from './lib/mapview.js';
-import { formatValue, isDemoWorkspace, slug, snapshotSpec, startView } from './lib/models.js';
+import { formatValue, frameSnapshot, isDemoWorkspace, slug, snapshotSpec, startView } from './lib/models.js';
 import { DEMO } from './lib/notices.js';
 import { RpcClient } from './lib/rpc.js';
 import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './lib/store.js';
@@ -507,11 +507,11 @@ async function main() {
       // then wait until the view has loaded every file and painted. The daemon screenshots on this flag.
       await new Promise((r) => win.setTimeout(r, 50));
       await map.call('setOptions', { labels: snap.labels }).catch(() => {});
-      if (snap.camera) await map.call('setCamera', { camera: snap.camera, animate: false }).catch(() => {});
-      else if (snap.device_id) await map.call('fit', { device_id: snap.device_id }).catch(() => {});
-      else if (snap.context_id) await map.call('fit', { context_id: snap.context_id }).catch(() => {});
+      // Selected first: the view frames a context with the members the selection highlights.
       if (snap.device_id || snap.context_id) ctx.select(snap.device_id ? { kind: 'device', id: snap.device_id } : { kind: 'context', id: snap.context_id });
+      await frameSnapshot(map, snap).catch(() => {});
       await map.call('whenIdle').catch(() => {});
+      win.__twinletSnapshotCamera = await map.call('getCamera').catch(() => null);
       win.__twinletSnapshot = 'ready';
       doc.title = 'twinlet-snapshot-ready';
     }
