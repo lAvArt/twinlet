@@ -339,8 +339,8 @@ export function mountSketch(ctx) {
     bar.appendChild(sel);
     const board = buildBoard(target, current?.sketch);
     const devName = target.deviceId ? (ctx.store.state.devices.get(target.deviceId)?.name || target.deviceId) : target.port || '';
-    bar.appendChild(h('span', { class: ['hint', 'mono', 'sk-board'], title: board || t('sketch.board_unknown'), text: board ? boardShort(board) : t('sketch.board_unknown') }));
-    bar.appendChild(h('button', { type: 'button', class: 'small', id: 'sk-compile', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : board ? t('sketch.compile_for', boardShort(board)) : t('sketch.compile'), onclick: compile }));
+    if (!board) bar.appendChild(h('span', { class: ['hint', 'sk-board'], text: t('sketch.board_unknown') }));
+    bar.appendChild(h('button', { type: 'button', class: 'small', id: 'sk-compile', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: board ? `${t('sketch.compile_hint')} (${board})` : t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : board ? t('sketch.compile_for', boardShort(board)) : t('sketch.compile'), onclick: compile }));
     bar.appendChild(h('button', { type: 'button', class: 'small primary', id: 'sk-flash', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', title: devName ? t('sketch.flash_hint') : t('sketch.no_target_hint'), text: busy === 'flash' ? t('sketch.flashing') : devName ? t('sketch.flash_to', devName) : t('sketch.flash'), onclick: flash }));
     bar.appendChild(h('button', { type: 'button', class: ['small', 'toggle'], 'aria-pressed': String(split), title: t('sketch.split_hint'), text: t('sketch.split'), onclick: () => { split = !split; render(); } }));
   }

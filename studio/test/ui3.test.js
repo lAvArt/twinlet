@@ -173,7 +173,7 @@ test('a context lists its devices with values; Add devices… picks several; × 
   const box = doc.make('insp');
   const paint = () => patch(box, [m.membersSection(ctx.store.state.contexts.get('studio'))]);
   paint();
-  assert.match(box.textContent, /Devices in this context \(1\)/);
+  assert.match(box.textContent, /Devices \(1\)/);
   assert.match(box.textContent, /Bench board/);
   fire(find(box, (e) => e.dataset.fk === 'member:studio:bench-board'), 'click');
   assert.deepEqual(ctx.selected, { kind: 'device', id: 'bench-board' });
@@ -191,7 +191,7 @@ test('a context lists its devices with values; Add devices… picks several; × 
   await tick(); await tick(); await tick();
   assert.deepEqual(calls.find((c) => c.m === 'context.assign').p, { context_id: 'studio', members: [{ device_id: 'sim-1' }] });
   paint();
-  assert.match(box.textContent, /Devices in this context \(2\)/);
+  assert.match(box.textContent, /Devices \(2\)/);
   fire(find(box, (e) => e.dataset.fk === 'member-remove:studio:sim-1'), 'click');
   await tick(); await tick();
   assert.deepEqual(calls.find((c) => c.m === 'context.unassign').p, { context_id: 'studio', device_ids: ['sim-1'] });

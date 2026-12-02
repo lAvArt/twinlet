@@ -205,7 +205,7 @@ export function mountInspector(ctx) {
     out.push(h('div', { class: 'insp-head', dataset: { key: 'head' } },
       h('h2', { text: c.name || c.id }),
       moreMenu('context', [{ label: t('context.remove'), danger: true, onclick: () => removeContext(c) }])));
-    const sm = (contextDetail?.id === c.id ? contextDetail.summary : null) || st.summaries.get(c.id);
+    const sm = st.summaries.get(c.id) || (contextDetail?.id === c.id ? contextDetail.summary : null);
     out.push(h('div', { class: ['state', triggered && 'bad'], dataset: { key: 'state' } },
       `${triggered ? '▲ ' + t('context.triggered') : '▣ ' + t('context.word')}${sm ? ' · ' + t('context.online', sm.devices?.online ?? 0, sm.devices?.total ?? 0) : ''}`));
     if (c.description) out.push(h('p', { dataset: { key: 'desc' }, text: c.description }));
