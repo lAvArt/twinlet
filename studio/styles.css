@@ -235,7 +235,7 @@ code { font-family: var(--mono); }
 .map-banner[hidden] { display: none; }
 
 /* No area downloaded yet: a card in the middle (nothing on the map) or a strip at the top (devices are placed). */
-.map-empty { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 24px; pointer-events: none;
+.map-empty { position: absolute; inset: 0; z-index: 3; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 24px; pointer-events: none;
   background: radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--accent) 6%, var(--bg)) 0%, var(--bg) 75%); }
 .map-empty[hidden] { display: none; }
 .map-empty > * { pointer-events: auto; }
@@ -269,7 +269,7 @@ code { font-family: var(--mono); }
 .map-empty.compact .me-body h2 { font-size: 15px; }
 html.snapshot .map-toolbar, html.snapshot .map-scale, html.snapshot .map-legend, html.snapshot .map-firsthint, html.snapshot .map-note,
 html.snapshot .map-banner, html.snapshot .map-empty { display: none !important; }
-@media (max-width: 1100px) { .me-art { display: none; } }
+@media (max-width: 1300px) { .me-art { display: none; } }
 /* Nothing to navigate yet: the card alone. */
 .stage.map-is-empty .map-toolbar, .stage.map-is-empty .map-scale, .stage.map-is-empty .map-firsthint, .stage.map-is-empty .map-legend { display: none; }
 

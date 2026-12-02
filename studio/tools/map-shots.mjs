@@ -9,7 +9,7 @@
 // Nothing leaves 127.0.0.1 and no serial port is touched.
 //
 //   node studio/tools/map-shots.mjs --url http://127.0.0.1:N/ --out docs/qa/out/ui --tag after [--chromium chromium]
-//          [--only overview,empty,...] [--perf out.json]
+//          [--only overview,empty,...] [--perf out.json] [--size 1280x720]
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +23,8 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 const out = args.out || 'docs/qa/out/ui';
 const tag = args.tag || 'after';
 const only = args.only ? new Set(args.only.split(',')) : null;
+const [W, H] = (args.size || '1440x900').split('x').map(Number);
+const sizeTag = args.size ? `-${args.size}` : '';
 const want = (name) => !only || only.has(name);
 const origin = new URL(args.url).origin;
 const themes = fixtureThemes();
@@ -72,7 +74,7 @@ const STAGE = `async (scene) => {
 }`;
 
 async function session(extraArgs = []) {
-  const b = await launch({ chromium: args.chromium, extraArgs });
+  const b = await launch({ chromium: args.chromium, extraArgs, width: W, height: H });
   await b.page('Page.navigate', { url: args.url });
   if (!(await b.waitFor(`!!window.__twinlet && window.__twinlet.store.state.conn === 'open'`, 15000))) throw new Error('studio did not connect');
   await b.waitFor(`document.getElementById('approval-sheet').open`, 3000);
@@ -91,7 +93,7 @@ async function stage(b, scene) {
   await b.evaluate(`(async () => { const m = window.__twinlet.ctx.map; if (${!!scene.camera}) await m.call('setCamera', { camera: ${JSON.stringify(scene.camera || {})}, animate: false }); await m.call('whenIdle'); })()`);
   await sleep(scene.settle ?? 600);
 }
-const file = (name) => join(out, `${tag}-map-${name}.png`);
+const file = (name) => join(out, `${tag}-map-${name}${sizeTag}.png`);
 const CAM = { lat: 54.9722, lon: -1.6150, zoom: 14.9, pitch: 50, bearing: -18 };
 const CROWD = { lat: 54.9719, lon: -1.6137, zoom: 15.6, pitch: 45, bearing: -10 };
 const hasChrome = (b) => b.evaluate(`!!window.__twinlet.ctx.mapChrome`);

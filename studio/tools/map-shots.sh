@@ -4,7 +4,7 @@
 #
 # Screenshots of the studio's map with the bundled Newcastle demo (studio/tools/map-shots.mjs) against
 # `twinlet mock-control --ws` in a temporary TWINLET_HOME with the network off, plus a frame-rate measurement.
-#   studio/tools/map-shots.sh [--studio DIR] [--tag before|after] [--out DIR] [--only a,b] [--perf FILE]
+#   studio/tools/map-shots.sh [--studio DIR] [--tag before|after] [--out DIR] [--only a,b] [--perf FILE] [--size WxH]
 # --studio serves another copy of studio/ (e.g. a `git worktree` of an older commit for the "before" pictures).
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -14,7 +14,7 @@ while (($#)); do
     --studio) studio=$2; shift 2 ;;
     --tag) tag=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
-    --only|--perf) extra+=("$1" "$2"); shift 2 ;;
+    --only|--perf|--size) extra+=("$1" "$2"); shift 2 ;;
     *) echo "map-shots: unknown argument $1" >&2; exit 2 ;;
   esac
 done
