@@ -134,6 +134,9 @@ export function themeVars(theme) {
     '--bg': theme.background, '--surface': theme.surface, '--raised': theme.raised, '--line': theme.line,
     '--fg': theme.foreground, '--muted': theme.muted, '--accent': theme.accent, '--on-accent': theme.on_accent,
     '--ok': theme.ok, '--warn': theme.warn, '--bad': theme.bad, '--radius': `${theme.radius}px`,
+    // `bad` is checked at 3:1 (marks, outlines); words written in it need 4.5:1.
+    '--bad-text': nudge(theme.bad, theme.background, 4.5, theme.mode === 'light' ? '#000000' : '#ffffff'),
+    '--warn-text': nudge(theme.warn, theme.background, 4.5, theme.mode === 'light' ? '#000000' : '#ffffff'),
     '--font': theme.font ? `"${theme.font}", system-ui, sans-serif` : 'system-ui, sans-serif',
     '--mono': theme.mono ? `"${theme.mono}", ui-monospace, monospace` : 'ui-monospace, monospace',
   };

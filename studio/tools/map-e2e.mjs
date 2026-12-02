@@ -281,6 +281,22 @@ try {
   }
   await b.evaluate(`window.__twinlet.ctx.mapChrome.toggleLegend(false); window.__twinlet.ctx.mapChrome.togglePanel(false)`);
 
+  // The rest of the studio: every visible text in the top bar, the lists, the inspector and the drawer tabs.
+  await b.evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'uo-bigg-market' })`);
+  await sleep(400);
+  const LEAVES = `(() => { const out = []; for (const root of document.querySelectorAll('.topbar, .sidebar, .inspector, .drawer-bar')) for (const el of root.querySelectorAll('*')) {
+    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) { el.dataset.audit = '1'; } } return true; })()`;
+  for (const theme of ['dark', 'light']) {
+    await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes[theme])} })`);
+    await sleep(300);
+    await b.evaluate(LEAVES);
+    const r = await b.evaluate(`(${CONTRAST})(['[data-audit]'])`);
+    // A lone symbol (state shape) is a graphic: WCAG asks 3:1 for it; words need 4.5:1.
+    const low = r.filter((x) => x.ratio < (/^[^\p{L}\p{N}]$/u.test(x.text) ? 3 : 4.5));
+    check(`studio text (top bar, lists, inspector, drawer tabs) reads at 4.5:1 or more (${theme})`, r.length > 20 && low.length === 0, low.length ? JSON.stringify(low.slice(0, 5)) : `${r.length} texts, lowest ${Math.min(...r.map((x) => x.ratio))}`);
+  }
+  await b.evaluate(`window.__twinlet.ctx.select(null)`);
+
   const outside = outsideOrigin(b.requests, origin);
   check('no request left the origin (3D map)', outside.length === 0, `${b.requests.length} requests; outside: ${JSON.stringify(outside.slice(0, 3))}`);
   const errs = b.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(String(e)));

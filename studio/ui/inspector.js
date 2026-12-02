@@ -17,9 +17,13 @@ export function mountInspector(ctx) {
 
   function empty() {
     clear(root);
-    root.appendChild(h('div', { class: 'empty' },
-      h('p', { text: t('insp.nothing') }),
-      h('p', { class: 'hint', text: t('insp.nothing_hint') })));
+    root.appendChild(h('div', { class: 'empty insp-empty' },
+      h('p', { class: 'insp-empty-title', text: t('insp.nothing') }),
+      h('p', { class: 'hint', text: t('insp.nothing_hint') }),
+      h('ul', { class: 'insp-keys' },
+        h('li', {}, h('kbd', { text: '↑ ↓' }), h('span', { text: t('keys.move') })),
+        h('li', {}, h('kbd', { text: 'F' }), h('span', { text: t('keys.fly') })),
+        h('li', {}, h('kbd', { text: '?' }), h('span', { text: t('keys.shortcuts') })))));
   }
 
   async function loadSpark(device) {
@@ -120,7 +124,7 @@ export function mountInspector(ctx) {
     } },
     h('span', { text: t('rule.when') }), agg, metric, h('span', { text: t('rule.over') }), win, h('span', { text: t('rule.min_is') }),
     op, value, h('span', { text: t('rule.for') }), hold, h('span', { text: t('rule.min_tell') }),
-    h('button', { type: 'submit', text: t('rule.create') }));
+    h('div', { class: 'rule-actions' }, h('button', { type: 'submit', text: t('rule.create') })));
     return form;
   }
 
@@ -157,9 +161,17 @@ export function mountInspector(ctx) {
     if (spark.key === device.id && spark.metric) {
       const pts = spark.points;
       const line = sparkline(pts, SPARK_W, SPARK_H);
-      root.appendChild(s('svg', { class: 'spark', viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': t('insp.spark_label', spark.metric) },
-        line ? s('polyline', { points: line }) : null));
-      root.appendChild(h('div', { class: 'spark-cap', text: line ? t('insp.spark', spark.metric) : t('insp.spark_empty', spark.metric) }));
+      // No values yet: one quiet line instead of an empty 40 px box.
+      if (line) {
+        const coords = line.split(' ');
+        const last = coords[coords.length - 1].split(',');
+        root.appendChild(s('svg', { class: 'spark', viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': t('insp.spark_label', spark.metric) },
+          s('polygon', { class: 'area', points: `0,${SPARK_H} ${line} ${last[0]},${SPARK_H}` }),
+          s('polyline', { points: line })));
+        root.appendChild(h('div', { class: 'spark-cap', text: t('insp.spark', spark.metric) }));
+      } else {
+        root.appendChild(h('div', { class: 'spark-cap spark-none', text: t('insp.spark_empty', spark.metric) }));
+      }
     }
 
     if ((device.commands || []).length) {

@@ -83,3 +83,11 @@ test('the optional language passes validation when it has the contract shape and
   assert.equal('language' in normalizeTheme(full), false, 'no language: the page uses the browser\'s');
   for (const bad of ['../en', 'english', 'EN', 'pt_BR', 42]) assert.equal('language' in normalizeTheme({ ...full, language: bad }), false, String(bad));
 });
+
+test('words in the "bad" and "warn" colours get their own 4.5:1 tokens (the colours themselves need only 3:1)', () => {
+  const t = normalizeTheme({ mode: 'light', background: '#fffcf0', foreground: '#100f0f', accent: '#205ea6', bad: '#d14d41', warn: '#d0a215' });
+  const v = themeVars(t);
+  assert.ok(contrast(t.bad, t.background) >= 3);
+  assert.ok(contrast(v['--bad-text'], t.background) >= 4.5, v['--bad-text']);
+  assert.ok(contrast(v['--warn-text'], t.background) >= 4.5, v['--warn-text']);
+});
