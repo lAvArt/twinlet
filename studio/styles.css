@@ -397,3 +397,115 @@ body.drawer-max { --drawer-h: var(--drawer-size); }
 /* map.snapshot (headless, `/?snapshot=…`): the map alone fills the window; nothing else is drawn over it. */
 html.snapshot #map { position: fixed; inset: 0; z-index: 2147483000; width: 100vw; height: 100vh; }
 html.snapshot #map-hint, html.snapshot .toasts { display: none !important; }
+
+/* ---- serial second pass ---- */
+/* Toolbar: the port and board give way first; menus are disclosures that open below their button. */
+.mon-head { gap: 4px 6px; }
+/* flex-basis 0: the identity takes what the controls leave, down to 90px, before the toolbar wraps. */
+.mon-id { flex: 1 1 0; min-width: 90px; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
+.mon-port { flex: none; }
+.mon-board { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-sep { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+.menu-row { display: flex; gap: 6px; }
+.menu-item input[type="checkbox"] { min-height: 0; margin: 0; }
+.menu-body { min-width: 290px; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; }
+.seg button + button { margin-inline-start: -1px; }
+.seg button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--raised)); position: relative; }
+button.icon { min-width: 26px; padding: 1px 6px; font-family: var(--mono); }
+.filter-box .q-mode { width: auto; }
+.filter-box .filter { width: 11em; }
+.match-count { min-width: 4.5em; }
+.menu { position: relative; }
+.menu > summary { list-style: none; display: inline-flex; align-items: center; min-height: 24px; padding: 1px 8px; font-size: 12.5px; cursor: pointer;
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); white-space: nowrap; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary::after { content: '▾'; margin-inline-start: 5px; color: var(--muted); font-size: 10px; }
+.menu[open] > summary { border-color: var(--accent); }
+.menu > summary:hover { border-color: var(--muted); }
+.menu-body { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 6; min-width: 250px; max-width: min(420px, 80vw); max-height: 60vh; overflow: auto;
+  display: grid; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 18px color-mix(in srgb, #000 30%, transparent); }
+.menu-item { display: flex; align-items: center; gap: 8px; font-size: 13px; justify-content: space-between; }
+.menu-item:has(input[type="checkbox"]) { justify-content: flex-start; }
+.menu-item select { min-height: 24px; padding: 1px 4px; font-size: 12.5px; }
+.mark-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.mark-list li { display: flex; align-items: center; gap: 4px; }
+.mark-go { flex: 1; min-width: 0; display: flex; gap: 8px; text-align: start; background: transparent; border-color: transparent; font-size: 12px; min-height: 24px; padding: 1px 4px; }
+.mark-go:hover { border-color: var(--line); }
+.mark-go .ts { color: var(--muted); flex: none; }
+.mark-go .mt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Suggestions under the toolbar: values that could become a device, or text that looks like a wrong speed. */
+.suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px var(--pad); border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface)); font-size: 13px; }
+.suggest[hidden] { display: none; }
+.suggest.warn { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); border-inline-start: 3px solid var(--warn); }
+.suggest .sg-glyph { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+.suggest.warn .sg-glyph { color: var(--warn); }
+.suggest .sg-text { flex: 1 1 0; min-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Log: wrapping or one line per line with a sideways scroll; kinds set apart by glyph, bar and tint. */
+.log.nowrap { white-space: pre; overflow-wrap: normal; }
+.log.nowrap .ln { width: max-content; min-width: 100%; }
+.log .ln.tx { color: var(--fg); background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 2px 0 var(--accent); }
+.log .ln.tx .g { color: var(--accent); font-weight: 700; }
+.log .ln.error { color: color-mix(in srgb, var(--bad) 72%, var(--fg)); box-shadow: inset 2px 0 var(--bad); }
+.log .ln.boot .g { color: var(--muted); }
+.log.dim-boot .ln.boot { color: var(--muted); }
+.log .ln.marked { background-image: linear-gradient(to right, var(--accent) 3px, transparent 3px); background-color: color-mix(in srgb, var(--accent) 11%, transparent); }
+.log .ln.cursor { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.log .ln.cur { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+.log .ln.cur mark { background: var(--accent); color: var(--on-accent); }
+.log .ln.hex .hx { color: var(--fg); }
+.log .ln.hex .as { color: var(--muted); margin-inline-start: 2ch; }
+.log .ln.hex .more { color: var(--muted); margin-inline-start: 1ch; }
+.log button.ln.fold { display: grid; grid-template-columns: 2ch 1fr; width: 100%; min-height: 0; margin: 1px 0; padding: 0 var(--pad) 0 4px; border: 0; border-radius: 0;
+  background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--muted); font: inherit; text-align: start; cursor: pointer; }
+.log button.ln.fold:hover .tx { text-decoration: underline; }
+.log button.ln.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .log .ln.flash { animation: ln-flash 1.4s ease-out 1; }
+  @keyframes ln-flash { from { background-color: color-mix(in srgb, var(--accent) 45%, transparent); } }
+}
+.line-tools { position: absolute; inset-inline-end: 14px; z-index: 2; display: flex; gap: 2px; padding: 1px; background: var(--surface); border: 1px solid var(--line); transform: translateY(-2px); }
+.line-tools[hidden] { display: none; }
+.line-tools.off { visibility: hidden; }
+.line-tools button { min-height: 20px; padding: 0 6px; font-size: 11.5px; }
+.live > button { justify-self: start; }
+
+/* Plot: every numeric series on one time axis. */
+.plot { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.plot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); background: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.lg { display: inline-flex; align-items: baseline; gap: 6px; min-height: 24px; padding: 1px 8px; font-size: 12.5px; background: transparent; }
+.lg .sw, .readout .sw { display: inline-block; width: 10px; height: 10px; background: var(--tone); align-self: center; }
+.lg .lv { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lg .lr { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.lg[aria-pressed="false"] .sw { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
+.lg[aria-pressed="false"] .lk { text-decoration: line-through; color: var(--muted); }
+.plot-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.plot-ctl .win { font-size: 12px; color: var(--muted); min-width: 9ch; text-align: center; }
+.plot-box { position: relative; flex: 1; min-height: 90px; min-width: 0; overflow: hidden; }
+.plot-box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.plot-svg { display: block; }
+.plot-svg .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+.plot-svg .tick { fill: var(--muted); font: 11px var(--mono); }
+.plot-svg .pl { fill: none; stroke: var(--tone); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.plot-svg .cross { stroke: var(--muted); stroke-dasharray: 3 3; }
+.readout { position: absolute; top: 8px; display: grid; gap: 2px; padding: 4px 8px; font-size: 12px; pointer-events: none; background: var(--surface); border: 1px solid var(--line); }
+.readout[hidden] { display: none; }
+.readout .rv { display: flex; align-items: center; gap: 6px; }
+.readout .ts { color: var(--muted); }
+
+/* Small windows (1280×720 and below): keep the log tall enough to read. */
+@media (max-width: 1400px) {
+  .serial { grid-template-columns: minmax(220px, 280px) 1fr; }
+  .filter-box .filter { width: 9em; }
+}
+@media (max-height: 800px) {
+  .chips { display: none; }
+  .mon-head, .suggest, .plot-bar { padding-block: 2px; }
+  .status-bar { padding-block: 1px; }
+}

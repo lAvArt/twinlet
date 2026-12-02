@@ -14,6 +14,8 @@ test('the studio key map (05-ux.md)', () => {
   assert.equal(actionFor({ key: 'u', ctrlKey: true }), 'flash');
   assert.equal(actionFor({ key: 'z', ctrlKey: true }), 'undo');
   assert.equal(actionFor({ key: 'Z', ctrlKey: true, shiftKey: true }), 'redo');
+  assert.equal(actionFor({ key: 'm', ctrlKey: true }), 'mark', 'Ctrl+M marks a moment in the serial log');
+  assert.equal(actionFor({ key: 'm', ctrlKey: true }, { typing: true }), 'mark', 'also while typing in the send box');
 });
 
 test('Q is left to Hyprland, and typing in a field never triggers single-letter keys', () => {

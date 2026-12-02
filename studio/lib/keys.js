@@ -27,6 +27,7 @@ export const KEYMAP = [
   { keys: 'Ctrl+Shift+Z', action: 'redo', label: 'keys.redo' },
   { keys: 'Esc', action: 'cancel', label: 'keys.cancel' },
   { keys: 'F1', action: 'about', label: 'keys.about' },
+  { keys: 'Ctrl+M', action: 'mark', label: 'keys.mark' },
 ];
 
 const PLAIN = {
@@ -48,6 +49,7 @@ export function actionFor(e, ctx = {}) {
     const k = String(key).toLowerCase();
     if (k === 'b') return 'compile';
     if (k === 'u') return 'flash';
+    if (k === 'm' && !e.shiftKey) return 'mark';
     if (k === 'z') return ctx.typing ? null : e.shiftKey ? 'redo' : 'undo';
     return null;
   }
