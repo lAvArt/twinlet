@@ -16,8 +16,9 @@ import "panel"
 // click or the shell's own summon); data arriving never opens it or moves
 // focus. Approve is never the focused control and Enter never approves.
 //
-// Keys: Tab or 1 2 3 switch tabs · ↑ ↓ move · → or Enter unfolds the selected
-// row or port card, ← folds it · E unfolds or folds them all · Space runs a
+// Keys: Tab or 1 2 3 switch tabs · L switches Devices / Contexts · ↑ ↓ move ·
+// → or Enter unfolds the selected row or port card, ← folds it · E unfolds or
+// folds them all · Space runs a
 // device's first command · O is the selected port's main action · P pauses the
 // monitor · C copies its lines (or the agent command on the first-run screen)
 // · / filters · S opens the studio · ? shortcuts · Esc steps back, then closes.
@@ -62,8 +63,15 @@ Panel {
   property bool showShortcuts: false
   property string notice: ""
 
+  // The Devices tab shows one list at a time, like the studio's rail
+  // (docs/design/11-studio-ia.md): "devices" or "contexts", with one filter chip.
+  property string listTab: "devices"
+  property string deviceChip: "all"
+  // The header's Workspace menu: entries that open the studio.
+  property bool showWorkspace: false
+
   // Selection, kept here so the keys work whichever view has the pointer.
-  // deviceIndex runs through the devices, then the contexts.
+  // deviceIndex runs through the list shown (devices or contexts).
   property int deviceIndex: 0
   property int portIndex: 0
   property string selectedPort: ""
@@ -85,16 +93,27 @@ Panel {
     if (!service) return []
     var rows = Model.deviceRows(service.devices, service.latest, now, words, service.rules)
     var f = deviceFilter.toLowerCase()
-    return f === "" ? rows : rows.filter(function(r) { return r.name.toLowerCase().indexOf(f) >= 0 || r.id.indexOf(f) >= 0 })
+    var chip = deviceChip
+    return rows.filter(function(r) { return (f === "" || r.name.toLowerCase().indexOf(f) >= 0 || r.id.indexOf(f) >= 0) && (!r.chips || r.chips[chip] !== false) })
   }
   readonly property var contextRows: service ? Model.contextRows(service.contexts, service.contextSummaries, words, service.rules, service.devices, service.latest) : []
   readonly property var portRows: service ? Model.portRows(service.ports) : []
   readonly property bool editing: (devicesView.editing || serialView.editing)
   readonly property bool allExpanded: {
-    if (deviceRows.length + contextRows.length === 0) return false
-    for (var i = 0; i < deviceRows.length; i++) if (!expandedDevices[deviceRows[i].id]) return false
+    if (listTab === "devices") {
+      if (deviceRows.length === 0) return false
+      for (var i = 0; i < deviceRows.length; i++) if (!expandedDevices[deviceRows[i].id]) return false
+      return true
+    }
+    if (contextRows.length === 0) return false
     for (var j = 0; j < contextRows.length; j++) if (!expandedContexts[contextRows[j].id]) return false
     return true
+  }
+  readonly property int listCount: listTab === "devices" ? deviceRows.length : contextRows.length
+  function setListTab(name) {
+    if (name !== "devices" && name !== "contexts") return
+    listTab = name
+    deviceIndex = 0
   }
 
   function withKey(map, key, on) {
@@ -121,18 +140,16 @@ Panel {
   function toggleAllExpanded() {
     var open = !allExpanded
     var d = {}, c = {}
-    if (open) {
-      for (var i = 0; i < deviceRows.length; i++) d[deviceRows[i].id] = true
-      for (var j = 0; j < contextRows.length; j++) c[contextRows[j].id] = true
-    }
-    expandedDevices = d
-    expandedContexts = c
+    if (open && listTab === "devices") for (var i = 0; i < deviceRows.length; i++) d[deviceRows[i].id] = true
+    if (open && listTab === "contexts") for (var j = 0; j < contextRows.length; j++) c[contextRows[j].id] = true
+    if (listTab === "devices") expandedDevices = d
+    else expandedContexts = c
   }
   // The row under deviceIndex: { kind: "device"|"context", id } or null.
   function selectedRow() {
-    if (deviceIndex < deviceRows.length) return deviceRows.length ? { kind: "device", id: deviceRows[Math.max(0, deviceIndex)].id } : null
-    var ci = deviceIndex - deviceRows.length
-    return ci < contextRows.length ? { kind: "context", id: contextRows[ci].id } : null
+    var i = Math.max(0, deviceIndex)
+    if (listTab === "devices") return i < deviceRows.length ? { kind: "device", id: deviceRows[i].id } : null
+    return i < contextRows.length ? { kind: "context", id: contextRows[i].id } : null
   }
   function setSelectedExpanded(on) {
     var r = selectedRow()
@@ -207,7 +224,8 @@ Panel {
     var k = event.key
     var txt = event.text
     if (k === Qt.Key_Escape) {
-      if (showShortcuts) showShortcuts = false
+      if (showWorkspace) showWorkspace = false
+      else if (showShortcuts) showShortcuts = false
       else if (showTabs && tab === 0 && setSelectedExpanded(false)) {}
       else if (showTabs && tab === 1 && selectedPort !== "" && isPortExpanded(selectedPort)) setPortExpanded(selectedPort, false)
       else if (deviceFilter !== "" || serialFilter !== "") { deviceFilter = ""; serialFilter = "" }
@@ -229,7 +247,7 @@ Panel {
       else return
     } else if (k === Qt.Key_Up || k === Qt.Key_Down) {
       var d = k === Qt.Key_Down ? 1 : -1
-      var rowCount = deviceRows.length + contextRows.length
+      var rowCount = listCount
       if (tab === 0 && rowCount) deviceIndex = Math.max(0, Math.min(rowCount - 1, deviceIndex + d))
       else if (tab === 1 && portRows.length) {
         portIndex = Math.max(0, Math.min(portRows.length - 1, portIndex + d))
@@ -240,6 +258,9 @@ Panel {
       var on = k !== Qt.Key_Left
       if (tab === 0) { if (!setSelectedExpanded(on) && k !== Qt.Key_Left && k !== Qt.Key_Right) setSelectedExpanded(false) }
       else if (tab === 1 && selectedPort !== "") setPortExpanded(selectedPort, k === Qt.Key_Left ? false : (k === Qt.Key_Right ? true : !isPortExpanded(selectedPort)))
+      else return
+    } else if (txt === "l" || txt === "L") {
+      if (tab === 0) setListTab(listTab === "devices" ? "contexts" : "devices")
       else return
     } else if (txt === "e" || txt === "E") {
       if (tab === 0) toggleAllExpanded()
@@ -252,7 +273,7 @@ Panel {
       } else return
     } else if (k === Qt.Key_Space) {
       var sel = tab === 0 ? selectedRow() : null
-      if (sel && sel.kind === "device") devicesView.mainAction(deviceRows[deviceIndex])
+      if (sel && sel.kind === "device") devicesView.mainAction(deviceRows[Math.max(0, deviceIndex)])
       else return
     } else if (txt === "o" || txt === "O") {
       if (tab === 1) serialView.toggleSelected()
@@ -346,6 +367,63 @@ Panel {
               onClicked: root.service.openStudio("")
               Accessible.name: text
             }
+            Button {
+              id: workspaceButton
+              anchors.right: studioButton.left
+              anchors.rightMargin: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.showTabs
+              text: root.t("workspace.menu") + (root.showWorkspace ? "  ▴" : "  ▾")
+              selected: root.showWorkspace
+              foreground: root.fg
+              fontFamily: root.uiFont
+              onClicked: root.showWorkspace = !root.showWorkspace
+              Accessible.name: root.t("workspace.menu")
+            }
+          }
+
+          // ---- Workspace: what the studio's Workspace menu and Sketch drawer offer; each entry opens the studio
+          // there (the panel cannot pick folders or files). One word for it: workspace (what some call a project).
+          Column {
+            width: parent.width
+            visible: root.showTabs && root.showWorkspace
+            spacing: Style.space(4)
+            PlainText {
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: root.t("workspace.intro")
+              color: root.dim
+              font.family: root.uiFont
+              font.pixelSize: Style.font.bodySmall
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(4)
+              Repeater {
+                model: [
+                  { key: "workspace.open", view: "map" }, { key: "workspace.export", view: "map" }, { key: "workspace.demo", view: "map" },
+                  { key: "workspace.new", view: "map" }, { key: "workspace.newSketch", view: "sketch" }, { key: "workspace.openSketch", view: "sketch" }
+                ]
+                Button {
+                  required property var modelData
+                  text: root.t(modelData.key)
+                  foreground: root.fg
+                  fontFamily: root.uiFont
+                  fontSize: Style.font.bodySmall
+                  bordered: true
+                  onClicked: { root.showWorkspace = false; root.service.openStudio(modelData.view) }
+                  Accessible.name: text + ". " + root.t("workspace.opensStudio")
+                }
+              }
+            }
+            PlainText {
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: root.t("workspace.opensStudio")
+              color: root.faint
+              font.family: root.uiFont
+              font.pixelSize: Style.font.caption
+            }
           }
 
           // ---- Tabs ----
@@ -409,7 +487,7 @@ Panel {
             spacing: Style.space(2)
             PlainText { text: root.t("shortcuts.title"); color: root.fg; font.family: root.uiFont; font.pixelSize: Style.font.subtitle; font.bold: true }
             Repeater {
-              model: ["shortcuts.tabs", "shortcuts.move", "shortcuts.fold", "shortcuts.all", "shortcuts.space", "shortcuts.port", "shortcuts.monitor", "shortcuts.filter", "shortcuts.studio", "shortcuts.copy", "shortcuts.close"]
+              model: ["shortcuts.tabs", "shortcuts.list", "shortcuts.move", "shortcuts.fold", "shortcuts.all", "shortcuts.space", "shortcuts.port", "shortcuts.monitor", "shortcuts.filter", "shortcuts.studio", "shortcuts.copy", "shortcuts.close"]
               PlainText {
                 required property string modelData
                 width: column.width

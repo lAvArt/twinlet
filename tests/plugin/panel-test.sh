@@ -111,7 +111,7 @@ check "devices: tabs shown, panel still closed" test "$(section devices | jq -r 
 check "devices: the hostile device name is drawn literally" has devices "$hostile"
 check "devices: values drawn ('temp 21.4 C')" has devices "temp 21.4 C"
 check "devices: the attribution footer is drawn" has devices "Powered by Twinise"
-check "detail: the device's command button label is drawn" has detail "identify"
+check "detail: the device's primary action is drawn as the studio says it (Identify)" has detail "Identify"
 check "serial: the port list shows the example's ports as one-line cards" has serial "ttyUSB0"
 check "serial: an unfolded card shows the adapter" has serial "Adapter: CH340/CH341"
 check "serial: an unfolded card asks which board, likely board first" has serial "Use ESP32S3 Dev Module"

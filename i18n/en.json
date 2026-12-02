@@ -304,5 +304,26 @@
   "context.via.inside": "inside the area",
   "context.remove": "Take %1 out of this context",
   "context.addTitle": "Add a device:",
-  "context.add": "Add %1 to this context"
+  "context.add": "Add %1 to this context",
+
+  "list.contexts": "Contexts",
+  "contexts.empty": "No contexts yet. Draw one in the studio: an area on the map whose devices are summed up together.",
+  "chip.all": "All",
+  "chip.online": "Online",
+  "chip.alerts": "Alerts",
+  "chip.real": "Real",
+  "chip.simulated": "Simulated",
+  "device.turnOn": "Turn %1 on",
+  "device.turnOff": "Turn %1 off",
+  "device.choose": "%1: %2 · choose in the studio",
+  "workspace.menu": "Workspace",
+  "workspace.intro": "A workspace is everything Twinlet holds now: devices, contexts, rules, simulators and map areas. Open, save and start them in the studio.",
+  "workspace.open": "Open workspace…",
+  "workspace.export": "Export workspace…",
+  "workspace.demo": "Load the Newcastle demo",
+  "workspace.new": "New empty workspace…",
+  "workspace.newSketch": "New sketch…",
+  "workspace.openSketch": "Open sketch from disk…",
+  "workspace.opensStudio": "Each opens the studio, where you choose the folder or the file.",
+  "shortcuts.list": "L: switch between Devices and Contexts"
 }
