@@ -545,14 +545,24 @@ async fn demo_city(conn: &Conn, io: &mut Io<'_>, tokens: &[String], json: bool) 
     };
     let mut rx = client.notifications();
     let _ = client.subscribe(&[twinlet_proto::api::Topic::Jobs]).await;
-    let printer = (!json).then(|| {
+    // The progress lines go to a duplicate of the stderr descriptor: `io.err` holds the stderr lock for the whole
+    // command, and a task blocking on that lock would stall the runtime worker the answer needs.
+    let err_copy = {
+        use std::os::fd::AsFd;
+        std::io::stderr()
+            .as_fd()
+            .try_clone_to_owned()
+            .ok()
+            .map(std::fs::File::from)
+    };
+    let printer = (!json).then_some(err_copy).flatten().map(|mut err| {
         tokio::spawn(async move {
             while let Ok(n) = rx.recv().await {
                 if n.method != "job.progress" {
                     continue;
                 }
                 if let Some(l) = n.params["line"].as_str() {
-                    eprintln!("  {l}");
+                    let _ = writeln!(err, "  {l}");
                 }
             }
         })

@@ -27,8 +27,11 @@ hundred MiB; batching several simulators into one process is request C9 in `docs
 
 Studio with the city loaded (headless Chromium, SwiftShader, 1440×900, `studio/tools/city-shots.sh`): zoomed out the
 map draws 0 DOM markers, 9 GPU dots and 2 cluster chips (14 devices inside them); zoomed in on the nine co-located
-Haymarket sensors, 9 DOM markers fanned out and 14 dots. Idle 60 fps, a continuous rotation with one `setCamera`
-per frame 13 fps (CPU rendering), label layout 0.25 ms per pass, JS heap 33.8 MiB. A real GPU is not measured.
+Haymarket sensors, 9 DOM markers fanned out and 14 dots. Whole-city view: without buildings idle 60 fps and a
+continuous rotation (one `setCamera` per frame) 13 fps; with the three building tiles (about 9 km² of extruded
+buildings) idle 43 fps and rotation 5 fps (CPU rendering); label layout 0.22–0.25 ms per pass, JS heap 31–34 MiB.
+A real GPU is not measured (no window may be opened during QA). The first load took 47 s with two tiles already
+saved; Overpass needed 33 s before its first byte for the dense city-centre tile.
 
 Not measured: studio frames per second and memory in a visible window (no window may be opened during QA), and an open
 real serial port (no real port may be touched). Both belong to the owner's manual session.
