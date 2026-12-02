@@ -19,7 +19,7 @@
 ## Commands that pass
 
 ```
-node --test studio/test/ studio/map/test/     # 152 + 37 tests
+node --test studio/test/ studio/map/test/     # 148 + 37 tests
 studio/test/e2e.sh                            # 74 checks (e2e-driver.mjs 41 + map-e2e.mjs 33), screenshots in studio/test/out/
 studio/tools/real-e2e.sh [--tag after3]       # 17 checks: the studio against a sandbox daemon + a pretend cue-light board
 studio/tools/ui-shots.sh [--tag before|after] # Serial, sketch, device list, inspector, About, dark/light, into docs/qa/out/ui/
@@ -123,6 +123,9 @@ release). What stayed, because it helps any workspace with many devices:
 - **Repaints**: markers from telemetry alone at most twice a second, the list at most once a second.
 - **Start-up race**: importers (`loadDemo`) wait for `ctx.ready` and call `ctx.refresh.devices()`.
 - Tests: `test/kinds.test.js` (kinds, heat domain, grouping, throttle), `map/test/cluster.test.mjs`.
+- The city prompt's test run (`docs/qa/city-prompt-run.md`, 27 replayed sensors) loaded through `workspace_import`
+  and drew clusters, alert hatching and buildings in `map_snapshot`; screenshots in `docs/qa/out/city/` (not
+  committed). `map_snapshot {"context_id"}` framed a 1 km context at street level without its devices: worth a look.
 
 ## Third UI pass (2026-12-02): owner feedback from a real ESP32-C6
 
