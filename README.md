@@ -92,6 +92,13 @@ restarting a board) comes back as an **approval request**: you see what will hap
 desktop. An agent cannot approve its own request. Simulated devices never need approval. The rules for agents are in
 [`AGENTS.md`](AGENTS.md).
 
+### Try it with your agent: a Newcastle city prompt
+
+[`docs/prompts/newcastle-city-demo.md`](docs/prompts/newcastle-city-demo.md) is a prompt you can give your own agent
+to build a city-wide workspace from real, recorded Newcastle Urban Observatory readings (tens of sensors, grouped by
+neighbourhood, replayed), using only the tools above. It is a community recipe, not part of Twinlet: Twinlet ships
+only the small offline demo, and the agent downloads the public data itself, after asking you.
+
 ## What Twinlet is not
 
 Twinlet is built for one desk: one computer, one person, tens of devices, a network you trust, and about a month of

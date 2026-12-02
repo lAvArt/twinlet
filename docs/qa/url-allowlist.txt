@@ -15,7 +15,7 @@ https://github.com/earlephilhower/arduino-pico/releases/download/global/  # [run
 https://github.com/arduino/arduino-cli       # [runtime] pinned arduino-cli release assets (checksum-verified)
 https://downloads.arduino.cc/arduino-cli/    # [runtime] pinned arduino-cli release assets (checksum-verified)
 https://newcastle.urbanobservatory.ac.uk/    # demo credit / terms
-https://api.v2.urbanobservatory.ac.uk        # demo provenance (the offline recording was made from it; not used at run time)
+https://api.v2.urbanobservatory.ac.uk        # demo provenance (the offline recording was made from it), and the community city prompt in docs/prompts/ (fetched by the user's own agent); never contacted by Twinlet
 https://doi.org/10.17634/154300-19           # demo dataset citation
 https://creativecommons.org/licenses/by/4.0  # licence of the demo sensor data
 https://opendatacommons.org/licenses/odbl    # licence of OpenStreetMap data

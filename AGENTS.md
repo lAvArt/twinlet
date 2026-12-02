@@ -259,3 +259,12 @@ for a moment when they restart: wait and read again rather than reporting an err
   time, never open a panel or window on the user's desktop from a test, never restart the shell, never touch a
   real serial port or run a privileged command without the user's go-ahead.
 - Nothing is published, pushed or submitted without the owner's explicit approval.
+
+### Community recipes (not shipped)
+
+Prompts that users give their own agents, kept in the repository but not served by the guide and not part of a
+release. They may only use existing tools.
+
+- [`docs/prompts/newcastle-city-demo.md`](docs/prompts/newcastle-city-demo.md): a city-wide Newcastle workspace from
+  real recorded Urban Observatory readings (download, day choice, selection, workspace import, buildings, checks).
+  Its last real test run is in `docs/qa/city-prompt-run.md`.
