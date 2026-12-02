@@ -13,10 +13,21 @@ class Node {
     this.childNodes.push(child);
     return child;
   }
+  insertBefore(child, ref) {
+    if (!ref) return this.appendChild(child);
+    if (child.parentNode) child.parentNode.removeChild(child);
+    const i = this.childNodes.indexOf(ref);
+    child.parentNode = this;
+    this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, child);
+    return child;
+  }
   removeChild(child) {
     const i = this.childNodes.indexOf(child);
     if (i >= 0) this.childNodes.splice(i, 1);
     child.parentNode = null;
+    // Like a browser: removing the focused element (or its ancestor) drops the focus to the body.
+    const doc = this.ownerDocument;
+    if (doc && doc.activeElement) { for (let n = doc.activeElement; n; n = n.parentNode) if (n === child) { doc.activeElement = doc.body; break; } }
     return child;
   }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
