@@ -27,15 +27,7 @@ Copyright (c) 2026 Twinise and LAS Leicester Ltd) contain third-party data under
    only four environmental air-quality monitors operated by the Observatory are included.
    The data is replayed by simulated devices on this computer. It is not live.
 
-3. Optional city demo (demo/city/README.md): nothing of it is stored here. On request the runtime downloads
-   the Observatory's sensor list and the same recorded day (30 November 2026) from
-   https://api.v2.urbanobservatory.ac.uk, under the same CC BY 4.0 terms and credit as item 2, keeps only
-   environmental sensors the Observatory operates itself that reported that day, and makes the same changes
-   (15-minute means of unflagged readings, empty steps carry the previous value; channels stuck at one value
-   all day left out). Building outlines for three city-centre areas come from the Overpass API, under the ODbL
-   as in item 1. Replayed on this computer. Not live.
-
-4. Sample model: models/sample-shed and sources/sample-shed.obj
+3. Sample model: models/sample-shed and sources/sample-shed.obj
    Written by hand for Twinlet. MIT, Copyright (c) 2026 Twinise and LAS Leicester Ltd.
 
 Twinlet is not affiliated with or endorsed by Newcastle University or the Urban Observatory,

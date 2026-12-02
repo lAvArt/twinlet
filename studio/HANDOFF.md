@@ -102,31 +102,27 @@ opened on the desktop). Figures: `docs/qa/out/ui/after2-map-perf.json`.
 - No DTR/RTS indicator: the contract does not expose the line state (request S1 in `docs/design/10-requests-UI2.md`,
   with S2–S4).
 
-## City demo pass (2026-12-02): Load all of Newcastle, and hundreds of devices
+## Many devices (2026-12-02; the city demo that came with it was removed)
 
-- **Load** (`ui/city.js`): the empty map card's **Load all of Newcastle** and the top bar's **City demo** open a dialog
-  that says what is fetched (about 11 MB from the Observatory's public API, three building areas from OpenStreetMap),
-  the labels and the credit, and the internet setting when it is off. Load runs `workspace.import {"path":
-  "demo-city"}` on an `RpcClient` of its own, subscribed to `jobs`, so the card shows `job.progress` and **Cancel**
-  closes that connection (the daemon stops; the next load continues). Then `map.fetch_area` for the three tiles
-  (`lib/city.js` `CITY.tiles`), one at a time, with an honest summary and **Fetch missing buildings**. Errors are
-  worded per code (`cityErrorKey`). Importers (`loadDemo` too) wait for `ctx.ready` and call `ctx.refresh.devices()`.
+The city demo pass added "Load all of Newcastle" (download card, coverage note, Fit city, a context tour). By owner
+decision the city demo does not ship: that UI, its i18n keys, `lib/city.js`'s city parts, `test/city.test.js`'s city
+checks and `tools/city-shots.*` are gone. Other people can try a similar city with their own agent:
+[`docs/prompts/newcastle-city-demo.md`](../docs/prompts/newcastle-city-demo.md) (a community prompt, not part of the
+release). What stayed, because it helps any workspace with many devices:
+
 - **Map** (`map/index.js`, `map/cluster.js`): above 20 devices, GPU dots (`devices:dots`, state colours) and cluster
   chips (DOM, counts, alert edge, click zooms) below zoom 14.5; DOM markers only for devices in view above it (≤150,
   nearest the middle); devices that share a position fanned out on a ring; a dot under the pointer shows a tooltip
-  and a click selects it. `ext.setHeat`, `ext.flyTo`, `ext.cameraFor`, `ext.stop`, `ext.lod` (requests C5, C6).
-- **Toolbar** (a fourth group): **Fit city** (a slow fly-over to the city's extent, tilted), **Tour** (off by default;
-  contexts in a walking loop, lingering on alerts; any key, click or wheel stops it), **Heat** (`H`; a panel picks the
-  metric; robust 5th–95th percentile domain; a legend strip with the range). The plan view has no `ext` for these.
-- **Legend and list**: type chips (air quality, weather, water, noise, bee hives, other) shared by the legend and the
-  list (`ctx.kindFilter`, remembered as `twinlet.kinds`); lists over 20 devices are grouped by context (folded; groups
-  with an alert or the selection open themselves; search opens all; remembered as `twinlet.sidebar.groups`).
+  and a click selects it. `ext.setHeat`, `ext.lod` (requests C5, C6 in `docs/design/10-requests-CITY.md`).
+- **Heat** (`ui/kinds.js`, a toolbar group, `H`): a panel picks the metric; robust 5th–95th percentile domain; a
+  legend strip with the range. Hidden in the plan view (no `ext.setHeat`).
+- **Legend and list**: type chips (air quality, weather, water, noise, bee hives, other; `lib/kinds.js`) shared by the
+  legend and the list (`ctx.kindFilter`, remembered as `twinlet.kinds`); lists over 20 devices are grouped by context
+  (folded; groups with an alert or the selection open themselves; search opens all; remembered as
+  `twinlet.sidebar.groups`). Context badges prefer NO2, then PM2.5, then temperature.
 - **Repaints**: markers from telemetry alone at most twice a second, the list at most once a second.
-- **Coverage note** (bottom right): sensors, their spread, building areas present, "recorded, replayed, not live,
-  silent sensors are not shown". Context badges prefer NO2, then PM2.5, then temperature.
-- Tests: `test/city.test.js` (tiles equal to the Rust constants, kinds, heat domain, tour order, coverage, error
-  words, grouping, throttle), `map/test/cluster.test.mjs`. End to end with screenshots against a sandbox daemon:
-  `studio/tools/city-shots.sh <raw-dir> [--network] [--overpass-cache DIR]` → `docs/qa/out/city/` (17 checks).
+- **Start-up race**: importers (`loadDemo`) wait for `ctx.ready` and call `ctx.refresh.devices()`.
+- Tests: `test/kinds.test.js` (kinds, heat domain, grouping, throttle), `map/test/cluster.test.mjs`.
 
 ## Third UI pass (2026-12-02): owner feedback from a real ESP32-C6
 
@@ -149,7 +145,7 @@ Owner items and what changed (contract requests U1–U6: `docs/design/10-request
    because `now` ticks) are now ListModels of keys synced with `lib/model.js keyedOps`. Tests: `test/dom.test.js`,
    `test/ui3.test.js` (scroll/focus/unfold after telemetry), e2e "telemetry repaints keep the device list's scroll
    position, focus and unfolded rows"; `tests/plugin/model-test.js` (keyedOps, no Repeater over a fresh array).
-3. **Simpler studio.** Top bar: Settings and one **More** menu (city demo, keyboard shortcuts, About); the approval
+3. **Simpler studio.** Top bar: Settings and one **More** menu (keyboard shortcuts, About); the approval
    badge is a real button. Sidebar: rows no longer repeat the inspector's actions (commands, place, fly, serial,
    flash); two side-by-side actions (Simulate a device is the primary one). Inspector: name with **More** (rename,
    remove from map, serial monitor, flash a sketch), state, values, sparkline, commands, map, contexts, then **Rules**
@@ -182,7 +178,7 @@ Owner items and what changed (contract requests U1–U6: `docs/design/10-request
    addresses, MACs, serial numbers, tokens, e-mail; the text ends with what was left out), **Licences and credits**
    (MIT, copyright, trademark, limits CR4, demo credit CR3, OSM, third-party list folded, network disclosure folded).
    No network calls. The panel's footer still opens this About.
-7. **Dialogs.** `ui/common.js` `dismissible`/`showDialog`/`closeX`: About, Settings, Shortcuts, the city dialog and
+7. **Dialogs.** `ui/common.js` `dismissible`/`showDialog`/`closeX`: About, Settings, Shortcuts and
    the pickers have a corner ×, close on a backdrop click whose press and release are both outside the box (a drag
    from inside does not close), close on Esc, and return the focus to the opener (or to the menu button when the
    opener sat in a closed menu). The approval sheet is unchanged (explicit decision only); prompts keep their buttons

@@ -51,22 +51,6 @@ Each step is one tool call and why.
 5. Continue with "place on the map" below. For a ready-made scene, `workspace_import {"path": "demo", "mode":
    "merge"}` loads the bundled demo: recorded public sensor data from Newcastle upon Tyne, replayed (not live).
 
-### Recipe: the Newcastle city demo (optional download)
-
-1. Tell the user what it is: every environmental sensor the Newcastle Urban Observatory runs itself that reported on
-   30 November 2026 (23 air monitors), replayed as simulated devices in 10 neighbourhood contexts with NO2 and PM2.5
-   rules. Recorded public data, replayed, not live; sensors that were silent that day are not shown.
-2. `workspace_import {"path": "demo-city", "mode": "merge"}`: the first time it downloads about 11 MB from the
-   Observatory's public API, so it answers `approval_required` (follow "Approval" below) and needs internet features
-   on (`NETWORK_DISABLED` otherwise). Progress arrives as `job.progress`; a later call works offline and adds nothing
-   twice.
-3. Buildings for the dense cores, one call each, under the 4 km² limit: `map_fetch_area {"id": "city-core-centre",
-   "bbox": [-1.628, 54.965, -1.6, 54.982]}`, `{"id": "city-core-quayside", "bbox": [-1.6, 54.96, -1.572, 54.976]}`,
-   `{"id": "city-core-jesmond", "bbox": [-1.615, 54.982, -1.587, 54.996]}`. `UPSTREAM_BUSY`: wait and call again.
-   Everywhere else the sensors stand on a plain ground.
-4. `rule_list` and `map_snapshot {"context_id": "city-city-centre"}`: which neighbourhoods are in alert. Credit
-   "Sensor data: Urban Observatory, Newcastle University, CC BY 4.0" whenever you show the data.
-
 ### Recipe: a board on USB (see what it prints, identify it, adopt it without changing its firmware)
 
 1. `serial_ports`: finds the board. Read `chip`, `candidates`, `native_usb`, `access` and `state`.
@@ -253,8 +237,7 @@ board that only prints `name=value` lines needs no protocol at all: `serial_adop
 
 ## Limits
 
-Tens of devices, one computer, one user (the city demo's 23 replayed sensors are fine; load tests ran 300 replayed
-devices at about 2 MB of memory each). LAN links are authenticated, not encrypted, and LAN listening is off
+Tens of devices, one computer, one user. LAN links are authenticated, not encrypted, and LAN listening is off
 unless the user turns it on. The simulator imitates behaviour; it does not run firmware. Map downloads are small
 areas from OpenStreetMap and need the internet; everything else works offline. Boards with built-in USB disappear
 for a moment when they restart: wait and read again rather than reporting an error.

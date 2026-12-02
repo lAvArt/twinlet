@@ -39,27 +39,21 @@ no-hardware variant (simulated device instead of shots 1–4) labelled "simulate
 Assets to prepare first: the take list above as a shot checklist; a rehearsal on a simulated device; a still for
 `preview.png` taken from shot 5.
 
-## The optional city demo: honest limits
+## The Newcastle city prompt: a community extra, not part of v0.1.0
 
-"Load all of Newcastle" (studio, `twinlet demo city`) is a strong visual, and every sentence about it must stay true:
+The city-wide demo ("Load all of Newcastle") was removed before release by owner decision: v0.1.0 ships only the small
+bundled offline demo (four Observatory sensors). In its place is an AI prompt,
+[`docs/prompts/newcastle-city-demo.md`](../prompts/newcastle-city-demo.md), that people can give their own agent to
+build a city workspace from real Urban Observatory readings over MCP. In launch material:
 
-- Say **"every environmental sensor the Newcastle Urban Observatory runs itself that reported on 30 November 2026"**
-  and the number: **23 air monitors** in 10 neighbourhoods. Never "the whole Observatory", "hundreds of sensors" or
-  "1,500 sensors": most of what the Observatory lists counts people or traffic, comes from third parties, or was
-  silent that day, and **sensors that were silent are not shown**.
-- It is **the recorded day, replayed** (one day loops every 4 min 48 s), **not live**. Every frame shows the demo chip;
-  captions say "recorded public data, replayed".
-- Buildings exist only for **three city-centre areas (about 9 km²)**; elsewhere the sensors stand on a plain ground,
-  and the map's coverage note says so. Do not crop the note out of a frame that shows the plain ground.
-- The red neighbourhoods use a readable line (average NO2 above 40 µg/m³ over the last 75 recorded minutes) on
-  **low-cost sensors that read high**. Do not call them breaches, pollution alerts or anything health-related; say
-  "a rule over the replayed readings".
-- The first load downloads about 11 MB from the Observatory's public API and asks for nothing else; that is a feature
-  worth one line ("downloaded once, on request, then offline").
-- Credit line on any image or clip of it: "Sensor data © Newcastle University, Urban Observatory, CC BY 4.0, recorded
-  30 Nov 2026. Map data © OpenStreetMap contributors. Not affiliated with or endorsed by them."
-- Speed: if Overpass is busy some building areas are missing; record after they are all in (the studio's "Fetch
-  missing buildings"), or show the honest card.
+- Present it as **a community prompt to try**, never as a v0.1.0 feature, a button or something Twinlet downloads.
+- Anything shown from it is **recorded public data, replayed. Not live.**, with the credit "Sensor data © Newcastle
+  University, Urban Observatory, CC BY 4.0. Map data © OpenStreetMap contributors. Not affiliated with or endorsed by
+  them."
+- Give counts only from a real run, with the day (the QA run is in `docs/qa/city-prompt-run.md`); most of the
+  sensors the Observatory lists count people or traffic, come from third parties, or are silent on a given day.
+- Buildings exist only for the few small areas the agent fetched (4 km² each at most); elsewhere sensors stand on a
+  plain ground. Rules on low-cost sensors are "a rule over the replayed readings", never a breach or a health alert.
 
 ## Launch sequencing
 

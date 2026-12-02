@@ -203,40 +203,23 @@ No contract change. What the studio and the panel now share, and how the code re
   drawing into a `FloatingWindow` and `grabToImage`), both against mock-control in a sandbox, dark and light Omarchy
   themes from `tests/fixtures/ui/colors-{dark,light}.toml`; output in `docs/qa/out/ui/` (not committed).
 
-## City demo · All of Newcastle (2026-12-02)
+## Many devices (2026-12-02)
 
-How the optional city demo reads the contracts, which have no method for it (requests in `10-requests-CITY.md`):
+The Newcastle city demo built that day (`workspace.import {"path": "demo-city"}`, `twinlet demo city`, the studio's
+"Load all of Newcastle") was removed the same day by owner decision: it does not ship in the plugin, runtime or
+release. Other people can build a similar workspace with their own agent from
+[`docs/prompts/newcastle-city-demo.md`](../prompts/newcastle-city-demo.md), using only the existing tools. What that
+pass added for any workspace with many devices stays:
 
-- **`workspace.import {"path": "demo-city"}`** is the city demo, like `"demo"` is the bundled one. On first use the
-  daemon downloads the Observatory's sensor list and the recorded day (`twinlet_geo::city::fetch`, nine requests,
-  2 s apart, raw answers in `<cache>/observatory/<day>/`), builds the pack and a workspace folder in
-  `<data>/city/<day>/` (`prepared.json` marks it complete for the current pack format) and imports that folder. Later
-  calls find the folder and need no network. One download at a time (a process-wide lock); a second caller waits and
-  then imports the prepared folder.
-- **Safety class.** `workspace.import` is `guarded`; a merge import of a folder needs no approval, but the city
-  download is "downloads a lot", so a non-person caller gets `approval_required` *only when a download is needed*
-  (summary and effects name the Observatory and the size). The internet setting (`map.network`) and
-  `TWINLET_NO_NETWORK` give `NETWORK_DISABLED` before anything is fetched. With `mode: "replace"` the one approval
-  covers both the download and the replacement (its effects say so).
-- **Progress** is `job.progress` with `kind: "import"` (phases `downloading n/9`, `preparing`, `importing`; one line
-  per request, back-off waits included); the job ends `ok: true` after the import, or `ok: false` on any failure.
-- **Cancel.** `Caller.cancel` (control.rs) fires when a connection can no longer be written to (the writer stopped)
-  or a studio WebSocket ends; the download stops at once (requests and pauses are cancellable) and keeps what it
-  saved. The studio runs the import on a connection of its own and closes it for Cancel; the CLI's Ctrl+C closes its
-  socket. Unix-socket clients that only half-close still get their answers (as before).
-- **Errors.** Observatory failures use `UPSTREAM_BUSY` / `UPSTREAM_FAILED` with `detail` starting "Urban Observatory
-  API:"; the studio words them itself (the catalogue's text names the OpenStreetMap server). A day with no reporting
-  sensor is `UPSTREAM_FAILED` too.
-- **Tests** point the daemon at a local fake API with `Options::city_fetch` (also short pauses); `TWINLET_OBSERVATORY_API`
-  overrides the API base for development only. Never the live API in tests.
-- **Buildings** are three fixed `map.fetch_area` tiles (`CORE_TILES`, each under 4 km²) fetched by the client after
-  the import (studio, `twinlet demo city`); the limit is not raised.
 - **Simulators.** `twinlet sim run` uses a current-thread runtime (2 threads per simulator instead of one per core).
-- **Studio, many devices.** The view's extensions (feature-detected like `setLayers`): `ext.setHeat`, `ext.flyTo`,
-  `ext.cameraFor`, `ext.stop`, `ext.lod`. Above 20 devices: GPU dots and cluster chips below zoom 14.5, DOM markers in
-  view (at most 150) above it, devices sharing a position fanned out. Marker updates from telemetry alone at most twice
-  a second, the device list at most once a second; lists over 20 devices are grouped by context. Device types
-  (filter chips) come from the city's kind tag, else from metric keys (`studio/lib/city.js`).
+- **Overpass.** The request timeout is 90 s (a dense city-centre tile took 33 s to its first byte); the 4 km² limit
+  per download is unchanged.
+- **Studio, many devices.** The view's extensions (feature-detected like `setLayers`): `ext.setHeat` and `ext.lod`.
+  Above 20 devices: GPU dots and cluster chips below zoom 14.5, DOM markers in view (at most 150) above it, devices
+  sharing a position fanned out. Marker updates from telemetry alone at most twice a second, the device list at most
+  once a second; lists over 20 devices are grouped by context. Device types (filter chips) come from a kind tag
+  (`air`, `weather`, `water`, `noise`, `bees`), else from metric keys (`studio/lib/kinds.js`). Contract requests for
+  these are C5–C7 and C9 in `10-requests-CITY.md`.
 - **Studio start-up race (fixed).** The first `system.status` can take seconds (two 3 s service probes); an import
   started meanwhile was overwritten by the older snapshot. Importers now wait for `ctx.ready` (first snapshot stored
   and notifications subscribed) and re-read the device list afterwards.
