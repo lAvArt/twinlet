@@ -47,7 +47,16 @@ fn route(args: &[String]) -> Route {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    // A simulated device is one TCP connection and a few timers: one thread is plenty. The daemon starts one
+    // `sim run` per simulator, and a worker thread per core in each of them added up to thousands of threads with
+    // the city demo (docs/qa/perf.md).
+    let single = route(&args) == Route::Sim && args.get(2).is_some_and(|w| w == "run");
+    let builder = if single {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()
+    } else {
+        tokio::runtime::Builder::new_multi_thread().enable_all().build()
+    };
+    let runtime = match builder {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("twinlet: cannot start the async runtime: {e}");
