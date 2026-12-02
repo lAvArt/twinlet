@@ -19,7 +19,7 @@ const scenes = JSON.parse(readFileSync(new URL('../../tests/fixtures/ui/scenes.j
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const find = (root, pred) => root.all().find(pred);
 const findAll = (root, pred) => root.all().filter(pred);
-const fire = (el, type, ev = {}) => { for (const fn of el.listeners.get(type) || []) fn({ preventDefault() {}, stopPropagation() {}, currentTarget: el, ...ev }); };
+const fire = (el, type, ev = {}) => { for (const fn of el.listeners.get(type) || []) fn({ preventDefault() {}, stopPropagation() {}, currentTarget: el, target: el, ...ev }); };
 const HOSTILE = '<img src=x onerror=alert(1)><b>bold</b>';
 const NOW = 1796140900000;
 const [ACM0, USB0, ACM1] = scenes.ports;
@@ -337,11 +337,12 @@ test('device rows are one line until unfolded; attention stays visible while fol
   assert.equal(head.getAttribute('aria-expanded'), 'false');
 });
 
-test('a click, Enter or → unfolds a device: all values, board, connection, firmware, commands, rules, map', () => {
+test('a click, Enter or → unfolds a device: all values, board, connection, firmware, contexts, rules (actions are in the inspector, once)', () => {
   const { ctx, storage, sidebar } = sidebarCtx();
   fire(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head'), 'click');
   const li = devLi(ctx, 'bench-board');
-  for (const text of ['312 lx', 'esp32:esp32:esp32s3', '/dev/ttyACM0', 'bench-sensor 1.2', 'identify', en['insp.place'], en['insp.open_serial']]) assert.ok(li.textContent.includes(text), text);
+  for (const text of ['312 lx', 'esp32:esp32:esp32s3', '/dev/ttyACM0', 'bench-sensor 1.2']) assert.ok(li.textContent.includes(text), text);
+  for (const text of [en['insp.place'], en['insp.open_serial']]) assert.ok(!li.textContent.includes(text), `no duplicate "${text}" in the row`);
   assert.deepEqual(JSON.parse(storage.get('twinlet.sidebar.expanded')).device, ['bench-board']);
   // ← folds it again; the choice is remembered across a re-render.
   fire(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head'), 'keydown', { key: 'ArrowLeft' });

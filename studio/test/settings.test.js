@@ -62,7 +62,7 @@ function makeCtx(answers = {}) {
 
 const find = (root, pred) => root.all().find(pred);
 const byId = (root, id) => find(root, (e) => e.id === id);
-const fire = (el, type, ev = {}) => { for (const fn of el.listeners.get(type) || []) fn({ preventDefault() {}, ...ev }); };
+const fire = (el, type, ev = {}) => { for (const fn of el.listeners.get(type) || []) fn({ preventDefault() {}, target: el, currentTarget: el, ...ev }); };
 
 const SETTINGS = { approval_mode: 'desktop', network: true, rendering: 'auto', lan: false };
 

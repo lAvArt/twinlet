@@ -52,7 +52,8 @@ test('nothing open: the editor and the list say what a sketch is and offer to ma
   const text = pane().textContent;
   for (const k of ['sketch.pick_title', 'sketch.pick_hint', 'sketch.keys_hint', 'sketch.none', 'sketch.none_hint']) assert.ok(text.includes(en[k]), k);
   const news = pane().all().filter((e) => e.tagName === 'BUTTON' && e.textContent === en['sketch.new']);
-  assert.equal(news.length, 2, 'New sketch… in the list and in the empty editor');
+  assert.equal(news.length, 1, 'one obvious "New sketch…" in the empty editor');
+  assert.ok(pane().all().some((e) => e.tagName === 'BUTTON' && e.textContent === en['sketch.new_short'] && e.getAttribute('title') === en['sketch.new']), 'a small "New" beside the list heading');
 });
 
 test('"Serial beside" is a toggle; the column shows the port\'s lines, or says it is quiet', async () => {

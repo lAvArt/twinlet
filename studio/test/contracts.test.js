@@ -108,7 +108,8 @@ test('no markup sinks or dynamic code anywhere in the studio\'s own sources', ()
 });
 
 test('no outside host is referenced by the page\'s code except the click-only links', () => {
-  const allowed = new Set([V.TWINISE_CTA, V.OSM_COPYRIGHT, 'http://www.w3.org/2000/svg']);
+  // The project's own repository (About's links) is in project.json urls.open_allowed: opened only by a click.
+  const allowed = new Set([V.TWINISE_CTA, V.OSM_COPYRIGHT, 'http://www.w3.org/2000/svg', json('contracts/project.json').urls.repository]);
   const found = [];
   for (const f of sources()) {
     for (const m of readFileSync(f, 'utf8').matchAll(/(?:https?|wss?):\/\/[^\s'"`)<>]+/g)) {

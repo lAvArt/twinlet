@@ -131,6 +131,101 @@ const click = async (selector) => {
   if (!box) throw new Error(`no element ${selector}`);
   for (const type of ['mousePressed', 'mouseReleased']) await page('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
 };
+
+// ---- Third UI pass: dialogs close from the corner / backdrop / Esc, the list keeps its place, commands say what
+// happens (approval included) ----
+const mouseAt = async (type, x, y) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+async function thirdPass() {
+  // Dialogs (owner item 7). About: × in the corner, a click on the backdrop closes, a drag from inside to the backdrop
+  // does not, Esc closes, and the focus goes back to what opened it.
+  await click('#top-more > summary');
+  const menu = await waitFor(`document.getElementById('top-more').open`, 1500);
+  await click('#btn-about');
+  const opened = await waitFor(`document.getElementById('dlg-about').open`, 2000);
+  check('the top bar\'s More menu opens About', menu && opened);
+  const x = await evaluate(`!!document.querySelector('#dlg-about .dlg-x')`);
+  await click('#dlg-about .dlg-x');
+  const closedX = await waitFor(`!document.getElementById('dlg-about').open`, 1500);
+  const focusBack = await waitFor(`document.activeElement?.id === 'btn-about' || document.activeElement?.closest?.('#top-more')`, 1500);
+  check('About has a close button in its corner; closing gives the focus back to the opener', x && closedX && focusBack, await evaluate(`document.activeElement?.id || document.activeElement?.tagName`));
+  await key('F1', 'F1');
+  await waitFor(`document.getElementById('dlg-about').open`, 2000);
+  const r = await evaluate(`(() => { const b = document.getElementById('dlg-about').getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; })()`);
+  await mouseAt('mousePressed', r.l + 30, r.t + 30);
+  await page('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8, y: 8, button: 'left' });
+  await mouseAt('mouseReleased', 8, 8);
+  await sleep(200);
+  const stillOpen = await evaluate(`document.getElementById('dlg-about').open`);
+  await mouseAt('mousePressed', 8, 8);
+  await mouseAt('mouseReleased', 8, 8);
+  const backdropClosed = await waitFor(`!document.getElementById('dlg-about').open`, 1500);
+  check('a click on the backdrop closes About; a drag that starts inside does not', stillOpen && backdropClosed, JSON.stringify({ stillOpen, backdropClosed }));
+  await key('F1', 'F1');
+  await waitFor(`document.getElementById('dlg-about').open`, 2000);
+  const tabs = await evaluate(`[...document.querySelectorAll('#dlg-about [role=tab]')].map(t => t.textContent)`);
+  await click('#about-tab-running');
+  const running = await waitFor(`!!document.getElementById('about-diagnostics') && /Approvals/.test(document.getElementById('about-panel').textContent)`, 3000);
+  await shot('10-about-running.png');
+  const diag = await evaluate(`(async () => { const { diagnosticsText } = await import('/lib/diagnostics.js'); const c = window.__twinlet.ctx; return diagnosticsText({ studio: '0.1.0', contracts: 1, conn: c.store.state.conn, status: c.store.state.status, address: location.origin + '/?s=secret-token', dataDir: '/home/someone/.local/share/twinlet', user: 'someone' }, c.t).text; })()`);
+  check('About: Overview / What\'s running / Licences tabs; diagnostics leave out paths, user and tokens', tabs.length === 3 && running && !/someone|secret-token/.test(diag) && /Left out:/.test(diag), JSON.stringify(tabs));
+  await key('Escape', 'Escape');
+  check('Esc closes About', await waitFor(`!document.getElementById('dlg-about').open`, 1500));
+  await click('#btn-settings');
+  await waitFor(`document.getElementById('dlg-settings').open`, 3000);
+  const sx = await evaluate(`!!document.querySelector('#dlg-settings .dlg-x')`);
+  await mouseAt('mousePressed', 8, 8);
+  await mouseAt('mouseReleased', 8, 8);
+  check('Settings has the corner × and closes from the backdrop too', sx && await waitFor(`!document.getElementById('dlg-settings').open`, 1500));
+
+  // The list keeps its place (owner item 2): 60 devices, unfold one, focus a row, scroll down, push telemetry for
+  // all of them, wait past the repaint throttle: same scroll position, same focused row, the row still unfolded.
+  await evaluate(`(() => {
+    const s = window.__twinlet.store;
+    s.update(['devices', 'telemetry'], (st) => {
+      for (let i = 0; i < 60; i++) {
+        const id = 'scroll-' + String(i).padStart(2, '0');
+        st.devices.set(id, { id, name: 'Scroll test ' + String(i).padStart(2, '0'), kind: 'sim', simulated: true, status: 'online', transport: { type: 'sim' }, metrics: [{ key: 'temp', unit: 'C', kind: 'number' }], commands: [], created_at: 1, last_seen: Date.now() });
+      }
+    });
+  })()`);
+  await sleep(300);
+  await evaluate(`window.__twinlet.ctx.sidebar.collapseAll()`);
+  await click('[data-fk="device:scroll-10:head"]');
+  await evaluate(`document.querySelector('[data-fk="device:scroll-10:head"]').focus()`);
+  const before = await evaluate(`(() => { const sb = document.getElementById('sidebar'); sb.scrollTop = 900; return sb.scrollTop; })()`);
+  for (let n = 0; n < 4; n++) {
+    await evaluate(`window.__twinlet.store.notify('telemetry.sample', { samples: [...window.__twinlet.store.state.devices.keys()].filter(k => k.startsWith('scroll-')).map((k, i) => ({ device_id: k, metric: 'temp', value: 20 + Math.random() * 5, ts: Date.now() })) })`);
+    await sleep(450);
+  }
+  await sleep(1200);
+  const after = await evaluate(`({ top: document.getElementById('sidebar').scrollTop, focus: document.activeElement?.dataset?.fk || null, open: document.querySelector('[data-fk="device:scroll-10:head"]').getAttribute('aria-expanded') })`);
+  check('telemetry repaints keep the device list\'s scroll position, focus and unfolded rows', before > 300 && after.top === before && after.focus === 'device:scroll-10:head' && after.open === 'true', JSON.stringify({ before, ...after }));
+  await shot('11-list-after-telemetry.png');
+  await evaluate(`(() => { const s = window.__twinlet.store; s.update(['devices'], (st) => { for (const k of [...st.devices.keys()]) if (k.startsWith('scroll-')) st.devices.delete(k); }); })()`);
+
+  // Commands (owner item 5) against mock-control, which answers command.send with approval_required first: the
+  // control says "Waiting for your approval…", the sheet opens, Approve sends it again and the line says it is done.
+  // The contract example's device (desk-sensor, led {on: bool}) is added to the page's store: mock-control answers
+  // exactly that command.send from contracts/examples/control-calls.json.
+  await evaluate(`window.__twinlet.store.update(['devices'], (st) => st.devices.set('desk-sensor', { id: 'desk-sensor', name: 'Desk sensor', kind: 'arduino', simulated: false, board: 'esp32:esp32:esp32', transport: { type: 'serial', port: '/dev/ttyUSB0' }, status: 'online', metrics: [{ key: 'temp', unit: 'C', kind: 'number' }], commands: [{ name: 'led', args: { on: 'bool' } }, { name: 'cue', args: { name: 'string' } }, { name: 'brightness', args: { percent: 'int' } }, { name: 'identify' }], created_at: 1, last_seen: Date.now() }))`);
+  const target = { id: 'desk-sensor', cmd: 'led' };
+  {
+    await evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: ${JSON.stringify(target.id)} })`);
+    await waitFor(`!!document.querySelector('[data-fk="cmd:${target.id}:${target.cmd}"]')`, 3000);
+    await click(`[data-fk="cmd:${target.id}:${target.cmd}"]`);
+    const waiting = await waitFor(`/Waiting for your approval/.test(document.querySelector('[data-fk="cmd-status:${target.id}:${target.cmd}"]')?.textContent || '') && document.getElementById('approval-sheet').open`, 4000);
+    await shot('12-command-waiting.png');
+    await sleep(900);
+    await click('#approval-approve');
+    const done = await waitFor(`/Done/.test(document.querySelector('[data-fk="cmd-status:${target.id}:${target.cmd}"]')?.textContent || '')`, 5000);
+    check('a command that needs approval says so in words, opens the sheet, and reports when it is done', waiting && done, await evaluate(`document.querySelector('[data-fk="cmd-status:${target.id}:${target.cmd}"]')?.textContent`));
+    await shot('13-command-done.png');
+  }
+  const forms = await evaluate(`({ text: !!document.querySelector('[data-fk="arg:desk-sensor:cue:name"]')?.matches('input[type=text]'), range: !!document.querySelector('[data-fk="arg:desk-sensor:brightness:percent:slider"]'), sw: document.querySelector('[data-fk="cmd:desk-sensor:led"]')?.getAttribute('role'), btn: document.querySelector('[data-fk="cmd:desk-sensor:identify"]')?.tagName })`);
+  check('command controls follow the argument types (text, 0–100 slider, switch, button)', forms.text && forms.range && forms.sw === 'switch' && forms.btn === 'BUTTON', JSON.stringify(forms));
+  await evaluate(`window.__twinlet.ctx.select(null); window.__twinlet.store.update(['devices'], (st) => st.devices.delete('desk-sensor'))`);
+}
+
 const decideCalls = () => evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'approval.decide').map(e => e.params.decision)`);
 
 // ---- Serial monitor, second pass: marks, Find, plot, per-line tools, layout per port, contrast, small windows ----
@@ -360,6 +455,8 @@ try {
   await shot('06-settings.png');
   await key('Escape', 'Escape');
   await waitFor(`!document.getElementById('dlg-settings').open`, 2000);
+
+  await thirdPass();
 
   // Visual only (state injected from the page, not from the daemon): the first-run doors and a light theme.
   await evaluate(`(() => { const s = window.__twinlet.store; s.update(['status', 'devices'], (st) => { st.status = { ...(st.status || {}), first_run: true }; st.devices.clear(); }); })()`);
