@@ -132,10 +132,12 @@ export function createApprovals(ctx) {
    * Runs a control-API call that may answer `approval_required`: shows the sheet, waits for the person, then
    * repeats the call with the approval id (03-mcp.md § approval).
    */
-  async function act(method, params = {}) {
+  async function act(method, params = {}, { onWaiting } = {}) {
     let result = await ctx.rpc.call(method, params);
     if (!isApprovalRequired(result)) return result;
     const a = result.approval;
+    // The caller can say so where the person is looking ("Waiting for your approval…").
+    try { onWaiting?.(a); } catch { /* display only */ }
     const wait = new Promise((resolve, reject) => {
       if (!waiters.has(a.id)) waiters.set(a.id, []);
       waiters.get(a.id).push({ resolve, reject });
@@ -151,5 +153,8 @@ export function createApprovals(ctx) {
     return result;
   }
 
-  return { act, render, pending };
+  /** Brings the sheet back (after Esc) for a request that is still waiting. */
+  function reopen() { dismissed = new Set(); render(); }
+
+  return { act, render, pending, reopen };
 }
