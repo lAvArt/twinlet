@@ -148,6 +148,7 @@ try {
     perf.real = await b.evaluate(`window.__twinlet.ctx.mapIsReal`);
     perf.renderer = await b.evaluate(`(() => { const c = document.createElement('canvas').getContext('webgl2'); if (!c) return 'none'; const e = c.getExtension('WEBGL_debug_renderer_info'); return e ? c.getParameter(e.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER); })()`);
     perf.devices = await b.evaluate(`window.__twinlet.store.state.devices.size`);
+    await b.page('HeapProfiler.collectGarbage', {});
     perf.heap_before_mb = await b.evaluate(`performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null`);
     perf.orbit = await b.evaluate(`(async () => {
       const m = window.__twinlet.ctx.map;
@@ -170,6 +171,7 @@ try {
         p50_ms: +gaps[Math.floor(gaps.length * 0.5)].toFixed(1), p95_ms: +gaps[Math.floor(gaps.length * 0.95)].toFixed(1) };
     })()`);
     perf.idle_fps = await b.evaluate(`new Promise((done) => { let n = 0; const t0 = performance.now(); const f = (t) => { n++; if (t - t0 < 2000) requestAnimationFrame(f); else done(+(n / ((t - t0) / 1000)).toFixed(1)); }; requestAnimationFrame(f); })`);
+    await b.page('HeapProfiler.collectGarbage', {});
     perf.heap_after_mb = await b.evaluate(`performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null`);
     perf.label_layout_ms = await b.evaluate(`window.__twinlet.ctx.map.ext?.stats ? window.__twinlet.ctx.map.ext.stats() : null`);
     console.log('perf', JSON.stringify(perf));

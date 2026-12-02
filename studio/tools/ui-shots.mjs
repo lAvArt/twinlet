@@ -184,6 +184,10 @@ try {
       await layout(DEFAULT_LAYOUT);
       // Find with next/previous, two marks, the marks menu open.
       await evaluate(`(() => { const v = window.__twinlet.ctx.serialView; v.search('hum=37', { find: true, step: 3 }); })()`);
+      // Start from no marks (the previous theme's run left one on the same line).
+      await menuOpen('marks', true);
+      await evaluate(`document.querySelector('[data-fk="marks-clear"]')?.click()`);
+      await menuOpen('marks', false);
       await evaluate(`(() => { const s = window.__twinlet.store; const ls = s.state.serial.get('/dev/ttyACM0').lines; const v = window.__twinlet.ctx.serialView;
         document.querySelector('.log').focus(); v.mark(); })()`);
       await evaluate(`(() => { const s = window.__twinlet.store; const ls = s.state.serial.get('/dev/ttyACM0').lines; const v = window.__twinlet.ctx.serialView;

@@ -981,7 +981,7 @@ export function mountSerial(ctx) {
       h('button', { type: 'button', class: 'mark-go', dataset: { fk: `mark:${m.key}` }, title: t('serial.mark_go'), onclick: () => jumpTo(m.key) },
         h('span', { class: 'ts mono', text: clockText(m.ts) }), h('span', { class: 'mono mt', text: m.text || '—' })),
       h('button', { type: 'button', class: 'ghost small icon', 'aria-label': t('serial.mark_remove', clockText(m.ts)), title: t('serial.mark_remove', clockText(m.ts)), text: '×', onclick: () => toggleMarkKey(m.key) })))));
-    marksBody.appendChild(h('button', { type: 'button', class: 'ghost small', dataset: { fk: 'marks-clear' }, text: t('serial.marks_clear'), onclick: () => { marks.delete(selected); for (const n of logEl?.querySelectorAll('.marked') || []) n.classList.remove('marked'); renderMarks(); } }));
+    marksBody.appendChild(h('button', { type: 'button', class: 'ghost small', dataset: { fk: 'marks-clear' }, text: t('serial.marks_clear'), onclick: () => { marks.delete(selected); for (const n of logEl?.querySelectorAll('.marked') || []) n.classList.remove('marked'); renderMarks(); renderStatus(); } }));
   }
 
   function lineByKey(key) {
@@ -996,6 +996,7 @@ export function mountSerial(ctx) {
     const on = list.some((m) => m.key === key);
     logEl?.querySelector(kSel(key))?.classList.toggle('marked', on);
     renderMarks();
+    renderStatus(); // the status bar shows the count too
     ctx.toaster.toast({ title: on ? t('serial.marked', clockText(line.ts)) : t('serial.unmarked', clockText(line.ts)), ms: 1800 });
   }
 

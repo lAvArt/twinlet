@@ -19,9 +19,10 @@
 ## Commands that pass
 
 ```
-node --test studio/test/                      # 93 tests
-studio/test/e2e.sh                            # 21 checks, screenshots in studio/test/out/
-studio/tools/ui-shots.sh [--tag before|after] # Serial drawer + device list, dark/light, into docs/qa/out/ui/
+node --test studio/test/ studio/map/test/     # 128 + 32 tests
+studio/test/e2e.sh                            # 65 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
+studio/tools/ui-shots.sh [--tag before|after] # Serial drawer, sketch drawer + device list, dark/light, into docs/qa/out/ui/
+studio/tools/map-shots.sh [--tag T]           # map scenes, styles, plan view, frame rate, into docs/qa/out/ui/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
 ```
 
@@ -41,6 +42,64 @@ assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, libr
 - Drawer: resizable from its top edge (mouse or keyboard), Maximise/Restore, size remembered (`app.js`).
 - `ctx.serialView` / `ctx.sidebar` expose `select`, `setExpanded`, `expandAll`, `collapseAll` for the e2e test and the
   screenshot tool.
+
+## Second UI pass (2026-12-02): the map
+
+- **Palette from the theme** (`map/style.js` `mapPalette`): ground tinted by the accent, the theme's own green/blue
+  for parks and water, roads from `line`, buildings from `raised` with a four-stop height gradient, wall gradient,
+  blurred ground outline as contact shadow, sky/horizon/fog and light tinted by the accent, glow strength from the
+  accent's saturation. Triggered contexts: hatch (fades with zoom), `bad` outline and glow; selected context: accent
+  glow. Contrast checks in `map/test/style.test.mjs` over seven themes (labels 4.5:1, markers/alerts 3:1, roads).
+- **Map styles** (`lib/mapstyle.js`): Theme, Tonal, Neon, Blueprint, Paper are Theme → Theme transforms of the live
+  tokens, handed to the view with the bridge's own `setTheme`, so any Omarchy theme and every live change restyles
+  the map; remembered in localStorage (`twinlet.map`). Same checks per preset (`test/mapstyle.test.js`).
+- **Labels** (`map/labels.js`, used by the 3D view and the plan view): greedy placement by priority (alert >
+  selected > hovered > rest), full / short value chip / none, ordinary labels start short below zoom 14, obstacles
+  are the attribution, anything with `data-map-obstacle` next to the map, and every marker (a label never covers
+  another marker). Measured: 0.64 ms per layout with 18 devices + 3 contexts under SwiftShader.
+- **Markers**: disc / ring / dotted / dashed / `s` / alert diamond with a slow halo (still ring under reduced
+  motion) / focus ring with glow. Fresh telemetry flashes the value instead of a ring. Only the label and the mark
+  catch the pointer. Selecting a device outside the middle of the view eases the camera to it (zoom/tilt kept).
+- **Chrome** (`ui/mapchrome.js`, bridge calls only): toolbar (zoom, compass = reset north, 2D/3D, fit all, layers
+  and style panel, legend), scale bar, legend, first-use hint (gone after the first map interaction, remembered),
+  area/model load failure banner with Try again, plan-view note, empty map card (Search a place → `map.search` →
+  `map.fetch_area`; Load the demo → `workspace.import {path: "demo", mode: "merge"}` through the approval path;
+  offline makes the demo the main action; a strip instead of a card when devices are already placed). Keys N T A
+  1 2 3 S G (Shortcuts sheet + mouse/touchpad note). `ctx.mapChrome` is exposed for tests and tools.
+- **Plan view** (`lib/map-stub.js`, no WebGL): same palette, markers, hatch and label declutter; drag to pan, wheel to
+  zoom (512-px tile zoom convention, like MapLibre); turn and tilt disabled in the toolbar.
+- **Not in the bridge** (requests M1–M6 in `docs/design/10-requests-UI2.md`): layer visibility and `project` are
+  `view.ext` (feature-detected); no stale state or accuracy in `ViewDevice`, so no stale marker or accuracy halo;
+  `cameraChanged` only on move end, so the compass catches up when a drag ends.
+- **Inspector**: empty state with keys, no blank sparkline box, rule sentence in a card. `--bad-text`/`--warn-text`
+  tokens (4.5:1) for words in the alert/warning colours.
+
+Commands: `studio/tools/map-shots.sh [--tag T] [--only overview,crowded,selected,empty,presets,perf,stub] [--size
+WxH] [--perf FILE]` (map screenshots + frame rate); `studio/tools/map-e2e.mjs` runs inside `studio/test/e2e.sh`.
+
+Performance (`map-shots --only perf`: headless Chromium, SwiftShader CPU rendering, 1440×900, demo + 12 extra
+devices, JS heap read after a forced GC; two runs each, same machine, d387f1f vs this pass): orbit with one jumpTo
+per frame 12.5 / 9.9 fps before vs 11.3 / 7.8 fps after; idle 52 / 47 vs 51 / 45 fps; heap 13.4 → 14.4 MB before vs
+14.1 → 15.0 MB after (+0.7 MB: label sizes, chrome DOM). Label layout 0.57–0.84 ms per pass. Under SwiftShader the
+frame time is all emulated GPU work, and sky/fog and wall gradients add fragment work there, so the after runs are
+somewhat slower and noisy; **60 fps on a real GPU is not verified** (no GPU in headless runs, and no window may be
+opened on the desktop). Figures: `docs/qa/out/ui/after2-map-perf.json`.
+
+## Second UI pass (2026-12-02): the serial monitor and the sketch drawer
+
+- `lib/monitor.js` (mirrored in the plugin's `lib/model.js`, `tests/plugin/parity-test.mjs` 41 checks): ESP32
+  boot-ROM line kind, time column (clock / since first / since previous), hex bytes, wrong-speed hint (`garbleScore`,
+  suggests 9600 / 74880 / 57600; trying one only reopens the port), find with next/previous and "n of m", marks,
+  plot series on one time axis, per-port layout.
+- `ui/serial.js`: Log / Plot modes (legend toggles series, zoom by buttons, wheel or + −, moving back pauses, one or
+  shared scale, read-out under the pointer); Filter vs Find; marks (Ctrl+M, menu, jump back); line cursor (↑ ↓, C or
+  Enter copies, M marks) and Copy/Mark beside the hovered line; More menu (wrap, hex, time column, boot lines dimmed
+  or folded, live values, Save, Clear); suggestion bar ("Make this a device", speed hint); sent lines tinted with a
+  bar; layout remembered per adapter; one toolbar row at 1280×720. The status bar counts marks.
+- Plugin Serial tab: boot lines dimmed and the same speed hint. Sketch drawer: one-row bar, empty states, serial
+  column header, striped bar for a job without a percentage.
+- No DTR/RTS indicator: the contract does not expose the line state (request S1 in `docs/design/10-requests-UI2.md`,
+  with S2–S4).
 
 ## Stubbed or interim
 
