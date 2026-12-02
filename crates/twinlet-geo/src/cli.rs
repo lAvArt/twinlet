@@ -10,6 +10,10 @@
 //! twinlet geo import-obj <file.obj> --out <dir> [--id ID] [--name NAME] [--up y|z] [--scale K]
 //! twinlet geo query --bbox W,S,E,N          # print the Overpass query for a box (no network)
 //! twinlet geo call <method> ['<json params>']   # run one geo control method in-process
+//! twinlet geo city fetch <raw-dir>              # download the city demo's recorded day (network, polite)
+//! twinlet geo city list <raw-dir>               # brokers: listed, reporting that day, kept (no network)
+//! twinlet geo city pack <raw-dir> --out <city-pack.json>
+//! twinlet geo city workspace <city-pack.json> --out <dir>   # the folder `workspace.import` loads
 //! ```
 
 use std::path::PathBuf;
@@ -90,6 +94,34 @@ enum Cmd {
     },
     /// Run one geo control-API method with the environment's TWINLET_HOME / XDG paths.
     Call { method: String, params: Option<String> },
+    /// The Newcastle city demo (see `demo/city/README.md`).
+    #[command(subcommand)]
+    City(CityCmd),
+}
+
+#[derive(Subcommand, Debug)]
+enum CityCmd {
+    /// Download the sensor list and the recorded day into <raw> (only what is missing; one request at a time).
+    Fetch {
+        raw: PathBuf,
+        /// API base (default: the public API, or TWINLET_OBSERVATORY_API).
+        #[arg(long)]
+        api: Option<String>,
+    },
+    /// Print the broker inventory of a raw directory: listed, reporting that day, kept.
+    List { raw: PathBuf },
+    /// Build the compact city pack from a raw directory.
+    Pack {
+        raw: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Write the workspace folder (workspace.json + replay/*.csv) from a city pack.
+    Workspace {
+        pack: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 fn parse_bbox(s: &str) -> Result<Bounds, String> {
@@ -139,6 +171,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         }
     };
     match cli.cmd {
+        Cmd::City(c) => city(c).await,
         Cmd::Convert {
             input,
             out,
@@ -265,6 +298,64 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                     ExitCode::FAILURE
                 }
             }
+        }
+    }
+}
+
+async fn city(c: CityCmd) -> ExitCode {
+    use crate::city;
+    match c {
+        CityCmd::Fetch { raw, api } => {
+            let mut opts = city::FetchOptions::new(twinlet_proto::VERSION);
+            if let Some(a) = api {
+                opts.api = a.trim_end_matches('/').to_string();
+            }
+            let cancel = twinlet_proto::CancellationToken::new();
+            let r = city::fetch(&opts, &raw, &cancel, |s| {
+                eprintln!("[{}/{}] {}", s.done, s.total, s.line)
+            })
+            .await;
+            match r {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(e),
+            }
+        }
+        CityCmd::List { raw } => match city::build_pack(&raw, &city::api_base()) {
+            Ok(p) => {
+                print!("{}", city::inventory(&p));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        CityCmd::Pack { raw, out } => match city::build_pack(&raw, &city::api_base()) {
+            Ok(p) => {
+                let mut t = serde_json::to_string(&p).expect("pack serialises");
+                t.push('\n');
+                if let Err(e) = std::fs::write(&out, t) {
+                    return fail(ApiError::internal(format!("{}: {e}", out.display())));
+                }
+                eprintln!("{}: {} sensors", out.display(), p.sensors.len());
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        CityCmd::Workspace { pack, out } => {
+            let p: city::Pack = match std::fs::read(&pack).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+                Some(p) => p,
+                None => return fail(readers::unreadable(&pack, "not a city pack")),
+            };
+            let wf = city::workspace(&p);
+            if let Err(e) = city::write_workspace(&out, &wf, &p) {
+                return fail(ApiError::internal(format!("{}: {e}", out.display())));
+            }
+            eprintln!(
+                "{}: {} devices, {} contexts, {} rules",
+                out.display(),
+                wf.workspace["devices"].as_array().map_or(0, Vec::len),
+                wf.workspace["contexts"].as_array().map_or(0, Vec::len),
+                wf.workspace["rules"].as_array().map_or(0, Vec::len)
+            );
+            ExitCode::SUCCESS
         }
     }
 }

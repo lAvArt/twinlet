@@ -10,6 +10,7 @@
 //! pipeline and `04-data-model.md` § On disk; the layer format and height rule are
 //! `contracts/viewer/layers.schema.json`.
 
+pub mod city;
 pub mod cli;
 pub mod config;
 pub mod layers;
