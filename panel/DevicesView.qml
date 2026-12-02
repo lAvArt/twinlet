@@ -8,12 +8,15 @@ import qs.Commons
 import qs.Ui
 import "../lib/model.js" as Model
 
-// The Devices tab: one dense line per device (state, name, connection, the
-// first live value, age) and per context (state mark, members). A click, Enter
-// or → unfolds a row: every value, board, connection, firmware, commands,
-// rules, recent log lines and the map. ← or Esc folds it. A device that needs a
-// look (a triggered rule, waiting for approval, offline) keeps its mark and its
-// edge while folded. With no devices yet, the three first-run doors.
+// The Devices tab, built like the studio's rail (docs/design/11-studio-ia.md):
+// one list at a time, Devices | Contexts with counts (L switches), filter chips
+// (All, Online, Alerts, Real, Simulated), one dense line per device (state,
+// name, connection, the first live value, age) or per context (state mark,
+// members). The panel has no inspector, so a click, Enter or → unfolds a row,
+// in the inspector's order: the needs-a-look line, the values, the primary
+// actions (lib/model.js primaryActions, the studio's rule), the other commands,
+// details, rules, recent log lines and the map. ← or Esc folds it. With no
+// devices yet, the three first-run doors.
 Column {
   id: root
   property var host: null
@@ -42,7 +45,31 @@ Column {
     return m
   }
   readonly property var blankDevice: ({ id: "", name: "", glyph: "", statusKey: "status.offline", status: "offline", simulated: false, values: "", firstValue: "", lastSeen: 0, age: null,
-    commands: [], metrics: [], board: "", transport: "", where: "", firmware: "", placed: false, badge: "", attention: { flag: false, reasons: [], mark: "" } })
+    commands: [], metrics: [], board: "", transport: "", where: "", firmware: "", placed: false, badge: "", attention: { flag: false, reasons: [], mark: "" }, primary: [], chips: {} })
+  readonly property bool onDevices: !root.host || root.host.listTab === "devices"
+  readonly property var chipCounts: {
+    var c = { all: 0, online: 0, alerts: 0, real: 0, simulated: 0 }
+    var all = root.service ? Model.deviceRows(root.service.devices, {}, 0, null, root.service.rules) : []
+    for (var i = 0; i < all.length; i++) for (var k in c) if (all[i].chips[k]) c[k]++
+    return c
+  }
+
+  // A primary action from the row: a button sends at once, a toggle sends what it says; a chooser needs the
+  // studio's list of values, so it opens the studio on this device.
+  function runPrimary(row, a) {
+    var cmd = null
+    for (var i = 0; i < row.commands.length; i++) if (row.commands[i].name === a.name) cmd = row.commands[i]
+    if (!cmd) return
+    if (a.kind === "button") run(row, cmd, null)
+    else if (a.kind === "toggle") { var args = {}; args[a.arg] = a.next; run(row, cmd, args) }
+    else root.service.call("studio.open", { view: "map", device_id: row.id }, null, "studio.open")
+  }
+  function primaryText(a) {
+    if (!root.host) return ""
+    if (a.kind === "toggle") return root.host.t(a.next ? "device.turnOn" : "device.turnOff").arg(a.title)
+    if (a.kind === "choose") return root.host.t("device.choose").arg(a.title).arg(a.current || "")
+    return a.title
+  }
   readonly property var blankContext: ({ id: "", name: "", parts: [], total: 0, online: 0, hasSummary: false, triggered: false, mark: "", memberCount: 0, members: [], candidates: [], details: [], rules: [] })
   function syncKeys(model, keys) {
     var before = []
@@ -100,6 +127,7 @@ Column {
 
   // A context member was clicked: select that device's row and unfold it.
   function selectDevice(id) {
+    root.host.listTab = "devices"
     for (var i = 0; i < root.rows.length; i++) {
       if (root.rows[i].id === id) { root.host.deviceIndex = i; root.host.setDeviceExpanded(id, true); return }
     }
@@ -220,18 +248,35 @@ Column {
     }
   }
 
-  // ---- Heading: count and expand all / collapse all ----
+  // ---- Heading: Devices | Contexts (one list at a time) and expand all / collapse all ----
   Item {
     width: parent.width
     height: allButton.implicitHeight
-    visible: root.rows.length > 0 || root.contextRows.length > 0
-    PlainText {
+    visible: !!root.service && (root.service.devices.length > 0 || root.contextRows.length > 0)
+    Row {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      text: root.host ? root.host.t("tab.devices") + "  " + root.host.num(root.rows.length) : ""
-      color: root.host ? root.host.dim : "white"
-      font.family: root.host ? root.host.uiFont : Style.font.family
-      font.pixelSize: Style.font.caption
+      spacing: Style.space(2)
+      Button {
+        text: root.host ? root.host.t("tab.devices") + "  " + root.host.num(root.service ? root.service.devices.length : 0) : ""
+        selected: root.onDevices
+        foreground: root.host ? root.host.fg : "white"
+        fontFamily: root.host ? root.host.uiFont : Style.font.family
+        fontSize: Style.font.bodySmall
+        onClicked: root.host.setListTab("devices")
+        Accessible.role: Accessible.PageTab
+        Accessible.name: text
+      }
+      Button {
+        text: root.host ? root.host.t("list.contexts") + "  " + root.host.num(root.contextRows.length) : ""
+        selected: !root.onDevices
+        foreground: root.host ? root.host.fg : "white"
+        fontFamily: root.host ? root.host.uiFont : Style.font.family
+        fontSize: Style.font.bodySmall
+        onClicked: root.host.setListTab("contexts")
+        Accessible.role: Accessible.PageTab
+        Accessible.name: text
+      }
     }
     Button {
       id: allButton
@@ -242,6 +287,30 @@ Column {
       fontSize: Style.font.caption
       onClicked: root.host.toggleAllExpanded()
       Accessible.name: text
+    }
+  }
+
+  // ---- Filter chips (the studio's rail has the same; lib/model.js chipMatches) ----
+  Flow {
+    width: parent.width
+    spacing: Style.space(4)
+    visible: root.onDevices && !!root.service && root.service.devices.length > 0
+    Repeater {
+      model: Model.FILTER_CHIPS
+      Button {
+        required property string modelData
+        readonly property bool on: !!root.host && root.host.deviceChip === modelData
+        text: root.host ? root.host.t("chip." + modelData) + (modelData !== "all" && root.chipCounts[modelData] ? "  " + root.host.num(root.chipCounts[modelData]) : "") : ""
+        selected: on
+        bordered: true
+        foreground: root.host ? root.host.fg : "white"
+        fontFamily: root.host ? root.host.uiFont : Style.font.family
+        fontSize: Style.font.caption
+        onClicked: { root.host.deviceChip = on && modelData !== "all" ? "all" : modelData; root.host.deviceIndex = 0 }
+        Accessible.role: Accessible.RadioButton
+        Accessible.checked: on
+        Accessible.name: text
+      }
     }
   }
 
@@ -256,6 +325,7 @@ Column {
       readonly property var modelData: root.deviceById[key] || root.blankDevice
       readonly property bool selected: !!root.host && index === root.host.deviceIndex
       readonly property bool expanded: !!root.host && root.host.isDeviceExpanded(modelData.id)
+      visible: root.onDevices
       width: root.width
       height: head.height + (expanded ? detail.implicitHeight + Style.space(8) : 0)
       radius: Style.cornerRadius
@@ -430,12 +500,34 @@ Column {
           font.family: root.host.uiFont
           font.pixelSize: Style.font.caption
         }
+        // The primary actions first (at most three), as in the studio's inspector.
         Flow {
           width: parent.width
           spacing: Style.space(4)
-          visible: row.modelData.commands.length > 0
+          visible: row.modelData.primary.length > 0
           Repeater {
-            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "button" }) : []
+            model: row.expanded ? row.modelData.primary : []
+            Button {
+              required property var modelData
+              required property int index
+              text: root.primaryText(modelData)
+              selected: index === 0 && modelData.kind === "button"
+              foreground: root.host.fg
+              fontFamily: root.host.uiFont
+              fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: root.runPrimary(row.modelData, modelData)
+              Accessible.name: text
+            }
+          }
+        }
+        // The other commands without a form.
+        Flow {
+          width: parent.width
+          spacing: Style.space(4)
+          visible: row.modelData.commands.length > row.modelData.primary.length
+          Repeater {
+            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "button" && !row.modelData.primary.some(function(p) { return p.name === c.name }) }) : []
             Button {
               required property var modelData
               text: modelData.label
@@ -449,7 +541,7 @@ Column {
           }
           // One on/off argument: two buttons, "led on" and "led off".
           Repeater {
-            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "switch" }).reduce(function(a, c) { return a.concat([{ cmd: c, on: true }, { cmd: c, on: false }]) }, []) : []
+            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "switch" && !row.modelData.primary.some(function(p) { return p.name === c.name }) }).reduce(function(a, c) { return a.concat([{ cmd: c, on: true }, { cmd: c, on: false }]) }, []) : []
             Button {
               required property var modelData
               text: modelData.cmd.label + " " + (modelData.on ? root.host.t("value.on") : root.host.t("value.off"))
@@ -525,15 +617,23 @@ Column {
   }
 
   PlainText {
-    visible: root.rows.length === 0 && !root.doorsShown
-    text: root.host ? (root.host.deviceFilter !== "" ? root.host.t("devices.noMatch") : root.host.t("devices.empty")) : ""
+    visible: root.onDevices && root.rows.length === 0 && !root.doorsShown
+    text: root.host ? (root.host.deviceFilter !== "" || root.host.deviceChip !== "all" ? root.host.t("devices.noMatch") : root.host.t("devices.empty")) : ""
     color: root.host ? root.host.dim : "white"
     font.family: root.host ? root.host.uiFont : Style.font.family
     font.pixelSize: Style.font.body
   }
 
   // ---- Contexts ----
-  PanelSeparator { width: parent.width; foreground: root.host ? root.host.fg : "white"; visible: root.contextRows.length > 0 }
+  PlainText {
+    width: parent.width
+    wrapMode: Text.Wrap
+    visible: !root.onDevices && root.contextRows.length === 0
+    text: root.host ? root.host.t("contexts.empty") : ""
+    color: root.host ? root.host.dim : "white"
+    font.family: root.host ? root.host.uiFont : Style.font.family
+    font.pixelSize: Style.font.body
+  }
 
   Repeater {
     model: contextKeys
@@ -543,9 +643,10 @@ Column {
       required property string key
       required property int index
       readonly property var modelData: root.contextById[key] || root.blankContext
-      readonly property int listIndex: root.rows.length + index
+      readonly property int listIndex: index
       readonly property bool selected: !!root.host && listIndex === root.host.deviceIndex
       readonly property bool expanded: !!root.host && root.host.isContextExpanded(modelData.id)
+      visible: !root.onDevices
       readonly property string partsText: modelData.parts.map(function(p) {
         return p.kind === "avg" ? root.host.t("context.avg").arg(p.metric).arg(p.value) : root.host.t("context.last").arg(p.metric).arg(p.value)
       }).join(" · ")

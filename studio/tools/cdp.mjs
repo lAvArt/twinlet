@@ -90,7 +90,9 @@ export async function launch({ chromium = 'chromium', width = 1440, height = 900
     writeFileSync(file, Buffer.from(data, 'base64'));
     return file;
   };
-  const box = (selector) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.x + r.width/2, y: r.y + r.height/2, w: r.width, h: r.height}; })()`);
+  // Scrolled into the middle first: a click outside the viewport (a long inspector) lands nowhere, and one at the
+  // bottom edge can land on a toast.
+  const box = (selector) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return {x: r.x + r.width/2, y: r.y + r.height/2, w: r.width, h: r.height}; })()`);
   const click = async (selector) => {
     const b = await box(selector);
     if (!b) throw new Error(`no element ${selector}`);

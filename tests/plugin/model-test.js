@@ -631,4 +631,31 @@ test("the devices tab keeps its delegates: keyed ListModels, never a Repeater ov
   assert.ok(!/model: root\.rows\b/.test(qml) && !/model: root\.contextRows\b/.test(qml))
 })
 
+// Fourth pass (docs/design/11-studio-ia.md): the panel's rows carry the studio's primary actions and filter chips;
+// the Devices tab shows one list at a time with chips; the header's Workspace entries open the studio.
+test("devices: rows carry the primary actions and the filter chips they pass", () => {
+  const bench = { id: "bench-board", name: "Bench board", status: "online", simulated: false, commands: [{ name: "cue", args: { name: "string" } }, { name: "brightness", args: { percent: "int" } }, { name: "led", args: { on: "bool" } }, { name: "identify" }] }
+  const latest = M.applySamples({}, [{ device_id: "bench-board", metric: "led", ts: 1, value: true }, { device_id: "bench-board", metric: "cue", ts: 1, value: "heartbeat" }])
+  const [row] = M.deviceRows([bench], latest, 2, {}, [])
+  assert.deepStrictEqual(row.primary.map((a) => [a.kind, a.name, a.title]), [["button", "identify", "Identify"], ["choose", "cue", "Cue"], ["toggle", "led", "LED"]])
+  assert.strictEqual(row.primary[2].next, false)
+  assert.deepStrictEqual(row.chips, { all: true, online: true, alerts: false, real: true, simulated: false })
+  const [pending] = M.deviceRows([{ id: "p", status: "pending" }], {}, 0, {}, [])
+  assert.strictEqual(pending.chips.alerts, true)
+  for (const k of ["chip.all", "chip.online", "chip.alerts", "chip.real", "chip.simulated", "list.contexts", "contexts.empty", "device.turnOn", "device.turnOff", "device.choose", "shortcuts.list"]) assert.ok(en[k], k)
+})
+
+test("panel: one list at a time with chips, primary actions first, and a Workspace menu that opens the studio", () => {
+  const dv = read("panel/DevicesView.qml")
+  const pq = read("Panel.qml")
+  assert.ok(/model: Model\.FILTER_CHIPS/.test(dv) && /setListTab\("contexts"\)/.test(dv), "Devices | Contexts switch and the chips")
+  assert.ok(/model: row\.expanded \? row\.modelData\.primary : \[\]/.test(dv), "the unfolded row shows the primary actions")
+  assert.ok(/property string listTab: "devices"/.test(pq) && /txt === "l" \|\| txt === "L"/.test(pq), "L switches the list")
+  for (const k of ["workspace.open", "workspace.export", "workspace.demo", "workspace.new", "workspace.newSketch", "workspace.openSketch"]) {
+    assert.ok(pq.includes(`key: "${k}"`), k)
+    assert.ok(en[k], k)
+  }
+  assert.ok(/root\.service\.openStudio\(modelData\.view\)/.test(pq), "each entry opens the studio")
+})
+
 console.log("\nmodel-test: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ", 0 failed"))

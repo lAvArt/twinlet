@@ -89,6 +89,65 @@ export function deviceAttention(device, rules) {
   return { flag: reasons.length > 0, reasons, mark };
 }
 
+// ---- the list's filter chips and the inspector's primary actions (11-studio-ia.md; the panel's lib/model.js has
+// the same rules, held equal by tests/plugin/parity-test.mjs) ----
+
+/** The rail's filter chips, one at a time. */
+export const FILTER_CHIPS = ['all', 'online', 'alerts', 'real', 'simulated'];
+
+/** Does a device pass a filter chip? "alerts": a rule about it is triggered or it waits for approval. */
+export function chipMatches(chip, device, rules) {
+  if (!device || typeof device !== 'object') return false;
+  if (chip === 'online') return device.status === 'online';
+  if (chip === 'alerts') return deviceAttention(device, rules).reasons.some((r) => r === 'rule' || r === 'pending');
+  if (chip === 'real') return device.simulated !== true;
+  if (chip === 'simulated') return device.simulated === true;
+  return true;
+}
+
+const ACRONYMS = ['led', 'rgb', 'pwm', 'ir', 'uv', 'gps', 'adc', 'dac', 'io', 'ota', 'co2', 'usb'];
+const IDENTIFY_LIKE = /^(identify|ident|locate|find_me|blink|wink|ping|beep|flash_led)$/;
+
+/** A command's label as a button says it: the author's label as written, else the name ("led" → "LED", "set_mode" → "Set mode", "cue" → "Cue"). */
+export function commandTitle(cmd) {
+  if (!cmd || typeof cmd !== 'object') return '';
+  if (typeof cmd.label === 'string' && cmd.label.trim()) return cmd.label.trim().slice(0, 40);
+  const words = String(cmd.name || '').replace(/_/g, ' ').trim();
+  if (!words) return '';
+  return words.split(' ').map((w, i) => (ACRONYMS.includes(w.toLowerCase()) ? w.toUpperCase() : i === 0 ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+/**
+ * At most three actions for the inspector's (and the panel's) primary strip, from what the device declares:
+ * a command without arguments (an identify-like one first) → {kind: 'button'}; a command with one text argument →
+ * {kind: 'choose', arg}; a command with one on/off argument → {kind: 'toggle', arg, current, next} where `current` is
+ * what the device last reported (`values[arg]`, else `values[name]`; null when unknown) and `next` what a click sends.
+ * Then more buttons and toggles while there is room. `values` is {metric: latest value}.
+ */
+export function primaryActions(commands, values, max = 3) {
+  const list = (Array.isArray(commands) ? commands : []).filter((c) => c && typeof c === 'object' && typeof c.name === 'string').slice(0, 12);
+  const vals = values && typeof values === 'object' ? values : {};
+  const argsOf = (c) => (c.args && typeof c.args === 'object' ? Object.keys(c.args) : []);
+  const buttons = list.filter((c) => argsOf(c).length === 0);
+  const strings = list.filter((c) => argsOf(c).length === 1 && c.args[argsOf(c)[0]] === 'string');
+  const toggles = list.filter((c) => argsOf(c).length === 1 && c.args[argsOf(c)[0]] === 'bool');
+  buttons.sort((a, b) => (IDENTIFY_LIKE.test(b.name) ? 1 : 0) - (IDENTIFY_LIKE.test(a.name) ? 1 : 0));
+  const out = [];
+  const button = (c) => ({ kind: 'button', name: c.name, title: commandTitle(c), arg: '', current: null, next: null });
+  const choose = (c) => ({ kind: 'choose', name: c.name, title: commandTitle(c), arg: argsOf(c)[0], current: typeof vals[argsOf(c)[0]] === 'string' ? vals[argsOf(c)[0]] : typeof vals[c.name] === 'string' ? vals[c.name] : null, next: null });
+  const toggle = (c) => {
+    const a = argsOf(c)[0];
+    const cur = typeof vals[a] === 'boolean' ? vals[a] : typeof vals[c.name] === 'boolean' ? vals[c.name] : null;
+    return { kind: 'toggle', name: c.name, title: commandTitle(c), arg: a, current: cur, next: cur !== true };
+  };
+  if (buttons[0]) out.push(button(buttons[0]));
+  if (strings[0]) out.push(choose(strings[0]));
+  if (toggles[0]) out.push(toggle(toggles[0]));
+  for (const c of buttons.slice(1)) if (out.length < max) out.push(button(c));
+  for (const c of toggles.slice(1)) if (out.length < max) out.push(toggle(c));
+  return out.slice(0, max);
+}
+
 /** How the device is connected, as a short badge: sim | usb | net | ssh | '' (the words come from i18n). */
 export function transportBadge(device) {
   if (!device) return '';

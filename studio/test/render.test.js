@@ -72,6 +72,7 @@ test('the device list renders hostile names and values literally', () => {
   const list = ctx.el('device-list');
   assert.equal(list.children.length, HOSTILE.length);
   for (const s of HOSTILE) assert.ok(list.textContent.includes(s), s);
+  sidebar.setTab('contexts'); // one list at a time (11-studio-ia.md)
   assert.ok(ctx.el('context-list').textContent.includes(HOSTILE[0]));
   noInjectedElements(ctx.doc.body);
 });

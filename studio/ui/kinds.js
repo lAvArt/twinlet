@@ -34,7 +34,7 @@ export function mountKinds(ctx) {
   const icon = (paths) => s('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false', class: 'ico' }, ...paths.map((d) => s('path', { d })));
   const label = t('heat.title');
   const btnHeat = h('button', {
-    type: 'button', id: 'map-heat', class: 'mc-btn', title: `${label} (H)`, 'aria-label': label, 'aria-keyshortcuts': 'H',
+    type: 'button', id: 'map-heat', class: 'mc-btn', 'data-tip': `${label}  H`, 'aria-label': label, 'aria-keyshortcuts': 'H',
     'aria-pressed': 'false', 'aria-expanded': 'false', 'aria-controls': 'map-heat-panel', 'aria-haspopup': 'true',
     onclick: () => toggleHeatPanel(),
   }, icon(['M8 2c2 3 4 4.5 4 7.5A4 4 0 0 1 4 9.5C4 7 6 5.5 8 2z']));

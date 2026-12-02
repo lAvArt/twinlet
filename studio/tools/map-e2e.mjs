@@ -63,7 +63,9 @@ const STAGE = `async (empty) => {
 
 // Text contrast of chrome elements against the colour actually behind them (walks up to the first opaque background).
 const CONTRAST = `(selectors) => {
-  const rgb = (c) => { const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const v = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 }; };
+  // rgb()/rgba(), and color(srgb r g b / a), which is how Chromium reports color-mix() results.
+  const rgb = (c) => { const s = c.match(/color\\(srgb ([^)]+)\\)/); if (s) { const p = s[1].split(/[ \\/]+/).filter(Boolean).map(Number); return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 }; }
+    const m = c.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const v = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 }; };
   const lum = ({ r, g, b }) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c && c.a > 0.85) return c; } return rgb(getComputedStyle(document.body).backgroundColor); };
@@ -286,8 +288,8 @@ try {
   check('a map style restyles the map, and a live Omarchy theme change restyles it through the same style', groundNeon && groundNeonLight && groundNeon !== groundNeonLight, `${groundNeon} → ${groundNeonLight}`);
   await b.key('g', 'KeyG');
   await sleep(150);
-  const legend = await b.evaluate(`!document.getElementById('map-legend').hidden && document.getElementById('map-legend-btn').getAttribute('aria-pressed') === 'true'`);
-  check('G shows the legend (pressed state exposed)', legend);
+  const legend = await b.evaluate(`!document.getElementById('map-legend').hidden && document.getElementById('map-legend-btn').getAttribute('aria-expanded') === 'true'`);
+  check('G opens the legend popover (expanded state exposed)', legend);
 
   // Reload: everything above is remembered.
   await b.page('Page.reload', {});
@@ -336,7 +338,7 @@ try {
   // The rest of the studio: every visible text in the top bar, the lists, the inspector and the drawer tabs.
   await b.evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'uo-bigg-market' })`);
   await sleep(400);
-  const LEAVES = `(() => { const out = []; for (const root of document.querySelectorAll('.topbar, .sidebar, .inspector, .drawer-bar')) for (const el of root.querySelectorAll('*')) {
+  const LEAVES = `(() => { const out = []; for (const root of document.querySelectorAll('.topbar, .rail, .inspector, .drawer-bar')) for (const el of root.querySelectorAll('*')) {
     if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) { el.dataset.audit = '1'; } } return true; })()`;
   for (const theme of ['dark', 'light']) {
     await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes[theme])} })`);

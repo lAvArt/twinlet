@@ -121,5 +121,17 @@ same('commandProblem kinds match the studio', () => {
   }
 });
 
+// Fourth pass (11-studio-ia.md): the list's filter chips and the primary actions strip.
+same('FILTER_CHIPS', () => assert.deepStrictEqual(P.FILTER_CHIPS, SM.FILTER_CHIPS));
+const chipDevices = [...scenes.devices, { id: 'p', status: 'pending' }, { id: 's', simulated: true, status: 'offline' }, null, {}];
+both('chipMatches', SM.chipMatches, P.chipMatches, SM.FILTER_CHIPS.concat(['bogus']).flatMap((chip) => chipDevices.map((d) => [chip, d, scenes.rules])));
+both('commandTitle', SM.commandTitle, P.commandTitle, [[{ name: 'led' }], [{ name: 'cue' }], [{ name: 'rgb_level' }], [{ name: 'set_mode' }], [{ name: 'cue', label: 'Light cue' }], [{ name: 'identify', label: '  ' }], [{}], [null]]);
+const benchCmds = [{ name: 'cue', args: { name: 'string' } }, { name: 'brightness', args: { percent: 'int' } }, { name: 'led', args: { on: 'bool' } }, { name: 'identify' }];
+both('primaryActions', SM.primaryActions, P.primaryActions, [
+  [benchCmds, { cue: 'heartbeat', led: true, uptime_s: 3 }], [benchCmds, { led: false }], [benchCmds, {}], [benchCmds, null, 2],
+  [[{ name: 'reset' }, { name: 'ping' }, { name: 'relay', args: { on: 'bool' } }, { name: 'fan', args: { on: 'bool' } }], { on: true }],
+  [[{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }], {}], [[], {}], [null, null], [[{ name: 'x', args: { a: 'int' } }], {}],
+]);
+
 console.log(`parity-test: ${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

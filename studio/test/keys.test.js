@@ -40,3 +40,11 @@ test('what counts as typing', () => {
   assert.equal(isTypingTarget({ tagName: 'BUTTON' }), false);
   assert.equal(isTypingTarget(null), false);
 });
+
+test('fourth pass: the palette, the rail and the inspector (11-studio-ia.md)', () => {
+  assert.equal(actionFor({ key: 'k', ctrlKey: true }), 'palette');
+  assert.equal(actionFor({ key: 'K', ctrlKey: true }, { typing: true }), 'palette', 'Ctrl+K works from a text field too');
+  assert.equal(actionFor({ key: '\\' }), 'rail');
+  assert.equal(actionFor({ key: 'i' }), 'inspector');
+  assert.equal(actionFor({ key: 'i' }, { typing: true }), null);
+});

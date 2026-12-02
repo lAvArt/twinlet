@@ -102,7 +102,7 @@ export function closeX(ctx, dlg) {
 }
 
 /** A modal prompt with labelled fields. Resolves to {name: value} or null when cancelled. */
-export function prompt(ctx, { title, intro, fields, submit, cancel }) {
+export function prompt(ctx, { title, intro, fields, submit, cancel, danger = false }) {
   const { h, clear } = ctx;
   const dlg = ctx.el('dlg-prompt');
   clear(dlg);
@@ -116,6 +116,9 @@ export function prompt(ctx, { title, intro, fields, submit, cancel }) {
         let input;
         if (f.type === 'select') {
           input = h('select', { id, name: f.name }, (f.options || []).map((o) => h('option', { value: o.value, text: o.label, selected: o.value === f.value })));
+        } else if (f.type === 'textarea') {
+          input = h('textarea', { id, name: f.name, rows: 6, maxlength: f.maxlength, spellcheck: 'true' });
+          input.value = f.value ?? '';
         } else {
           input = h('input', { id, name: f.name, type: f.type || 'text', value: f.value ?? '', placeholder: f.placeholder || '', autocomplete: 'off', spellcheck: 'false', required: f.required, maxlength: f.maxlength, pattern: f.pattern });
         }
@@ -124,7 +127,7 @@ export function prompt(ctx, { title, intro, fields, submit, cancel }) {
       }),
       h('div', { class: 'actions' },
         h('button', { type: 'button', value: 'cancel', text: cancel || ctx.t('common.cancel'), onclick: () => dlg.close('cancel') }),
-        h('button', { type: 'submit', value: 'ok', class: 'primary', text: submit || ctx.t('common.ok') })));
+        h('button', { type: 'submit', value: 'ok', class: danger ? 'destructive' : 'primary', text: submit || ctx.t('common.ok') })));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (!form.reportValidity()) return;

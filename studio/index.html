@@ -1,5 +1,6 @@
 <!doctype html>
 <!-- Copyright (c) 2026 Twinise and LAS Leicester Ltd · SPDX-License-Identifier: MIT -->
+<!-- Layout: docs/design/11-studio-ia.md (top bar, one-list rail, map, task inspector, drawer strip). -->
 <html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
@@ -15,40 +16,61 @@
 
   <header class="topbar" role="banner">
     <div class="mark" aria-label="Twinlet"><span class="mark-box" aria-hidden="true"></span><span class="mark-word">twinlet</span></div>
-    <span id="conn" class="conn" role="status"></span>
+    <details id="ws-menu" class="menu ws-menu" data-menu="workspace">
+      <summary class="ws-btn" data-fk="menu:workspace" aria-haspopup="menu"><span class="ws-label sr-only" data-i18n="ws.label">Workspace</span><span id="ws-name" class="ws-name">My workspace</span></summary>
+      <div id="ws-items" class="menu-body" role="menu"></div>
+    </details>
     <span id="demo-chip" class="chip demo" hidden></span>
+    <span id="conn" class="conn" role="status"></span>
     <span id="jobs" class="jobs" role="status" aria-live="polite"></span>
     <span class="spacer"></span>
+    <button type="button" id="cmd-box" class="cmd-box" aria-keyshortcuts="Control+K" aria-haspopup="dialog">
+      <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5"/></svg>
+      <span class="cmd-text" data-i18n="top.search">Search or run a command…</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+    <span class="spacer"></span>
     <button type="button" id="approval-badge" class="approval-badge" hidden></button>
-    <button type="button" id="btn-settings" class="ghost" data-i18n="top.settings">Settings</button>
     <details id="top-more" class="menu top-more" data-menu="top">
-      <summary class="menu-btn" data-fk="menu:top" data-i18n="top.more" aria-label="More">More</summary>
+      <summary class="icon-btn" data-fk="menu:top" aria-label="More" data-i18n-label="top.more" title="More">
+        <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 8h.01M8 8h.01M13 8h.01"/></svg>
+      </summary>
       <div id="top-more-items" class="menu-body" role="menu">
-        <button type="button" id="btn-shortcuts" role="menuitem" class="ghost" aria-keyshortcuts="?" data-i18n="top.shortcuts">Keyboard shortcuts</button>
-        <button type="button" id="btn-about" role="menuitem" class="ghost" aria-keyshortcuts="F1" data-i18n="top.about">About Twinlet</button>
+        <button type="button" id="btn-settings" role="menuitem" data-i18n="top.settings">Settings</button>
+        <button type="button" id="btn-shortcuts" role="menuitem" aria-keyshortcuts="?" data-i18n="top.shortcuts">Keyboard shortcuts</button>
+        <button type="button" id="btn-about" role="menuitem" aria-keyshortcuts="F1" data-i18n="top.about">About Twinlet</button>
       </div>
     </details>
   </header>
 
-  <aside id="sidebar" class="sidebar" aria-label="Devices and contexts">
-    <div class="filter-row">
+  <aside id="sidebar" class="rail" aria-label="Devices and contexts">
+    <div class="rail-head">
+      <div class="rail-tabs" role="tablist" aria-label="Lists">
+        <button type="button" role="tab" id="rail-tab-devices" aria-controls="rail-devices" data-tab="devices"><span data-i18n="side.devices">Devices</span> <span id="device-count" class="count"></span></button>
+        <button type="button" role="tab" id="rail-tab-contexts" aria-controls="rail-contexts" data-tab="contexts"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></button>
+      </div>
+      <details id="rail-add" class="menu rail-add" data-menu="add">
+        <summary class="icon-btn" data-fk="menu:add" aria-label="Add" data-i18n-label="side.add" title="Add">
+          <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10"/></svg>
+        </summary>
+        <div id="rail-add-items" class="menu-body" role="menu"></div>
+      </details>
+      <button type="button" id="rail-collapse" class="icon-btn rail-collapse" aria-keyshortcuts="\" aria-expanded="true" aria-controls="sidebar">
+        <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2.5 3h11v10h-11zM6 3v10"/></svg>
+      </button>
+    </div>
+    <div class="rail-icons" aria-hidden="true"></div>
+    <div class="rail-filter">
       <input id="filter" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
     </div>
-    <section class="list-section">
-      <h2 class="list-head"><span data-i18n="side.devices">Devices</span> <span id="device-count" class="count"></span></h2>
-      <ul id="device-list" class="rows" tabindex="-1" aria-labelledby="device-list-label"></ul>
-      <span id="device-list-label" class="sr-only" data-i18n="side.devices">Devices</span>
+    <div id="rail-chips" class="filter-chips" role="radiogroup"></div>
+    <div id="rail-devices" class="rail-panel" role="tabpanel" aria-labelledby="rail-tab-devices">
+      <ul id="device-list" class="rows" tabindex="-1" role="listbox" aria-labelledby="rail-tab-devices"></ul>
       <div id="device-empty" class="empty" hidden></div>
-    </section>
-    <section class="list-section">
-      <h2 class="list-head"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></h2>
-      <ul id="context-list" class="rows" aria-labelledby="context-list-label"></ul>
-      <span id="context-list-label" class="sr-only" data-i18n="side.contexts">Contexts</span>
+    </div>
+    <div id="rail-contexts" class="rail-panel" role="tabpanel" aria-labelledby="rail-tab-contexts" hidden>
+      <ul id="context-list" class="rows" role="listbox" aria-labelledby="rail-tab-contexts"></ul>
       <div id="context-empty" class="empty" hidden></div>
-    </section>
-    <div class="side-actions">
-      <button type="button" id="btn-new-sim" class="primary" data-i18n="side.new_sim">Simulate a device</button>
-      <button type="button" id="btn-new-context" aria-keyshortcuts="C" data-i18n="side.new_context">Draw a context</button>
     </div>
   </aside>
 
@@ -58,7 +80,7 @@
     <section id="first-run" class="first-run" hidden aria-labelledby="first-run-title"></section>
   </main>
 
-  <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off"></aside>
+  <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off" tabindex="-1"></aside>
 
   <section id="drawer" class="drawer" aria-label="Drawer">
     <div id="drawer-grip" class="drawer-grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Drawer height" data-i18n-label="drawer.resize"></div>
@@ -68,8 +90,12 @@
         <button type="button" role="tab" id="tab-sketch" aria-controls="pane-sketch" aria-keyshortcuts="E" data-drawer="sketch" data-i18n="drawer.sketch">Sketch</button>
         <button type="button" role="tab" id="tab-events" aria-controls="pane-events" aria-keyshortcuts="V" data-drawer="events" data-i18n="drawer.events">Events</button>
       </div>
+      <button type="button" id="drawer-status" class="drawer-status" data-drawer-status></button>
       <span class="spacer"></span>
-      <button type="button" id="drawer-max" class="ghost small" aria-pressed="false" data-i18n="drawer.maximise">Maximise</button>
+      <button type="button" id="drawer-max" class="tertiary small" aria-pressed="false" data-i18n="drawer.maximise">Maximise</button>
+      <button type="button" id="drawer-toggle" class="icon-btn drawer-toggle" aria-expanded="false" aria-controls="drawer">
+        <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 10l4-4 4 4"/></svg>
+      </button>
     </div>
     <div id="pane-serial" class="pane" role="tabpanel" aria-labelledby="tab-serial" hidden></div>
     <div id="pane-sketch" class="pane" role="tabpanel" aria-labelledby="tab-sketch" hidden></div>
@@ -84,5 +110,7 @@
   <dialog id="dlg-about" class="dialog about" aria-labelledby="about-title"></dialog>
   <dialog id="dlg-shortcuts" class="dialog" aria-labelledby="shortcuts-title"></dialog>
   <dialog id="dlg-prompt" class="dialog small" aria-labelledby="prompt-title"></dialog>
+  <dialog id="dlg-palette" class="palette" aria-label="Commands"></dialog>
+  <dialog id="dlg-task" class="dialog task" aria-labelledby="task-title"></dialog>
 </body>
 </html>

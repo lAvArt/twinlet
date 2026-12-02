@@ -11,6 +11,7 @@
 
 import { PRESETS, needleRotation, nextPreset, presetTheme, readPrefs, scaleBar, tiltCamera } from '../lib/mapstyle.js';
 import { normalizeTheme } from '../lib/theme.js';
+import { icon as setIcon } from './icons.js';
 
 const PREFS_KEY = 'twinlet.map';
 
@@ -26,20 +27,13 @@ export function mountMapChrome(ctx) {
   let camera = { lat: 0, lon: 0, zoom: 15, pitch: 0, bearing: 0 };
   let studioTheme = normalizeTheme(null);
 
-  // ---------- icons (inline SVG, currentColor) ----------
-  const icon = (paths, extra = {}) => s('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false', class: 'ico', ...extra },
-    ...paths.map((d) => s('path', { d })));
-  const ICONS = {
-    plus: ['M8 3v10M3 8h10'],
-    minus: ['M3 8h10'],
-    fit: ['M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', 'M6 6h4v4H6z'],
-    layers: ['M8 2 14 5.5 8 9 2 5.5z', 'M2 8.5 8 12l6-3.5', 'M2 11.5 8 15l6-3.5'],
-    legend: ['M3 4h2M7 4h6M3 8h2M7 8h6M3 12h2M7 12h6'],
-    close: ['M4 4l8 8M12 4l-8 8'],
-  };
+  // ---------- icons: the studio's one set (ui/icons.js) ----------
+  const icon = (name) => setIcon(s, name);
+  const ICONS = { plus: 'plus', minus: 'minus', fit: 'fit', layers: 'layers', legend: 'legend', close: 'close' };
 
+  // Every toolbar button has a tooltip with its name and key (data-tip, drawn in CSS) and an accessible name.
   const button = (id, label, key, body, onclick, extra = {}) => h('button', {
-    type: 'button', id, class: 'mc-btn', title: key ? `${label} (${key})` : label, 'aria-label': label,
+    type: 'button', id, class: 'mc-btn', 'data-tip': key ? `${label}  ${key}` : label, 'aria-label': label,
     ...(key ? { 'aria-keyshortcuts': key } : {}), onclick, ...extra,
   }, body);
 
@@ -53,8 +47,10 @@ export function mountMapChrome(ctx) {
   const btnTilt = button('map-tilt', t('mapui.tilt'), 'T', tiltLabel, () => tilt(), { 'aria-pressed': 'false' });
   const btnFit = button('map-fit', t('mapui.fit'), 'A', icon(ICONS.fit), () => fitAll());
   const btnLayers = button('map-layers', t('mapui.layers'), null, icon(ICONS.layers), () => togglePanel(), { 'aria-expanded': 'false', 'aria-controls': 'map-layers-panel', 'aria-haspopup': 'true' });
-  const btnLegend = button('map-legend-btn', t('mapui.legend'), 'G', icon(ICONS.legend), () => toggleLegend(), { 'aria-pressed': 'false', 'aria-controls': 'map-legend' });
-  if (!real) { btnNorth.disabled = true; btnTilt.disabled = true; btnNorth.title = t('mapui.plan_only'); btnTilt.title = t('mapui.plan_only'); }
+  // The legend is a labelled button at the bottom left that opens a popover (closed by default, remembered).
+  const btnLegend = h('button', { type: 'button', id: 'map-legend-btn', class: 'legend-btn', 'aria-expanded': 'false', 'aria-controls': 'map-legend', 'aria-keyshortcuts': 'G', title: `${t('mapui.legend')} (G)`, onclick: () => toggleLegend() },
+    icon(ICONS.legend), h('span', { text: t('mapui.legend') }));
+  if (!real) { btnNorth.disabled = true; btnTilt.disabled = true; btnNorth.dataset.tip = t('mapui.plan_only'); btnTilt.dataset.tip = t('mapui.plan_only'); }
 
   const layerBox = (name, key) => {
     const input = h('input', { type: 'checkbox', id: `map-layer-${name}`, checked: prefs.layers[name], onchange: () => setLayer(name, input.checked) });
@@ -75,17 +71,17 @@ export function mountMapChrome(ctx) {
   const toolbar = h('div', { class: 'map-toolbar', role: 'toolbar', 'aria-label': t('mapui.toolbar'), 'data-map-obstacle': '' },
     h('div', { class: 'mc-group' }, btnIn, btnOut),
     h('div', { class: 'mc-group' }, btnNorth, btnTilt, btnFit),
-    h('div', { class: 'mc-group' }, btnLayers, btnLegend),
+    h('div', { class: 'mc-group' }, btnLayers),
     panel);
 
   // ---------- scale bar ----------
   const scaleLine = h('span', { class: 'mc-scale-line' });
   const scaleText = h('span', { class: 'mc-scale-text' });
-  const scale = h('div', { class: 'map-scale', 'aria-hidden': 'true', 'data-map-obstacle': '' }, scaleLine, scaleText);
+  const scale = h('div', { class: 'map-scale', 'aria-hidden': 'true' }, scaleLine, scaleText);
 
   // ---------- legend ----------
   const item = (shape, label) => h('li', {}, h('span', { class: `lg-shape ${shape}`, 'aria-hidden': 'true' }, shape === 'lg-alert' ? '!' : shape === 'lg-sim' ? 's' : ''), h('span', { text: label }));
-  const legend = h('section', { id: 'map-legend', class: 'map-legend', 'aria-label': t('mapui.legend'), hidden: !prefs.legend, 'data-map-obstacle': '' },
+  const legend = h('section', { id: 'map-legend', class: 'map-legend', 'aria-label': t('mapui.legend'), hidden: !prefs.legend, tabindex: '-1' },
     h('h3', { text: t('mapui.legend_devices') }),
     h('ul', {},
       item('lg-online', t('mapui.lg_online')), item('lg-sim', t('mapui.lg_sim')), item('lg-offline', t('mapui.lg_offline')),
@@ -98,7 +94,7 @@ export function mountMapChrome(ctx) {
   // ---------- first-use hint ----------
   const hintText = h('span', { text: real ? t('mapui.hint_3d') : t('mapui.hint_plan') });
   const hint = h('div', { class: 'map-firsthint', role: 'note', hidden: prefs.hintSeen, 'data-map-obstacle': '' }, hintText,
-    button('map-hint-close', t('mapui.hint_close'), null, icon(ICONS.close), () => dismissHint()));
+    h('button', { type: 'button', id: 'map-hint-close', class: 'mc-btn', 'aria-label': t('mapui.hint_close'), title: t('mapui.hint_close'), onclick: () => dismissHint() }, icon(ICONS.close)));
   function dismissHint() {
     if (prefs.hintSeen) return;
     prefs.hintSeen = true;
@@ -152,7 +148,7 @@ export function mountMapChrome(ctx) {
     const input = h('input', { type: 'search', id: 'map-search', autocomplete: 'off', spellcheck: 'false', minlength: 2, maxlength: 120, value: search.query, placeholder: t('mapui.search_placeholder'), 'aria-label': t('mapui.search_label') });
     // Offline, the bundled demo is the thing that works: it becomes the main action.
     form.append(input, h('button', { type: 'submit', class: network ? 'primary' : '', disabled: search.busy, text: search.busy ? t('mapui.searching') : t('mapui.search') }));
-    const demo = h('button', { type: 'button', id: 'map-load-demo', class: network ? '' : 'primary', text: t('mapui.load_demo'), onclick: () => loadDemo() });
+    const demo = h('button', { type: 'button', id: 'map-load-demo', class: network ? '' : 'primary', text: t('mapui.load_demo'), onclick: () => (ctx.workspace ? ctx.workspace.loadDemo() : loadDemo()) });
     body.append(form, h('div', { class: 'me-or' }, h('span', { class: 'muted', text: t('mapui.or') }), demo));
     if (search.error) body.appendChild(h('p', { class: 'me-error', role: 'alert' }, search.error,
       search.errorCode === 'NETWORK_DISABLED' ? h('button', { type: 'button', class: 'link', text: ` ${t('mapui.open_settings')}`, onclick: () => ctx.el('btn-settings').click() }) : null));
@@ -205,7 +201,8 @@ export function mountMapChrome(ctx) {
     }
   }
 
-  stage.append(toolbar, scale, legend, hint, planNote, errorBar, empty);
+  const foot = h('div', { class: 'map-foot', 'data-map-obstacle': '' }, btnLegend, scale, legend);
+  stage.append(toolbar, foot, hint, planNote, errorBar, empty);
 
   // ---------- actions ----------
   async function cam() {
@@ -266,9 +263,10 @@ export function mountMapChrome(ctx) {
   function toggleLegend(force) {
     prefs.legend = typeof force === 'boolean' ? force : !prefs.legend;
     legend.hidden = !prefs.legend;
-    btnLegend.setAttribute('aria-pressed', String(prefs.legend));
+    btnLegend.setAttribute('aria-expanded', String(prefs.legend));
     save();
   }
+  legend.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); toggleLegend(false); btnLegend.focus(); } });
   function togglePanel(force) {
     const open = typeof force === 'boolean' ? force : panel.hidden;
     panel.hidden = !open;
@@ -276,7 +274,9 @@ export function mountMapChrome(ctx) {
     if (open) panel.querySelector('input')?.focus();
   }
   panel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); togglePanel(false); btnLayers.focus(); } });
-  ctx.doc.addEventListener('pointerdown', (ev) => { if (!panel.hidden && !toolbar.contains(ev.target)) togglePanel(false); });
+  ctx.doc.addEventListener('pointerdown', (ev) => {
+    if (!panel.hidden && !toolbar.contains(ev.target)) togglePanel(false);
+  });
 
   // ---------- camera-driven parts ----------
   function paintCamera(c) {

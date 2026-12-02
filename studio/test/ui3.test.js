@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { argControls, commandDone, commandKind, commandProblem, readArgs, rememberArgs, suggestionsFromText } from '../lib/commands.js';
 import { dataFolderFrom, diagnosticsText, redact, userFromPath } from '../lib/diagnostics.js';
-import { h, patch, rerender } from '../lib/dom.js';
+import { h, patch, rerender, s as svg } from '../lib/dom.js';
 import { createI18n } from '../lib/i18n.js';
 import { boardShort, buildBoard, devicesRunning, sketchForDevice, sortSketches } from '../lib/sketches.js';
 import { Store } from '../lib/store.js';
@@ -73,7 +73,7 @@ function cmdCtx(act) {
   const doc = createDocument();
   const store = new Store();
   store.state.devices.set(BENCH.id, BENCH);
-  const ctx = { doc, win: {}, t, store, h: (...a) => h(doc, ...a), approvals: { act, reopen() {} }, toaster: { toast() {}, error() {} } };
+  const ctx = { doc, win: {}, t, store, h: (...a) => h(doc, ...a), s: (...a) => svg(doc, ...a), approvals: { act, reopen() {} }, toaster: { toast() {}, error() {} } };
   return ctx;
 }
 const findAll = (root, pred) => root.all().filter(pred);
@@ -90,8 +90,10 @@ test('the inspector sends what the controls say, shows "Waiting for your approva
     return Promise.resolve({ command_id: 'c2', ok: true, elapsed_ms: 12 });
   });
   const root = ctx.doc.make('insp');
-  const cmds = createCommands(ctx, () => patch(root, [cmds.section(ctx.store.state.devices.get('bench-board'))]));
-  patch(root, [cmds.section(BENCH)]);
+  const cmds = createCommands(ctx, () => patch(root, cmds.list(ctx.store.state.devices.get('bench-board'))));
+  patch(root, cmds.list(BENCH));
+  // Every command is listed; the one with a form is folded until asked for.
+  assert.equal(find(root, (e) => e.dataset.fk === 'cmdrow:bench-board:cue').getAttribute('open'), null);
   // identify: no arguments, a plain button
   fire(find(root, (e) => e.dataset.fk === 'cmd:bench-board:identify'), 'click');
   await tick();
@@ -173,7 +175,7 @@ test('a context lists its devices with values; Add devices… picks several; × 
   const box = doc.make('insp');
   const paint = () => patch(box, [m.membersSection(ctx.store.state.contexts.get('studio'))]);
   paint();
-  assert.match(box.textContent, /Devices \(1\)/);
+  assert.equal(find(box, (e) => e.className === 'member-list').children.length, 1);
   assert.match(box.textContent, /Bench board/);
   fire(find(box, (e) => e.dataset.fk === 'member:studio:bench-board'), 'click');
   assert.deepEqual(ctx.selected, { kind: 'device', id: 'bench-board' });
@@ -191,7 +193,7 @@ test('a context lists its devices with values; Add devices… picks several; × 
   await tick(); await tick(); await tick();
   assert.deepEqual(calls.find((c) => c.m === 'context.assign').p, { context_id: 'studio', members: [{ device_id: 'sim-1' }] });
   paint();
-  assert.match(box.textContent, /Devices \(2\)/);
+  assert.equal(find(box, (e) => e.className === 'member-list').children.length, 2);
   fire(find(box, (e) => e.dataset.fk === 'member-remove:studio:sim-1'), 'click');
   await tick(); await tick();
   assert.deepEqual(calls.find((c) => c.m === 'context.unassign').p, { context_id: 'studio', device_ids: ['sim-1'] });
@@ -203,14 +205,16 @@ test('a context lists its devices with values; Add devices… picks several; × 
 
 // ---- the sidebar keeps its place -------------------------------------------------------------------------------
 
-test('telemetry repaints patch the device rows in place: scroll position, focus and unfolded rows survive', async () => {
+test('telemetry repaints patch the device rows in place: scroll position, focus and the selection survive', async () => {
   const { ctx, doc } = memberCtx();
+  doc.make('rail-devices');
+  ctx.select = (sel) => ctx.store.update(['selection'], (st) => { st.selection = sel; });
   ctx.win = { localStorage: { getItem: () => null, setItem() {} }, setTimeout: (f) => setTimeout(f, 0), clearTimeout };
   for (let i = 0; i < 15; i++) ctx.store.state.devices.set(`d${i}`, { id: `d${i}`, name: `Device ${String(i).padStart(2, '0')}`, kind: 'sim', simulated: true, status: 'online', metrics: [{ key: 'temp', unit: 'C' }], commands: [], created_at: 1 });
   const sidebar = mountSidebar(ctx);
   const list = doc.getElementById('device-list');
-  const scroller = doc.getElementById('sidebar');
-  sidebar.setExpanded('device', 'd7', true);
+  const scroller = doc.getElementById('rail-devices');
+  ctx.select({ kind: 'device', id: 'd7' });
   const li = find(list, (e) => e.dataset.fk === 'li:device:d7');
   const head = find(li, (e) => e.dataset.fk === 'device:d7:head');
   head.focus();
@@ -220,8 +224,8 @@ test('telemetry repaints patch the device rows in place: scroll position, focus 
   assert.equal(find(list, (e) => e.dataset.fk === 'li:device:d7'), li, 'the same row element');
   assert.equal(doc.activeElement, head, 'focus stays on the same button');
   assert.equal(scroller.scrollTop, 400);
-  assert.ok(find(list, (e) => e.className === 'row-detail'), 'still unfolded');
-  assert.match(li.textContent, /temp 27 C/);
+  assert.ok(li.className.includes('selected'), 'still selected');
+  assert.match(li.textContent, /27 C/);
 });
 
 // ---- sketches --------------------------------------------------------------------------------------------------

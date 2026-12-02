@@ -1,30 +1,29 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// The device and context lists: the list equivalent of everything on the map, so the 3D view is never the only
-// way in (05-ux.md § Accessibility). Every row is one dense line until it is unfolded (click, Enter or →; fold with
-// ← or Esc): a device shows its state, name, connection, one live value and age; unfolded, all its values, board,
-// connection, firmware, contexts, rules and recent log lines. Actions live in the inspector, once. A device that
-// needs a look (a triggered rule, waiting for approval, offline) stays marked while folded. Which rows are unfolded
-// is remembered per device and context in this browser. ↑ ↓ move the selection; F flies the map to it.
+// The left rail (docs/design/11-studio-ia.md § 3): one list at a time, Devices | Contexts, with counts; a filter
+// field (/), filter chips (All, Online, Alerts, Real, Simulated; lib/models.js chipMatches) and, for large workspaces,
+// type chips; one "+" menu. Rows are one line and never unfold: status shape, name, one key value, age, an alert
+// mark. Selecting a row selects it on the map and opens the inspector, where every detail and action lives. ↑ ↓ Home
+// End move, Enter moves the focus into the inspector, double-click flies to it; ← → on the tabs switch lists.
+// The list equivalent of everything on the map, so the 3D view is never the only way in (05-ux.md § Accessibility).
 //
-// Repaints patch the rows in place (lib/dom.js `rerender`): the sidebar's scroll position, the focused row and the
-// unfolded rows survive telemetry. (Rebuilding the list and calling focus() on the new row used to scroll the
-// focused row back into view on every repaint, so the list kept jumping up while a person scrolled down.)
-// A device row can be dragged onto a context row to add it to that context.
+// Repaints patch the rows in place (lib/dom.js `rerender`): the scroll position and the focused row survive
+// telemetry. A device row can be dragged onto the Contexts tab (it switches) and dropped on a context.
+// Collapsed (`\`), the rail is a strip of icons with the counts. Tab, chip and collapse are remembered.
 
 import { groupDevices, kindCounts, throttle } from '../lib/kinds.js';
 import { rerender } from '../lib/dom.js';
-import { resolvedMembers } from './contexts.js';
-import { ago, contextRow, contextState, deviceAttention, deviceRow, filterDevices, formatValue, sortDevices, statusOf, STATUS_SHAPES, transportBadge, valueSummary } from '../lib/models.js';
+import { chipMatches, contextRow, contextState, deviceAttention, deviceRow, filterDevices, FILTER_CHIPS, sortDevices, valueSummary } from '../lib/models.js';
+import { icon } from './icons.js';
 
-const EXPANDED_KEY = 'twinlet.sidebar.expanded';
+const PREFS_KEY = 'twinlet.rail';
 const GROUPS_KEY = 'twinlet.sidebar.groups';
 // Longer device lists (over GROUP_MIN devices) are grouped by context, folded, with type chips above them.
 const GROUP_MIN = 20;
 const DRAG_TYPE = 'application/x-twinlet-device';
 
-/** "2 s", "5 min", "3 h", "2 d": the folded row has no room for "ago". */
+/** "2 s", "5 min", "3 h", "2 d": a row has no room for "ago". */
 function shortAgo(ts, now, t) {
   if (!Number.isFinite(ts)) return '';
   const s = Math.max(0, Math.round((now - ts) / 1000));
@@ -37,205 +36,146 @@ function shortAgo(ts, now, t) {
 const fkSel = (key) => `[data-fk="${String(key).replace(/["\\]/g, '\\$&')}"]`;
 
 export function mountSidebar(ctx) {
-  const { h, t } = ctx;
+  const { h, s, t } = ctx;
   const list = ctx.el('device-list');
   const ctxList = ctx.el('context-list');
   const filter = ctx.el('filter');
   const empty = ctx.el('device-empty');
   const ctxEmpty = ctx.el('context-empty');
-  const scroller = ctx.el('sidebar') || list;
-  filter.placeholder = t('side.filter');
-  filter.setAttribute('aria-label', t('side.filter'));
+  const chipsEl = ctx.el('rail-chips');
+  const tabs = { devices: ctx.el('rail-tab-devices'), contexts: ctx.el('rail-tab-contexts') };
+  const panels = { devices: ctx.el('rail-devices'), contexts: ctx.el('rail-contexts') };
+  const iconsEl = ctx.doc.querySelector?.('.rail-icons') || null;
+  const store = () => ctx.win?.localStorage;
 
-  const expanded = { device: new Set(), context: new Set() };
+  const prefs = { tab: 'devices', chip: 'all' };
   try {
-    const saved = JSON.parse(ctx.win?.localStorage?.getItem(EXPANDED_KEY) || '{}') || {};
-    for (const k of ['device', 'context']) for (const id of Array.isArray(saved[k]) ? saved[k] : []) if (typeof id === 'string') expanded[k].add(id);
-  } catch { /* nothing remembered */ }
-  function remember() {
-    try { ctx.win?.localStorage?.setItem(EXPANDED_KEY, JSON.stringify({ device: [...expanded.device], context: [...expanded.context] })); } catch { /* private window */ }
-  }
-
-  // "Expand all / Collapse all" for each list, next to its heading.
-  const toggles = {};
-  for (const kind of ['device', 'context']) {
-    const head = (kind === 'device' ? list : ctxList).parentNode?.querySelector?.('.list-head');
-    const btn = h('button', { type: 'button', class: 'ghost small all-toggle', onclick: () => { allToggle(kind); } });
-    toggles[kind] = btn;
-    head?.appendChild(btn);
-  }
+    const p = JSON.parse(store()?.getItem(PREFS_KEY) || '{}') || {};
+    if (p.tab === 'contexts') prefs.tab = 'contexts';
+    if (FILTER_CHIPS.includes(p.chip)) prefs.chip = p.chip;
+  } catch { /* defaults */ }
+  const save = () => { try { store()?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 
   let query = '';
+  function placeholder() {
+    const words = prefs.tab === 'devices' ? t('side.filter') : t('side.filter_contexts');
+    filter.placeholder = words;
+    filter.setAttribute('aria-label', words);
+  }
   filter.addEventListener('input', () => { query = filter.value; render(); });
   filter.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') { filter.value = ''; query = ''; render(); focusRow(0); }
+    if (ev.key === 'Escape' && filter.value) { ev.stopPropagation(); filter.value = ''; query = ''; render(); }
+    else if (ev.key === 'Escape') { filter.blur(); }
     if (ev.key === 'ArrowDown') { ev.preventDefault(); move(1); }
+    if (ev.key === 'Enter') { ev.preventDefault(); const r = rowItems()[0]; if (r) { ctx.select({ kind: r.dataset.kind, id: r.dataset.id }); focusSelected(); } }
   });
 
-  // Groups the person unfolded (by context id; '' = devices in no context), remembered in this browser.
+  // ---- tabs ----
+  function setTab(tab) {
+    if (tab !== 'devices' && tab !== 'contexts') return;
+    prefs.tab = tab;
+    save();
+    render();
+  }
+  for (const [name, el] of Object.entries(tabs)) {
+    if (!el) continue;
+    el.addEventListener('click', () => setTab(name));
+    el.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        const next = name === 'devices' ? 'contexts' : 'devices';
+        setTab(next);
+        tabs[next]?.focus();
+      }
+    });
+  }
+  // Drag a device over the Contexts tab: it switches, so the device can be dropped on a context.
+  tabs.contexts?.addEventListener('dragover', (ev) => {
+    if (![...(ev.dataTransfer?.types || [])].includes(DRAG_TYPE)) return;
+    ev.preventDefault();
+    tabs.contexts.classList.add('drop');
+    if (prefs.tab !== 'contexts') setTab('contexts');
+  });
+  tabs.contexts?.addEventListener('dragleave', () => tabs.contexts.classList.remove('drop'));
+  tabs.contexts?.addEventListener('drop', () => tabs.contexts.classList.remove('drop'));
+
+  // ---- groups for large workspaces (by context id; '' = in no context), remembered ----
   const openGroups = new Set();
-  try { for (const id of JSON.parse(ctx.win?.localStorage?.getItem(GROUPS_KEY) || '[]') || []) if (typeof id === 'string') openGroups.add(id); } catch { /* none */ }
-  const closedGroups = new Set(); // groups folded by hand although they would open by themselves (alert, selection)
+  try { for (const id of JSON.parse(store()?.getItem(GROUPS_KEY) || '[]') || []) if (typeof id === 'string') openGroups.add(id); } catch { /* none */ }
+  const closedGroups = new Set();
+  let autoOpen = new Set();
   function toggleGroup(id) {
     const auto = autoOpen.has(id);
     if (openGroups.has(id) || (auto && !closedGroups.has(id))) { openGroups.delete(id); if (auto) closedGroups.add(id); } else { openGroups.add(id); closedGroups.delete(id); }
-    try { ctx.win?.localStorage?.setItem(GROUPS_KEY, JSON.stringify([...openGroups])); } catch { /* private window */ }
+    try { store()?.setItem(GROUPS_KEY, JSON.stringify([...openGroups])); } catch { /* private window */ }
     render();
   }
-  let autoOpen = new Set();
 
-  // Type chips (shared with the map legend through ctx.kindFilter, ui/kinds.js).
-  const chipRow = h('div', { class: 'type-chips side-chips', role: 'group', 'aria-label': t('side.types'), hidden: true });
-  list.parentNode?.insertBefore?.(chipRow, list);
+  // Type chips (shared with the map legend through ctx.kindFilter, ui/kinds.js), only for large or mixed workspaces.
+  const typeRow = h('div', { class: 'type-chips side-chips', role: 'group', 'aria-label': t('side.types'), hidden: true });
+  chipsEl?.parentNode?.insertBefore?.(typeRow, chipsEl.nextSibling || null);
 
+  function allDevices() { return [...ctx.store.state.devices.values()]; }
   function visibleDevices() {
     const shows = ctx.kindFilter?.shows || (() => true);
-    return filterDevices(sortDevices([...ctx.store.state.devices.values()]), query).filter(shows);
+    const rules = [...ctx.store.state.rules.values()];
+    return filterDevices(sortDevices(allDevices()), query).filter(shows).filter((d) => chipMatches(prefs.chip, d, rules));
   }
   function visibleContexts() {
-    return [...ctx.store.state.contexts.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  }
-
-  function setExpanded(kind, id, on) {
-    if (on) expanded[kind].add(id); else expanded[kind].delete(id);
-    remember();
-    render();
-  }
-
-  function allToggle(kind) {
-    const ids = (kind === 'device' ? visibleDevices() : visibleContexts()).map((x) => x.id);
-    const allOpen = ids.length > 0 && ids.every((id) => expanded[kind].has(id));
-    for (const id of ids) if (allOpen) expanded[kind].delete(id); else expanded[kind].add(id);
-    remember();
-    render();
+    const q = query.trim().toLowerCase();
+    return [...ctx.store.state.contexts.values()].filter((c) => !q || `${c.name || ''} ${c.id}`.toLowerCase().includes(q))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
   }
 
   function rowKeys(ev, kind, id) {
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); move(ev.key === 'ArrowDown' ? 1 : -1); }
-    else if (ev.key === 'ArrowRight' && !expanded[kind].has(id)) { ev.preventDefault(); setExpanded(kind, id, true); }
-    else if ((ev.key === 'ArrowLeft' || ev.key === 'Escape') && expanded[kind].has(id)) { ev.preventDefault(); ev.stopPropagation(); setExpanded(kind, id, false); }
+    else if (ev.key === 'Home' || ev.key === 'End') { ev.preventDefault(); move(ev.key === 'Home' ? -1e6 : 1e6); }
+    else if (ev.key === 'Enter' || ev.key === 'ArrowRight') { ev.preventDefault(); ctx.select({ kind, id }); ctx.inspector?.focus?.(); }
   }
 
-  function headButton(kind, id, isSel, isOpen, label, children) {
+  function headButton(kind, id, isSel, label, children) {
     return h('button', {
-      type: 'button', class: 'row-head', dataset: { fk: `${kind}:${id}:head` }, 'aria-expanded': String(isOpen), 'aria-controls': `${kind}-detail-${id}`,
-      'aria-current': isSel ? 'true' : null, 'aria-label': label,
-      // A click selects the row and unfolds it; a second click on the selected row folds it again.
-      onclick: () => { const wasSel = isSel; ctx.select({ kind, id }); setExpanded(kind, id, wasSel ? !isOpen : true); },
+      type: 'button', class: 'row-head', role: 'option', dataset: { fk: `${kind}:${id}:head` }, 'aria-selected': String(isSel), 'aria-label': label, tabindex: isSel ? '0' : '-1',
+      onclick: () => ctx.select({ kind, id }),
       ondblclick: () => ctx.fly(),
       onkeydown: (ev) => rowKeys(ev, kind, id),
     }, children);
   }
 
-  const ruleItems = (rules) => h('ul', { class: 'mini-list' }, rules.map((r) => h('li', { class: r.state === 'triggered' ? 'bad' : '', dataset: { key: `rule:${r.id}` } },
-    h('span', { class: 'shape', 'aria-hidden': 'true', text: r.state === 'triggered' ? '▲' : r.state === 'ok' ? '✓' : '?' }),
-    h('span', { text: `${r.name || r.id} · ${t(`rule.state.${r.state || 'unknown'}`)}` }))));
+  // Devices of the selected context are marked in the list too (the map highlights them).
+  let highlightIds = null;
 
-  function deviceDetail(d, row, attention) {
-    const s = ctx.store.state;
-    const latest = s.latest.get(d.id) || new Map();
-    const tr = d.transport || {};
-    const facts = [
-      [t('insp.board'), d.board || t('insp.board_unknown')],
-      [t('insp.transport'), tr.type === 'serial' ? `${t('transport.serial')} · ${tr.port}` : tr.type === 'tcp' ? `${t('transport.tcp')}${tr.peer ? ' · ' + tr.peer : ''}` : tr.type === 'ssh' ? `${t('transport.ssh')} · ${tr.target}` : d.simulated ? t('status.simulated') : (tr.type || '—')],
-      [t('insp.firmware'), d.firmware ? `${d.firmware.name} ${d.firmware.ver}${d.firmware.build ? ' · ' + d.firmware.build : ''}` : '—'],
-    ];
-    const inCtx = ctx.membership ? ctx.membership.contextsOf(d.id) : [];
-    if (inCtx.length) facts.push([t('side.contexts'), inCtx.map((x) => x.name).join(', ')]);
-    const rules = [...s.rules.values()].filter((r) => r.scope?.device_id === d.id);
-    const logs = (s.logs || []).filter((l) => l.device_id === d.id).slice(0, 3);
-    return h('div', { class: 'row-detail', id: `device-detail-${d.id}`, role: 'region', 'aria-label': t('side.details_for', row.name) },
-      attention.flag ? h('p', { class: ['attn', `attn-${attention.reasons[0]}`] }, attention.reasons.map((r) => t(`side.attn.${r}`, ago(d.last_seen, Date.now(), t))).join(' · ')) : null,
-      (d.metrics || []).length
-        ? h('dl', { class: 'metrics compact' }, (d.metrics || []).flatMap((m) => {
-          const sample = latest.get(m.key);
-          return [h('dt', { text: m.label || m.key }), h('dd', { text: sample ? formatValue(sample.value, m.unit) : '—' })];
-        }))
-        : h('p', { class: 'hint', text: t('insp.no_metrics') }),
-      h('dl', { class: 'kv compact' }, facts.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: String(v) })])),
-      rules.length ? h('div', { class: 'mini-title', text: t('insp.rules') }) : null,
-      rules.length ? ruleItems(rules) : null,
-      logs.length ? h('div', { class: 'mini-title', text: t('side.logs') }) : null,
-      logs.length ? h('ul', { class: 'mini-list mono' }, logs.map((l) => h('li', { text: `${l.level} · ${l.msg}` }))) : null);
-  }
-
-  function contextDetail(c, row, st) {
-    const s = ctx.store.state;
-    const sm = s.summaries.get(c.id);
-    const members = ctx.membership ? ctx.membership.membersOf(c.id) : resolvedMembers(c, null);
-    const rules = [...s.rules.values()].filter((r) => r.scope?.context_id === c.id);
-    return h('div', { class: 'row-detail', id: `context-detail-${c.id}`, role: 'region', 'aria-label': t('side.details_for', row.name) },
-      st.triggered ? h('p', { class: 'attn attn-rule', text: t('side.attn.rule') }) : null,
-      sm?.metrics?.length ? h('dl', { class: 'metrics compact' }, sm.metrics.flatMap((m) => {
-        const parts = [];
-        if (m.avg !== null && m.avg !== undefined) parts.push(t('context.avg_short', formatValue(m.avg, m.unit)));
-        if (m.min !== null && m.min !== undefined) parts.push(t('context.min_short', formatValue(m.min, m.unit)));
-        if (m.max !== null && m.max !== undefined) parts.push(t('context.max_short', formatValue(m.max, m.unit)));
-        if (!parts.length && m.last !== null && m.last !== undefined) parts.push(formatValue(typeof m.last === 'object' ? m.last.value : m.last, m.unit));
-        return [h('dt', { text: m.metric }), h('dd', { text: parts.join(' · ') || '—' })];
-      })) : null,
-      h('div', { class: 'mini-title', text: t('context.members_count', members.length) }),
-      members.length
-        ? h('ul', { class: 'mini-list members' }, members.map((m) => {
-          const d = s.devices.get(m.device_id);
-          const value = d ? valueSummary(d, s.latest.get(d.id), 1) : '';
-          return h('li', { dataset: { key: `m:${m.device_id}` } }, h('button', { type: 'button', class: 'link', dataset: { fk: `context:${c.id}:m:${m.device_id}` }, onclick: () => ctx.select({ kind: 'device', id: m.device_id }) },
-            h('span', { class: 'shape', 'aria-hidden': 'true', text: STATUS_SHAPES[statusOf(d || { status: m.status })] }), ` ${d?.name || m.device_id}`),
-          value ? h('span', { class: 'muted', text: ` ${value}` }) : null);
-        }))
-        : h('p', { class: 'hint', text: t('context.no_members_hint') }),
-      rules.length ? h('div', { class: 'mini-title', text: t('insp.rules') }) : null,
-      rules.length ? ruleItems(rules) : null);
-  }
-
-  function deviceLi(d, s, now, rules) {
-    const row = deviceRow(d, s.latest.get(d.id), now, t);
+  function deviceLi(d, st, now, rules) {
+    const row = deviceRow(d, st.latest.get(d.id), now, t);
     const attention = deviceAttention(d, rules);
-    const badge = transportBadge(d);
-    const selected = s.selection?.kind === 'device' && s.selection.id === d.id;
+    const selected = st.selection?.kind === 'device' && st.selection.id === d.id;
     const member = highlightIds?.has(d.id);
-    const open = expanded.device.has(d.id);
     const attnWords = attention.reasons.map((r) => t(`side.attn_short.${r}`)).join(', ');
+    // One key value, the number and its unit only (the metric's name is in the row's label and the inspector), so it
+    // still reads in a narrow rail.
+    const first = valueSummary(d, st.latest.get(d.id), 1);
+    const value = row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (first ? first.replace(/^\S+\s/, '') : row.statusWord);
     return h('li', {
-      class: ['row', `status-${row.status}`, selected && 'selected', open && 'expanded', member && 'member', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
+      class: ['row', `status-${row.status}`, selected && 'selected', member && 'member', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
       dataset: { kind: 'device', id: d.id, fk: `li:device:${d.id}` }, draggable: 'true',
       ondragstart: (ev) => { ev.dataTransfer?.setData(DRAG_TYPE, d.id); ev.dataTransfer?.setData('text/plain', d.name || d.id); if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'link'; },
     },
-    headButton('device', d.id, selected, open, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
+    headButton('device', d.id, selected, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
       h('span', { class: 'shape', 'aria-hidden': 'true', text: row.shape }),
       h('span', { class: 'name', text: row.name }),
-      badge ? h('span', { class: 'badge', 'aria-hidden': 'true', text: t(`side.badge.${badge}`) }) : null,
-      // Folded, the row has room for the first value; all of them are one click away.
-      h('span', { class: 'vals', 'aria-hidden': 'true', text: row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (valueSummary(d, s.latest.get(d.id), 1) || row.statusWord) }),
+      h('span', { class: 'vals', 'aria-hidden': 'true', title: first || '', text: value }),
       h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
-      h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? attention.mark : '' }),
-      h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
-    ]),
-    open ? deviceDetail(d, row, attention) : null);
+      h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? '▲' : attention.reasons[0] === 'pending' ? '!' : '' }),
+    ]));
   }
 
-  function chipButtons(s) {
-    const all = [...s.devices.values()];
-    const counts = kindCounts(all);
-    const hidden = ctx.kindFilter?.hidden || new Set();
-    chipRow.hidden = !ctx.kindFilter || (all.length <= GROUP_MIN && counts.length < 2 && hidden.size === 0);
-    if (chipRow.hidden) return [];
-    return counts.map(({ kind, count }) => {
-      const on = !hidden.has(kind);
-      return h('button', {
-        type: 'button', class: ['type-chip', `kind-${kind}`, on && 'on'], 'aria-pressed': String(on), dataset: { kind, fk: `chip:${kind}` },
-        title: t(on ? 'kind.hide' : 'kind.show', t(`kind.${kind}`)), onclick: () => ctx.kindFilter.toggle(kind),
-      }, h('span', { class: 'kind-dot', 'aria-hidden': 'true' }), h('span', { text: t(`kind.${kind}`) }), h('span', { class: 'count', text: String(count) }));
-    });
-  }
-
-  function deviceItems(s, devices, rules, now) {
+  function deviceItems(st, devices, rules, now) {
     const out = [];
-    if (devices.length > GROUP_MIN && s.contexts.size > 0) {
+    if (devices.length > GROUP_MIN && st.contexts.size > 0) {
       const triggered = new Set(rules.filter((r) => r.state === 'triggered' && r.scope?.context_id).map((r) => r.scope.context_id));
       const devAlert = new Set(rules.filter((r) => r.state === 'triggered' && r.scope?.device_id).map((r) => r.scope.device_id));
-      const groups = groupDevices(devices, [...s.contexts.values()], devAlert);
-      const selId = s.selection?.kind === 'device' ? s.selection.id : null;
+      const groups = groupDevices(devices, [...st.contexts.values()], devAlert);
+      const selId = st.selection?.kind === 'device' ? st.selection.id : null;
       autoOpen = new Set(groups.filter((g) => triggered.has(g.id) || g.alerts || (selId && g.devices.some((d) => d.id === selId))).map((g) => g.id));
       for (const g of groups) {
         const alert = triggered.has(g.id) || g.alerts > 0;
@@ -248,25 +188,23 @@ export function mountSidebar(ctx) {
             h('span', { class: 'name', text: name }),
             h('span', { class: 'count', 'aria-hidden': 'true', text: String(g.devices.length) }),
             alert ? h('span', { class: 'mark', 'aria-hidden': 'true', text: '▲' }) : null)));
-        if (open) for (const d of g.devices) out.push(deviceLi(d, s, now, rules));
+        if (open) for (const d of g.devices) out.push(deviceLi(d, st, now, rules));
       }
     } else {
-      for (const d of devices) out.push(deviceLi(d, s, now, rules));
+      for (const d of devices) out.push(deviceLi(d, st, now, rules));
     }
     return out;
   }
 
-  function contextItems(s, contexts, rules) {
+  function contextItems(st, contexts, rules) {
     return contexts.map((c) => {
-      const row = contextRow(c, s.summaries.get(c.id), t);
-      const st = contextState(c, s.summaries.get(c.id), rules);
-      const n = ctx.membership ? ctx.membership.membersOf(c.id).length : st.members;
-      const selected = s.selection?.kind === 'context' && s.selection.id === c.id;
-      const open = expanded.context.has(c.id);
+      const row = contextRow(c, st.summaries.get(c.id), t);
+      const cs = contextState(c, st.summaries.get(c.id), rules);
+      const n = ctx.membership ? ctx.membership.membersOf(c.id).length : cs.members;
+      const selected = st.selection?.kind === 'context' && st.selection.id === c.id;
       return h('li', {
-        class: ['row', 'context', `tone-${row.tone}`, st.triggered && 'triggered', selected && 'selected', open && 'expanded'], id: `ctx-${c.id}`,
+        class: ['row', 'context', `tone-${row.tone}`, cs.triggered && 'triggered', selected && 'selected'], id: `ctx-${c.id}`,
         dataset: { kind: 'context', id: c.id, fk: `li:context:${c.id}` },
-        // Drop a device row here to add it to this context.
         ondragover: (ev) => { if ([...(ev.dataTransfer?.types || [])].includes(DRAG_TYPE)) { ev.preventDefault(); ev.currentTarget?.classList?.add('drop'); } },
         ondragleave: (ev) => ev.currentTarget?.classList?.remove('drop'),
         ondrop: (ev) => {
@@ -276,60 +214,118 @@ export function mountSidebar(ctx) {
           if (id) ctx.membership?.assign(c.id, [id]);
         },
       },
-      headButton('context', c.id, selected, open, [row.name, st.triggered ? t('context.triggered') : '', t('side.members', n), row.summary].filter(Boolean).join(', '), [
-        h('span', { class: 'shape', 'aria-hidden': 'true', text: st.mark }),
+      headButton('context', c.id, selected, [row.name, cs.triggered ? t('context.triggered') : '', t('side.members', n), row.summary].filter(Boolean).join(', '), [
+        h('span', { class: 'shape', 'aria-hidden': 'true', text: cs.triggered ? '▲' : '■' }),
         h('span', { class: 'name', text: row.name }),
-        h('span', { class: 'vals', 'aria-hidden': 'true', text: st.online !== null ? t('context.online', st.online, st.members) : t('side.members', n) }),
-        h('span', { class: 'when', 'aria-hidden': 'true', text: st.triggered ? t('context.triggered') : '' }),
-        h('span', { class: 'mark', 'aria-hidden': 'true', text: st.triggered ? '▲' : '' }),
-        h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
-      ]),
-      open ? contextDetail(c, row, st) : null);
+        h('span', { class: 'vals', 'aria-hidden': 'true', text: cs.triggered ? t('context.triggered') : cs.online !== null ? t('context.online', cs.online, cs.members) : t('side.members', n) }),
+        h('span', { class: 'when', 'aria-hidden': 'true', text: '' }),
+        h('span', { class: 'mark', 'aria-hidden': 'true', text: cs.triggered ? '▲' : '' }),
+      ]));
     });
   }
 
-  // Devices of the selected context are marked in the list too (the map highlights them).
-  let highlightIds = null;
+  function chipButtons(st, rules) {
+    if (prefs.tab !== 'devices' || st.devices.size === 0) return [];
+    const all = allDevices();
+    return FILTER_CHIPS.map((chip) => {
+      const on = prefs.chip === chip;
+      const n = chip === 'all' ? all.length : all.filter((d) => chipMatches(chip, d, rules)).length;
+      return h('button', { type: 'button', role: 'radio', class: 'fchip', 'aria-checked': String(on), dataset: { fk: `fchip:${chip}`, chip }, tabindex: on ? '0' : '-1',
+        onclick: () => { prefs.chip = on && chip !== 'all' ? 'all' : chip; save(); render(); },
+        onkeydown: (ev) => {
+          if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+          ev.preventDefault();
+          const i = FILTER_CHIPS.indexOf(prefs.chip) + (ev.key === 'ArrowRight' ? 1 : -1);
+          prefs.chip = FILTER_CHIPS[(i + FILTER_CHIPS.length) % FILTER_CHIPS.length];
+          save(); render();
+          chipsEl.querySelector(fkSel(`fchip:${prefs.chip}`))?.focus();
+        } },
+      h('span', { text: t(`side.chip.${chip}`) }), chip !== 'all' && n ? h('span', { class: 'n', text: String(n) }) : null);
+    });
+  }
+
+  function typeButtons(st) {
+    const all = allDevices();
+    const counts = kindCounts(all);
+    const hidden = ctx.kindFilter?.hidden || new Set();
+    typeRow.hidden = prefs.tab !== 'devices' || !ctx.kindFilter || (all.length <= GROUP_MIN && hidden.size === 0) || counts.length < 2;
+    if (typeRow.hidden) return [];
+    return counts.map(({ kind, count }) => {
+      const on = !hidden.has(kind);
+      return h('button', {
+        type: 'button', class: ['type-chip', `kind-${kind}`, on && 'on'], 'aria-pressed': String(on), dataset: { kind, fk: `chip:${kind}` },
+        title: t(on ? 'kind.hide' : 'kind.show', t(`kind.${kind}`)), onclick: () => ctx.kindFilter.toggle(kind),
+      }, h('span', { class: 'kind-dot', 'aria-hidden': 'true' }), h('span', { text: t(`kind.${kind}`) }), h('span', { class: 'count', text: String(count) }));
+    });
+  }
+
+  function emptyState(kind, st) {
+    if (kind === 'devices') {
+      if (st.devices.size) return [h('p', { text: t('side.no_match') }), h('button', { type: 'button', class: 'small', text: t('side.show_all'), onclick: () => { prefs.chip = 'all'; filter.value = ''; query = ''; save(); render(); } })];
+      return [h('p', { text: t('side.no_devices') }), h('p', { class: 'hint', text: t('side.no_devices_hint') }),
+        h('button', { type: 'button', class: 'primary', dataset: { fk: 'empty-new-sim' }, text: t('act.new_sim'), onclick: () => ctx.actions?.run('sim.new') }),
+        h('button', { type: 'button', text: t('act.add_real'), onclick: () => ctx.actions?.run('device.real') })];
+    }
+    if (st.contexts.size) return [h('p', { text: t('side.no_match') })];
+    return [h('p', { text: t('side.no_contexts') }), h('p', { class: 'hint', text: t('side.no_contexts_hint') }),
+      h('button', { type: 'button', class: 'primary', text: t('act.draw_context'), onclick: () => ctx.actions?.run('context.draw') })];
+  }
+
+  function iconStrip(st, rules) {
+    const alerts = allDevices().filter((d) => chipMatches('alerts', d, rules)).length;
+    const btn = (tab, ic, n, label, alert) => h('button', { type: 'button', class: ['rail-icon', 'icon-btn', alert && 'alert'], title: label, 'aria-label': label, dataset: { fk: `rail-icon:${tab}` },
+      onclick: () => { setTab(tab); ctx.layout?.setRail(true); } }, icon(s, ic), h('span', { class: 'n', 'aria-hidden': 'true', text: String(n) }));
+    return [
+      btn('devices', 'device', st.devices.size, t('side.devices_n', st.devices.size), alerts > 0),
+      btn('contexts', 'context', st.contexts.size, t('side.contexts_n', st.contexts.size), false),
+    ];
+  }
 
   function render() {
-    const s = ctx.store.state;
+    const st = ctx.store.state;
     const now = Date.now();
-    const devices = visibleDevices();
-    const contexts = visibleContexts();
-    const rules = [...s.rules.values()];
-    highlightIds = s.selection?.kind === 'context' && ctx.membership ? new Set(ctx.membership.membersOf(s.selection.id).map((m) => m.device_id)) : null;
-    const top = scroller.scrollTop;
-    rerender(chipRow, () => chipButtons(s), scroller);
-    rerender(list, () => deviceItems(s, devices, rules, now), scroller);
-    rerender(ctxList, () => contextItems(s, contexts, rules), scroller);
-    if (scroller.scrollTop !== top) scroller.scrollTop = top;
-    ctx.el('device-count').textContent = String(s.devices.size);
-    empty.hidden = devices.length > 0;
-    empty.textContent = s.devices.size ? t('side.no_match') : t('side.no_devices');
-    ctx.el('context-count').textContent = String(s.contexts.size);
-    ctxEmpty.hidden = contexts.length > 0;
-    ctxEmpty.textContent = t('side.no_contexts');
-
-    for (const [kind, items] of [['device', devices], ['context', contexts]]) {
-      const btn = toggles[kind];
-      const allOpen = items.length > 0 && items.every((x) => expanded[kind].has(x.id));
-      btn.textContent = allOpen ? t('side.collapse_all') : t('side.expand_all');
-      btn.hidden = items.length < 2;
-      btn.setAttribute('aria-label', `${allOpen ? t('side.collapse_all') : t('side.expand_all')}: ${kind === 'device' ? t('side.devices') : t('side.contexts')}`);
+    const rules = [...st.rules.values()];
+    const onDevices = prefs.tab === 'devices';
+    highlightIds = st.selection?.kind === 'context' && ctx.membership ? new Set(ctx.membership.membersOf(st.selection.id).map((m) => m.device_id)) : null;
+    for (const [name, el] of Object.entries(tabs)) {
+      if (!el) continue;
+      el.setAttribute('aria-selected', String(prefs.tab === name));
+      el.tabIndex = prefs.tab === name ? 0 : -1;
+      if (panels[name]) panels[name].hidden = prefs.tab !== name;
     }
+    placeholder();
+    if (chipsEl) {
+      chipsEl.setAttribute('aria-label', t('side.chips'));
+      rerender(chipsEl, () => chipButtons(st, rules));
+    }
+    rerender(typeRow, () => typeButtons(st));
+    if (onDevices) {
+      const devices = visibleDevices();
+      rerender(list, () => deviceItems(st, devices, rules, now), panels.devices);
+      empty.hidden = devices.length > 0;
+      if (!empty.hidden) rerender(empty, () => emptyState('devices', st));
+    } else {
+      const contexts = visibleContexts();
+      rerender(ctxList, () => contextItems(st, contexts, rules), panels.contexts);
+      ctxEmpty.hidden = contexts.length > 0;
+      if (!ctxEmpty.hidden) rerender(ctxEmpty, () => emptyState('contexts', st));
+    }
+    ctx.el('device-count').textContent = String(st.devices.size);
+    ctx.el('context-count').textContent = String(st.contexts.size);
+    if (iconsEl) rerender(iconsEl, () => iconStrip(st, rules));
   }
 
-  function heads() {
-    return [...list.children, ...ctxList.children].map((li) => li.querySelector?.('.row-head') || null).filter(Boolean);
+  const rowItems = () => [...(prefs.tab === 'devices' ? list : ctxList).children].filter((r) => r.dataset.kind);
+  function focusSelected() {
+    const sel = ctx.store.state.selection;
+    if (!sel) return;
+    const lst = sel.kind === 'device' ? list : ctxList;
+    const head = lst.querySelector(fkSel(`${sel.kind}:${sel.id}:head`));
+    head?.focus?.();
+    head?.scrollIntoView?.({ block: 'nearest' });
   }
-  const rowItems = () => [...list.children, ...ctxList.children].filter((r) => r.dataset.kind);
 
-  function focusRow(i) {
-    const all = heads();
-    all[Math.max(0, Math.min(all.length - 1, i))]?.focus();
-  }
-
-  /** Moves the selection through devices then contexts, and the focus with it. */
+  /** Moves the selection through the shown list, and the focus with it. */
   function move(delta) {
     const rows = rowItems();
     if (!rows.length) return;
@@ -337,28 +333,32 @@ export function mountSidebar(ctx) {
     const cur = rows.findIndex((r) => sel && r.dataset.kind === sel.kind && r.dataset.id === sel.id);
     const next = rows[Math.max(0, Math.min(rows.length - 1, cur < 0 ? 0 : cur + delta))];
     ctx.select({ kind: next.dataset.kind, id: next.dataset.id });
-    const head = (next.dataset.kind === 'device' ? list : ctxList).querySelector(fkSel(`${next.dataset.kind}:${next.dataset.id}:head`));
-    head?.focus();
-    head?.scrollIntoView?.({ block: 'nearest' });
+    focusSelected();
   }
 
-  // Values alone repaint the list at most once a second (hundreds of devices update every few seconds); anything a
-  // person did, or a change of devices, contexts or rules, repaints at once.
+  // Selecting something on the map shows its list.
+  ctx.store.subscribe((changes, st) => {
+    if (changes.includes('selection') && st.selection) {
+      const want = st.selection.kind === 'context' ? 'contexts' : 'devices';
+      if (want !== prefs.tab) { prefs.tab = want; save(); }
+    }
+  });
+  // Values alone repaint the list at most once a second; anything a person did, or a change of devices, contexts or
+  // rules, repaints at once.
   const renderSoon = throttle(render, 1000, ctx.win || globalThis);
   ctx.store.subscribe((changes) => {
-    if (changes.some((c) => ['devices', 'contexts', 'rules', 'selection', 'logs', 'lang', 'filter', 'members'].includes(c))) render();
+    if (changes.some((c) => ['devices', 'contexts', 'rules', 'selection', 'lang', 'filter', 'members'].includes(c))) render();
     else if (changes.some((c) => ['telemetry', 'summaries'].includes(c))) renderSoon();
   });
-  // Refresh the "4 s ago" column.
+  // Refresh the "4 s" column.
   setInterval(render, 5000)?.unref?.();
   render();
   const api = {
-    render, move,
+    render, move, setTab, focusSelected,
+    tab: () => prefs.tab,
+    chip: () => prefs.chip,
+    setChip: (c) => { if (FILTER_CHIPS.includes(c)) { prefs.chip = c; save(); render(); } },
     focusFilter: () => { filter.focus(); filter.select(); },
-    setExpanded: (kind, id, on) => setExpanded(kind, id, on),
-    isExpanded: (kind, id) => expanded[kind]?.has(id) || false,
-    expandAll: () => { for (const k of ['device', 'context']) for (const x of k === 'device' ? visibleDevices() : visibleContexts()) expanded[k].add(x.id); remember(); render(); },
-    collapseAll: () => { expanded.device.clear(); expanded.context.clear(); remember(); render(); },
   };
   ctx.sidebar = api;
   return api;

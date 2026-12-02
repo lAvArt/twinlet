@@ -44,10 +44,14 @@ try {
 
   // ---- item 1: a context and its devices ----
   await ev(`window.__twinlet.ctx.select({ kind: 'context', id: 'bench' })`);
-  const inside = await b.waitFor(`/Devices \\(1\\)/.test(document.getElementById('inspector').textContent) && /Desk climate/.test(document.getElementById('inspector').textContent)`, 8000);
+  await ev(`window.__twinlet.ctx.inspector.setTab('devices')`);
+  const inside = await b.waitFor(`document.querySelectorAll('#inspector .member-list > li').length === 1 && /Desk climate/.test(document.getElementById('inspector').textContent)`, 8000);
   check('selecting a context lists its devices (a placed device inside the area counts)', inside, await ev(`document.querySelector('.members-section')?.textContent?.slice(0, 160)`));
   const lit = await b.waitFor(`document.querySelectorAll('.tw-device.tw-member').length >= 1`, 4000);
   check('the map highlights the members of the selected context', lit, await ev(`JSON.stringify({ member: document.querySelectorAll('.tw-device.tw-member').length, dimmed: document.querySelectorAll('.tw-device.tw-dimmed').length })`));
+  // The context's figures arrive after the selection and push the actions down: wait for the inspector to settle.
+  await b.waitFor(`document.querySelectorAll('#inspector .tile').length > 0`, 4000);
+  await sleep(400);
   await b.click('#members-add');
   await b.waitFor(`document.getElementById('dlg-pick')?.open`, 3000);
   const offered = await ev(`[...document.querySelectorAll('#pick-list input[type=checkbox]')].map(i => i.value)`);
@@ -56,24 +60,42 @@ try {
   await sleep(100);
   await b.click('[data-fk="pick:bench-board"]');
   await b.click('#pick-submit');
-  const added = await b.waitFor(`!document.getElementById('dlg-pick').open && /Devices \\(2\\)/.test(document.getElementById('inspector').textContent)`, 6000);
+  const added = await b.waitFor(`!document.getElementById('dlg-pick').open && document.querySelectorAll('#inspector .member-list > li').length === 2`, 6000);
   const shown = cli('context', 'show', '--context-id', 'bench');
   check('"Add devices…" offers devices not in it (also without a position) and adds the chosen ones', offered.includes('bench-board') && !offered.includes('desk-climate') && added && shown.devices.some((d) => d.device_id === 'bench-board' && d.via === 'assigned'),
     JSON.stringify({ offered, members: shown.devices }));
   await shot('context-members');
   await b.click('[data-fk="member-remove:bench:bench-board"]');
-  const removed = await b.waitFor(`/Devices \\(1\\)/.test(document.getElementById('inspector').textContent)`, 6000);
+  const removed = await b.waitFor(`document.querySelectorAll('#inspector .member-list > li').length === 1`, 6000);
   check('× takes a device added by hand out of the context', removed && !cli('context', 'show', '--context-id', 'bench').devices.some((d) => d.device_id === 'bench-board'));
 
   // ---- item 1 (device side) and item 5: the bench board's inspector ----
   await ev(`window.__twinlet.ctx.select({ kind: 'device', id: 'bench-board' })`);
+  await ev(`window.__twinlet.ctx.inspector.setTab('contexts')`);
   await b.waitFor(`!!document.getElementById('device-context-add')`, 4000);
   await b.click('#device-context-add');
   await b.waitFor(`document.getElementById('dlg-pick')?.open`, 3000);
   await b.click('[data-fk="pick:bench"]');
   await b.click('#pick-submit');
   const viaDevice = await b.waitFor(`!document.getElementById('dlg-pick').open && !!document.querySelector('[data-fk="ctx-open:bench"]')`, 6000);
-  check('a device\'s Contexts section adds it to a context', viaDevice && cli('context', 'show', '--context-id', 'bench').devices.some((d) => d.device_id === 'bench-board'));
+  check('a device\'s Contexts tab adds it to a context', viaDevice && cli('context', 'show', '--context-id', 'bench').devices.some((d) => d.device_id === 'bench-board'));
+
+  // ---- fourth pass: the primary actions strip against the board (Identify, the Cue chooser, Turn LED off/on) ----
+  await b.waitFor(`!!document.querySelector('[data-fk="pa:bench-board:identify"]')`, 4000);
+  const strip = await ev(`[...document.querySelectorAll('.actions-strip > button, .actions-strip > details > summary')].map((x) => x.textContent.trim())`);
+  await b.click('[data-fk="pa:bench-board:identify"]');
+  const paIdent = await b.waitFor(`/Done/.test(document.querySelector('[data-fk="strip-cmd-status:bench-board:identify"]')?.textContent || '')`, 6000);
+  await b.click('[data-fk="pa-choose:bench-board:cue:summary"]');
+  await b.waitFor(`document.querySelector('[data-fk="pa-choose:bench-board:cue"]').open`, 2000);
+  await shot('primary-cue-chooser');
+  await ev(`(() => { const i = document.querySelector('[data-fk="pa-other:bench-board:cue"]'); i.value = 'rainbow'; })()`);
+  await b.click('[data-fk="pa-send:bench-board:cue"]');
+  const paCue = await b.waitFor(`window.__twinlet.store.state.latest.get('bench-board')?.get('cue')?.value === 'rainbow'`, 6000);
+  check('primary actions: Identify, the Cue chooser (Other… types one) and the LED toggle reach the board', strip[0] === 'Identify' && /^Cue/.test(strip[1]) && /^Turn LED (off|on)$/.test(strip[2]) && paIdent && paCue, JSON.stringify(strip));
+  await ev(`window.__twinlet.ctx.inspector.setTab('commands')`);
+  await b.waitFor(`!!document.querySelector('[data-fk="cmdrow:bench-board:cue"]')`, 3000);
+  // The Commands tab: rows with a form are folded; unfold them to use the forms.
+  await ev(`(() => { for (const n of ['cue', 'brightness']) document.querySelector('[data-fk="cmdrow:bench-board:' + n + '"]').open = true; })()`);
 
   await b.click('[data-fk="cmd:bench-board:identify"]');
   check('identify (no arguments) is sent and says it is done', await b.waitFor(`/Done/.test(document.querySelector('[data-fk="cmd-status:bench-board:identify"]')?.textContent || '')`, 6000), await status('bench-board', 'identify'));
@@ -88,7 +110,8 @@ try {
   await shot('command-refused');
   check('a refusal is shown in plain words with the values the board accepts as one-click suggestions', refused && chips.includes('breathe'), JSON.stringify({ text: await status('bench-board', 'cue'), chips }));
   await b.click('[data-fk="cmd-sugg:bench-board:cue:breathe"]');
-  check('a suggestion sends at once', await b.waitFor(`window.__twinlet.store.state.latest.get('bench-board')?.get('cue')?.value === 'breathe'`, 6000));
+  const sugg = await b.waitFor(`window.__twinlet.store.state.latest.get('bench-board')?.get('cue')?.value === 'breathe'`, 6000);
+  check('a suggestion sends at once', sugg, sugg ? '' : JSON.stringify({ status: await status('bench-board', 'cue'), cue: await ev(`window.__twinlet.store.state.latest.get('bench-board')?.get('cue')?.value`), n: await ev(`document.querySelectorAll('[data-fk="cmd-sugg:bench-board:cue:breathe"]').length`) }));
   await ev(`(() => { const i = document.querySelector('[data-fk="arg:bench-board:brightness:percent"]'); i.value = '30'; i.dispatchEvent(new Event('input')); })()`);
   await b.click('[data-fk="cmdsend:bench-board:brightness"]');
   check('brightness (whole number, 0–100) is sent', await b.waitFor(`/Done/.test(document.querySelector('[data-fk="cmd-status:bench-board:brightness"]')?.textContent || '')`, 6000), await status('bench-board', 'brightness'));
@@ -100,7 +123,7 @@ try {
 
   // ---- item 4: the Sketch drawer ----
   await b.click('[data-fk="more:device:summary"]');
-  await b.click('[data-fk="more-item:Flash a sketch…"]');
+  await b.click('[data-fk="more-item:flash"]');
   const opened = await b.waitFor(`!document.getElementById('pane-sketch').hidden && /on Bench board|on bench-board/.test(document.querySelector('.sketch-list')?.textContent || '')`, 8000);
   const bar = await ev(`({ compile: document.getElementById('sk-compile')?.textContent, flash: document.getElementById('sk-flash')?.textContent, title: document.querySelector('.sk-title')?.textContent })`);
   check('the Sketch drawer lists the CLI-made sketch, built for esp32c6 and running on the bench board, and opens it', opened && /blink/.test(bar.title || '') && bar.compile === 'Compile for esp32c6' && /^Flash to Bench board|^Flash to bench-board/.test(bar.flash || ''), JSON.stringify(bar));

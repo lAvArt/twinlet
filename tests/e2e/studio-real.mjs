@@ -170,6 +170,9 @@ try {
   check('a studio session (a person) may change the approval mode', set1 === 'agent' && set2 === 'desktop', `${set1} then ${set2}`);
   const lang = await evaluate(`window.__twinlet.store.state.theme && window.__twinlet.store.state.theme.language`);
   check('theme carries the display language', typeof lang === 'string' && lang.length >= 2, String(lang));
+  // Settings sits in the top bar's ... menu (docs/design/11-studio-ia.md).
+  await click('#top-more > summary');
+  await waitFor(`document.getElementById('top-more').open`, 2000);
   await click('#btn-settings');
   const settings = await waitFor(`document.getElementById('dlg-settings').open`, 4000);
   check('Settings opens against the real daemon', settings);

@@ -26,7 +26,8 @@ const [ACM0, USB0, ACM1] = scenes.ports;
 
 function makeCtx(answers = {}) {
   const doc = createDocument();
-  for (const id of ['pane-serial', 'device-list', 'context-list', 'device-empty', 'context-empty', 'device-count', 'context-count']) doc.make(id);
+  for (const id of ['pane-serial', 'device-list', 'context-list', 'device-empty', 'context-empty', 'device-count', 'context-count', 'rail-chips', 'rail-devices', 'rail-contexts']) doc.make(id);
+  for (const id of ['rail-tab-devices', 'rail-tab-contexts']) doc.make(id, 'button');
   doc.make('filter', 'input');
   const calls = [];
   const acts = [];
@@ -322,7 +323,7 @@ function sidebarCtx() {
 }
 const devLi = (ctx, id) => find(ctx.el('device-list'), (e) => e.tagName === 'LI' && e.dataset.id === id);
 
-test('device rows are one line until unfolded; attention stays visible while folded', () => {
+test('rail rows are one line and never unfold; attention stays visible on the row', () => {
   const { ctx } = sidebarCtx();
   const list = ctx.el('device-list');
   assert.equal(findAll(list, (e) => e.className === 'row-detail').length, 0);
@@ -330,44 +331,91 @@ test('device rows are one line until unfolded; attention stays visible while fol
   assert.equal(find(devLi(ctx, 'sim-climate'), (e) => e.className === 'mark').textContent, '▲');
   assert.ok(devLi(ctx, 'door-node').className.includes('attn-pending'));
   assert.ok(devLi(ctx, 'garden-pi').className.includes('attn-offline'));
-  assert.ok(devLi(ctx, 'bench-board').textContent.includes('USB'));
-  assert.ok(devLi(ctx, 'bench-board').textContent.includes('temp 21.4 C'));
+  assert.ok(devLi(ctx, 'bench-board').textContent.includes('21.4 C'), 'one key value');
+  assert.match(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head').getAttribute('aria-label'), /temp 21.4 C/, 'the metric is named for screen readers');
   const head = find(devLi(ctx, 'sim-climate'), (e) => e.className === 'row-head');
   assert.match(head.getAttribute('aria-label'), /rule triggered/);
-  assert.equal(head.getAttribute('aria-expanded'), 'false');
+  assert.equal(head.getAttribute('aria-expanded'), null, 'nothing to unfold');
+  assert.equal(head.getAttribute('role'), 'option');
 });
 
-test('a click, Enter or → unfolds a device: all values, board, connection, firmware, contexts, rules (actions are in the inspector, once)', () => {
-  const { ctx, storage, sidebar } = sidebarCtx();
+test('a click selects the row (the inspector opens there); the row itself stays one line', () => {
+  const { ctx } = sidebarCtx();
   fire(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head'), 'click');
+  assert.deepEqual(ctx.store.state.selection, { kind: 'device', id: 'bench-board' });
   const li = devLi(ctx, 'bench-board');
-  for (const text of ['312 lx', 'esp32:esp32:esp32s3', '/dev/ttyACM0', 'bench-sensor 1.2']) assert.ok(li.textContent.includes(text), text);
-  for (const text of [en['insp.place'], en['insp.open_serial']]) assert.ok(!li.textContent.includes(text), `no duplicate "${text}" in the row`);
-  assert.deepEqual(JSON.parse(storage.get('twinlet.sidebar.expanded')).device, ['bench-board']);
-  // ← folds it again; the choice is remembered across a re-render.
-  fire(find(devLi(ctx, 'bench-board'), (e) => e.className === 'row-head'), 'keydown', { key: 'ArrowLeft' });
-  assert.equal(sidebar.isExpanded('device', 'bench-board'), false);
-  fire(find(devLi(ctx, 'sim-climate'), (e) => e.className === 'row-head'), 'keydown', { key: 'ArrowRight' });
-  sidebar.render();
-  assert.ok(devLi(ctx, 'sim-climate').textContent.includes(en['side.attn.rule']));
-  assert.ok(devLi(ctx, 'sim-climate').textContent.includes('Climate sensor above 28 C'));
+  assert.ok(li.className.includes('selected'));
+  for (const text of ['esp32:esp32:esp32s3', '/dev/ttyACM0', en['insp.place'], en['insp.open_serial']]) assert.ok(!li.textContent.includes(text), `no "${text}" in the row`);
+  assert.equal(find(li, (e) => e.className === 'row-head').getAttribute('aria-selected'), 'true');
 });
 
-test('expand all and collapse all; contexts show members and summary when unfolded', () => {
-  const { ctx, sidebar } = sidebarCtx();
-  sidebar.expandAll();
-  assert.equal(findAll(ctx.el('device-list'), (e) => e.className === 'row-detail').length, scenes.devices.length);
+test('↓ ↑ Home End move the selection through the shown list; Enter hands the focus to the inspector', () => {
+  const { ctx } = sidebarCtx();
+  let focused = 0;
+  ctx.inspector = { focus: () => { focused++; } };
+  const head = (id) => find(devLi(ctx, id), (e) => e.className === 'row-head');
+  const first = ctx.el('device-list').children[0].dataset.id;
+  fire(head(first), 'click');
+  fire(head(first), 'keydown', { key: 'ArrowDown' });
+  const second = ctx.el('device-list').children[1].dataset.id;
+  assert.equal(ctx.store.state.selection.id, second);
+  fire(head(second), 'keydown', { key: 'End' });
+  const last = ctx.el('device-list').children.at(-1).dataset.id;
+  assert.equal(ctx.store.state.selection.id, last);
+  fire(head(last), 'keydown', { key: 'Home' });
+  assert.equal(ctx.store.state.selection.id, first);
+  fire(head(first), 'keydown', { key: 'Enter' });
+  assert.equal(focused, 1);
+});
+
+test('two lists, one at a time: tabs with counts; selecting a context shows its list; the tab is remembered', () => {
+  const { ctx, sidebar, storage } = sidebarCtx();
+  assert.equal(ctx.el('device-count').textContent, String(scenes.devices.length));
+  assert.equal(ctx.el('context-count').textContent, String(scenes.contexts.length));
+  assert.equal(ctx.el('rail-contexts').hidden, true);
+  assert.equal(ctx.el('rail-tab-devices').getAttribute('aria-selected'), 'true');
+  sidebar.setTab('contexts');
+  assert.equal(ctx.el('rail-devices').hidden, true);
+  assert.equal(ctx.el('rail-contexts').hidden, false);
+  assert.equal(JSON.parse(storage.get('twinlet.rail')).tab, 'contexts');
   const studio = find(ctx.el('context-list'), (e) => e.tagName === 'LI' && e.dataset.id === 'studio');
-  for (const text of ['Bench board', 'Simulated climate sensor', 'avg 25.4 C', 'Studio too warm']) assert.ok(studio.textContent.includes(text), text);
   assert.ok(studio.className.includes('triggered'));
-  sidebar.collapseAll();
-  assert.equal(findAll(ctx.el('device-list'), (e) => e.className === 'row-detail').length, 0);
+  assert.ok(!studio.textContent.includes('Bench board'), 'members are in the inspector, not the row');
+  sidebar.setTab('devices');
+  ctx.select({ kind: 'context', id: 'studio' });
+  assert.equal(sidebar.tab(), 'contexts', 'selecting a context (on the map too) shows the Contexts list');
 });
 
-test('a remembered unfolded row comes back after a reload', () => {
+test('filter chips: All, Online, Alerts, Real, Simulated, one at a time, with counts; remembered', () => {
+  const { ctx, sidebar, storage } = sidebarCtx();
+  const chips = ctx.el('rail-chips');
+  assert.deepEqual(chips.children.map((c) => c.dataset.chip), ['all', 'online', 'alerts', 'real', 'simulated']);
+  const ids = () => ctx.el('device-list').children.map((li) => li.dataset.id).sort();
+  fire(find(chips, (e) => e.dataset.chip === 'simulated'), 'click');
+  assert.deepEqual(ids(), scenes.devices.filter((d) => d.simulated).map((d) => d.id).sort());
+  assert.equal(JSON.parse(storage.get('twinlet.rail')).chip, 'simulated');
+  fire(find(chips, (e) => e.dataset.chip === 'alerts'), 'click');
+  assert.ok(ids().includes('sim-climate') && ids().includes('door-node') && !ids().includes('garden-pi'), 'alerts: a triggered rule or waiting for approval');
+  // Clicking the active chip again shows all.
+  fire(find(chips, (e) => e.dataset.chip === 'alerts'), 'click');
+  assert.equal(sidebar.chip(), 'all');
+  assert.equal(ids().length, scenes.devices.length);
+  // Nothing passes: the empty state says so and offers to show all.
+  sidebar.setChip('online');
+  ctx.el('filter').value = 'zzz-nothing';
+  for (const fn of ctx.el('filter').listeners.get('input')) fn({});
+  assert.equal(ctx.el('device-empty').hidden, false);
+  assert.ok(ctx.el('device-empty').textContent.includes(en['side.show_all']));
+});
+
+test('an empty workspace: the list says what to do and offers the one action', () => {
   const env = makeCtx();
-  env.storage.set('twinlet.sidebar.expanded', JSON.stringify({ device: ['garden-pi'], context: [] }));
-  env.ctx.store.update(['devices'], (st) => { const { last_seen_dt: dt, ...d } = scenes.devices[2]; st.devices.set(d.id, { ...d, last_seen: NOW + dt }); });
+  let ran = null;
+  env.ctx.actions = { run: (id) => { ran = id; } };
   mountSidebar(env.ctx);
-  assert.ok(find(env.ctx.el('device-list'), (e) => e.className === 'row-detail'));
+  const empty = env.ctx.el('device-empty');
+  assert.equal(empty.hidden, false);
+  assert.ok(empty.textContent.includes(en['side.no_devices']));
+  fire(find(empty, (e) => e.tagName === 'BUTTON' && e.className === 'primary'), 'click');
+  assert.equal(ran, 'sim.new');
 });
