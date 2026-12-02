@@ -4,7 +4,7 @@
 //! The command line. `twinlet <noun> <verb> [--json]` is generated at run time from
 //! `contracts/control-api/methods.json`, so every control-API method is reachable and the help always
 //! matches the contracts (`docs/design/05-ux.md` § headless). Hand-written commands: `--version`,
-//! `doctor`, `studio`, `guide`, `mcp`, `wifi add|remove`, `skill install`, `demo load|city`, and a streaming
+//! `doctor`, `studio`, `guide`, `mcp`, `wifi add|remove`, `skill install`, and a streaming
 //! `events subscribe`.
 
 use std::io::{BufRead, Write};
@@ -80,8 +80,7 @@ fn usage() -> String {
     let mut s = format!(
         "twinlet {VERSION}: devices, serial monitor, 3D map and contexts for maker hardware, from the terminal.\n\n\
          Usage:\n  twinlet <noun> <verb> [--<param> <value>]... [--params JSON] [--json]\n  \
-         twinlet doctor | studio | guide [topic] | mcp [--tools SETS] | wifi add | skill install | --version\n  \
-         twinlet demo load | demo city [--no-buildings]   (the bundled demo, or the optional Newcastle city demo)\n\n\
+         twinlet doctor | studio | guide [topic] | mcp [--tools SETS] | wifi add | skill install | --version\n\n\
          Control-API commands (twinlet <noun> --help lists the verbs, twinlet <noun> <verb> --help the parameters):\n"
     );
     let mut nouns: Vec<String> = Vec::new();
@@ -378,40 +377,23 @@ fn ask_tty(io: &Io, question: &str) -> Option<String> {
 /// desktop mode waits for the decision on the desktop; agent mode asks on the terminal (the answer is the
 /// confirmation); with `--json`, or without a terminal in agent mode, the answer is printed and the exit
 /// code is 3.
-async fn call_with_approval(conn: &Conn, io: &mut Io<'_>, method: &str, params: Value, json: bool) -> i32 {
-    match approve_and_call(conn, io, method, params, json).await {
-        Ok(v) => {
-            print_result(io, method, &v, json);
-            exit::OK
-        }
-        Err(code) => code,
-    }
-}
-
-/// The approval handshake of [`call_with_approval`], returning the final result instead of printing it (errors and
-/// unfinished approvals are printed, and their exit code returned).
-async fn approve_and_call(
-    conn: &Conn,
-    io: &mut Io<'_>,
-    method: &str,
-    mut params: Value,
-    json: bool,
-) -> Result<Value, i32> {
+async fn call_with_approval(conn: &Conn, io: &mut Io<'_>, method: &str, mut params: Value, json: bool) -> i32 {
     let retry = catalog::tool_for_method(method).is_some_and(|t| t.safety == "read");
     let mut answer = conn.call(method, params.clone(), retry).await;
     loop {
         let v = match answer {
             Ok(v) => v,
-            Err(e) => return Err(print_error(io, &e, json)),
+            Err(e) => return print_error(io, &e, json),
         };
         if v.get("status").and_then(Value::as_str) != Some("approval_required") {
-            return Ok(v);
+            print_result(io, method, &v, json);
+            return exit::OK;
         }
         let a = v["approval"].clone();
         let id = a["id"].as_str().unwrap_or_default().to_string();
         if json || params.get("approval").is_some() {
             print_result(io, method, &v, json);
-            return Err(exit::APPROVAL);
+            return exit::APPROVAL;
         }
         if a["mode"] == "agent" {
             let q = format!("{}\nApprove? [y/N] ", render::approval_required(&v));
@@ -419,7 +401,7 @@ async fn approve_and_call(
                 Some(yes) if matches!(yes.trim(), "y" | "Y" | "yes") => {}
                 Some(_) => {
                     let _ = writeln!(io.err, "Not approved. Nothing was changed.");
-                    return Err(exit::APPROVAL);
+                    return exit::APPROVAL;
                 }
                 None => {
                     let _ = writeln!(io.out, "{}", render::approval_required(&v));
@@ -427,7 +409,7 @@ async fn approve_and_call(
                         io.err,
                         "No terminal to ask on: run the same command again with --approval {id} to confirm."
                     );
-                    return Err(exit::APPROVAL);
+                    return exit::APPROVAL;
                 }
             }
         } else {
@@ -460,196 +442,9 @@ async fn approve_and_call(
             if let Ok(v) = &answer {
                 print_result(io, method, v, json);
             }
-            return Err(exit::APPROVAL);
+            return exit::APPROVAL;
         }
     }
-}
-
-// ---- the city demo ---------------------------------------------------------------------------------------
-
-/// Building tiles for the city demo's dense cores, each under the 4 km² `map.fetch_area` limit. Equal to
-/// `twinlet_geo::city::CORE_TILES` (checked by a test) and `studio/lib/city.js`.
-pub const CITY_TILES: &[(&str, &str, [f64; 4])] = &[
-    (
-        "city-core-centre",
-        "Newcastle city centre",
-        [-1.6280, 54.9650, -1.6000, 54.9820],
-    ),
-    (
-        "city-core-quayside",
-        "Quayside, Ouseburn and Gateshead Quays",
-        [-1.6000, 54.9600, -1.5720, 54.9760],
-    ),
-    (
-        "city-core-jesmond",
-        "Jesmond and Sandyford",
-        [-1.6150, 54.9820, -1.5870, 54.9960],
-    ),
-];
-
-const CITY_HELP: &str = "twinlet demo city [--no-buildings] [--replace] [--json]\n\n\
-Loads the optional Newcastle city demo: every environmental sensor the Newcastle Urban Observatory runs itself that\n\
-reported on 30 Nov 2026, replayed as simulated devices, grouped by neighbourhood, with NO2/PM2.5 rules. The first\n\
-run downloads about 11 MB from the Observatory's public API (api.v2.urbanobservatory.ac.uk; needs the internet\n\
-features setting and your approval) and then buildings for three city-centre areas from OpenStreetMap; later runs\n\
-work offline and add nothing twice. Ctrl+C stops the download; running it again continues where it stopped.\n\
-Recorded public data, replayed. Not live. Sensor data: Urban Observatory, Newcastle University, CC BY 4.0.\n\n\
-  --no-buildings   skip the OpenStreetMap building downloads\n\
-  --replace        delete the current devices, contexts, rules and simulators first (asks for approval)\n\
-  --json           print {\"import\": <workspace.import result>, \"areas\": [...]}\n\n\
-`twinlet demo load` loads the small bundled offline demo instead.\n";
-
-/// `twinlet demo city|load`.
-async fn demo(conn: &Conn, io: &mut Io<'_>, tokens: &[String]) -> i32 {
-    let json = tokens.iter().any(|t| t == "--json");
-    match tokens.first().map(String::as_str) {
-        Some("city") if tokens.iter().any(|t| t == "--help" || t == "-h") => {
-            let _ = write!(io.out, "{CITY_HELP}");
-            exit::OK
-        }
-        Some("city") => demo_city(conn, io, &tokens[1..], json).await,
-        Some("load") => {
-            call_with_approval(
-                conn,
-                io,
-                "workspace.import",
-                json!({"path": "demo", "mode": "merge"}),
-                json,
-            )
-            .await
-        }
-        _ => usage_error(
-            io,
-            "usage: twinlet demo city [--no-buildings] [--replace] [--json] | twinlet demo load",
-        ),
-    }
-}
-
-async fn demo_city(conn: &Conn, io: &mut Io<'_>, tokens: &[String], json: bool) -> i32 {
-    for t in tokens {
-        if !matches!(t.as_str(), "--no-buildings" | "--replace" | "--json") {
-            return usage_error(io, &format!("unknown option {t} for `twinlet demo city` (see --help)"));
-        }
-    }
-    let buildings = !tokens.iter().any(|t| t == "--no-buildings");
-    let mode = if tokens.iter().any(|t| t == "--replace") {
-        "replace"
-    } else {
-        "merge"
-    };
-    // Progress comes as job.progress on this same connection, which is also how the daemon notices a Ctrl+C:
-    // once nothing can be written to the connection, the download stops (raw answers are kept for next time).
-    let client = match conn.client().await {
-        Ok((_, c)) => c,
-        Err(e) => return print_error(io, &e, json),
-    };
-    let mut rx = client.notifications();
-    let _ = client.subscribe(&[twinlet_proto::api::Topic::Jobs]).await;
-    // The progress lines go to a duplicate of the stderr descriptor: `io.err` holds the stderr lock for the whole
-    // command, and a task blocking on that lock would stall the runtime worker the answer needs.
-    let err_copy = {
-        use std::os::fd::AsFd;
-        std::io::stderr()
-            .as_fd()
-            .try_clone_to_owned()
-            .ok()
-            .map(std::fs::File::from)
-    };
-    let printer = (!json).then_some(err_copy).flatten().map(|mut err| {
-        tokio::spawn(async move {
-            while let Ok(n) = rx.recv().await {
-                if n.method != "job.progress" {
-                    continue;
-                }
-                if let Some(l) = n.params["line"].as_str() {
-                    let _ = writeln!(err, "  {l}");
-                }
-            }
-        })
-    });
-    if !json {
-        let _ = writeln!(
-            io.err,
-            "Newcastle city demo: recorded public data from the Urban Observatory, replayed. Not live."
-        );
-    }
-    let r = approve_and_call(
-        conn,
-        io,
-        "workspace.import",
-        json!({"path": "demo-city", "mode": mode}),
-        json,
-    )
-    .await;
-    let imported = match r {
-        Ok(v) => v,
-        Err(code) => {
-            if let Some(p) = printer {
-                p.abort();
-            }
-            return code;
-        }
-    };
-    let mut areas = Vec::new();
-    if buildings {
-        for (id, name, b) in CITY_TILES {
-            if !json {
-                let _ = writeln!(io.err, "Buildings for {name} (OpenStreetMap, one request)...");
-            }
-            let r = conn
-                .call("map.fetch_area", json!({"id": id, "name": name, "bbox": b}), false)
-                .await;
-            match r {
-                Ok(v) => areas.push(json!({"id": id, "ok": true, "cached": v["cached"]})),
-                Err(e) => {
-                    if !json {
-                        let _ = writeln!(io.err, "  Not now: {} {}", e.message(), e.hint());
-                    }
-                    areas.push(json!({"id": id, "ok": false, "error": e.code.to_string()}))
-                }
-            }
-        }
-    }
-    if let Some(p) = printer {
-        p.abort();
-    }
-    if json {
-        let _ = writeln!(
-            io.out,
-            "{}",
-            serde_json::to_string_pretty(&json!({"import": imported, "areas": areas})).unwrap_or_default()
-        );
-        return exit::OK;
-    }
-    let added = &imported["added"];
-    let skipped = imported["skipped"].as_array().map_or(0, Vec::len);
-    let _ = writeln!(
-        io.out,
-        "Added {} replayed sensors, {} contexts and {} rules ({skipped} already there).",
-        added["sims"].as_i64().unwrap_or(0),
-        added["contexts"].as_i64().unwrap_or(0),
-        added["rules"].as_i64().unwrap_or(0)
-    );
-    if buildings {
-        let ok = areas.iter().filter(|a| a["ok"] == true).count();
-        let _ = writeln!(
-            io.out,
-            "Buildings: {ok} of {} city-centre areas (about 3 km² each); the rest of the city is shown as sensors over a plain ground.{}",
-            areas.len(),
-            if ok < areas.len() {
-                " Run the command again later for the missing ones."
-            } else {
-                ""
-            }
-        );
-    }
-    let _ = writeln!(
-        io.out,
-        "Recorded 30 Nov 2026, replayed, not live; sensors that were silent that day are not shown.\n\
-         Sensor data: Urban Observatory, Newcastle University, CC BY 4.0. Map data © OpenStreetMap contributors.\n\
-         Open the map with `twinlet studio`."
-    );
-    exit::OK
 }
 
 fn now_ms() -> i64 {
@@ -1082,7 +877,6 @@ pub async fn run(args: &[String], cfg: ConnectConfig, io: &mut Io<'_>) -> i32 {
         }
         Some("--version" | "-V" | "version") => version(io),
         Some("doctor") => doctor(&conn, io, rest.iter().any(|t| t == "--json")).await,
-        Some("demo") => demo(&conn, io, rest).await,
         Some("studio") => studio(&conn, io, rest).await,
         Some("guide") => {
             let topic = rest.first().map(String::as_str).unwrap_or("all");
@@ -1193,13 +987,6 @@ mod tests {
     fn p(method: &str, words: &[&str]) -> Result<Value, String> {
         let tokens: Vec<String> = words.iter().map(|s| s.to_string()).collect();
         parse_params(method, &tokens, &mut String::new).map(|(v, _)| v)
-    }
-
-    #[test]
-    fn city_tiles_match_the_geo_crate() {
-        let geo: Vec<(&str, &str, [f64; 4])> = twinlet_geo::city::CORE_TILES.iter().map(|t| (t.0, t.1, t.2)).collect();
-        assert_eq!(CITY_TILES.to_vec(), geo);
-        assert!(CITY_HELP.contains("Not live") && CITY_HELP.contains("CC BY 4.0"));
     }
 
     #[test]
