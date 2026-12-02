@@ -19,6 +19,7 @@ export const KEYMAP = [
   { keys: '1 2 3', action: 'layers', label: 'keys.layers' },
   { keys: 'S', action: 'map-style', label: 'keys.map_style' },
   { keys: 'G', action: 'legend', label: 'keys.legend' },
+  { keys: 'H', action: 'heat', label: 'keys.heat' },
   { keys: 'P', action: 'place', label: 'keys.place' },
   { keys: '[ ]', action: 'height', label: 'keys.height' },
   { keys: 'C', action: 'context', label: 'keys.context' },
@@ -39,7 +40,7 @@ export const KEYMAP = [
 const PLAIN = {
   '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
   r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
-  n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend',
+  n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', h: 'heat',
   l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
 };
 

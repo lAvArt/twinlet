@@ -15,7 +15,9 @@ import { RpcClient } from './lib/rpc.js';
 import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './lib/store.js';
 import { applyTheme } from './lib/theme.js';
 import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
+import { throttle } from './lib/city.js';
 import { createApprovals } from './ui/approval.js';
+import { mountCity } from './ui/city.js';
 import { createToaster, prompt } from './ui/common.js';
 import { mountDialogs } from './ui/dialogs.js';
 import { mountEvents } from './ui/events.js';
@@ -40,11 +42,11 @@ function translateStatic(t) {
   }
 }
 
-function viewDevices(state) {
+function viewDevices(state, shows = () => true) {
   const triggered = new Set([...state.rules.values()].filter((r) => r.state === 'triggered' && r.scope?.device_id).map((r) => r.scope.device_id));
   const out = [];
   for (const d of state.devices.values()) {
-    if (!d.position) continue;
+    if (!d.position || !shows(d)) continue;
     const latest = state.latest.get(d.id);
     const m = (d.metrics || []).find((x) => latest?.has(x.key));
     const badge = m ? formatValue(latest.get(m.key).value, m.unit).slice(0, 16) : null;
@@ -58,7 +60,9 @@ function viewContexts(state) {
     const rules = [...state.rules.values()].filter((r) => r.scope?.context_id === c.id);
     const triggered = rules.some((r) => r.state === 'triggered');
     const sm = state.summaries.get(c.id);
-    const first = sm?.metrics?.find((x) => typeof x.avg === 'number');
+    const withAvg = (sm?.metrics || []).filter((x) => typeof x.avg === 'number');
+    // The badge shows the most telling metric: air quality first, then temperature, then whatever comes first.
+    const first = ['no2', 'pm25', 'temp'].map((k) => withAvg.find((x) => x.metric === k)).find(Boolean) || withAvg[0];
     return {
       id: c.id, name: c.name || c.id, footprint: c.footprint, base_m: c.base_m ?? 0, height_m: c.height_m ?? null,
       tone: c.tone || 1, state: triggered ? 'triggered' : rules.length ? 'ok' : 'unknown',
@@ -84,6 +88,10 @@ async function main() {
 
   const store = new Store();
   const ctx = { doc, win, t, store, ...bind(doc), el: (id) => doc.getElementById(id) };
+  // Resolves once the first snapshot is in the store and notifications are subscribed. An import started before
+  // that would be overwritten by the (older) snapshot, so importers wait for it.
+  let markReady;
+  ctx.ready = new Promise((r) => { markReady = r; });
   ctx.toaster = createToaster(ctx);
   ctx.prompt = (o) => prompt(ctx, o);
   const conn = ctx.el('conn');
@@ -227,6 +235,17 @@ async function main() {
 
   // ----- refreshers -----
   const refresh = {
+    // After an import the device.changed burst may arrive before this connection has subscribed (the first
+    // system.status can take seconds), so importers re-read the list instead of relying on notifications.
+    async devices() {
+      try {
+        const [r, latest] = await Promise.all([ctx.rpc.call('device.list', {}), ctx.rpc.call('telemetry.latest', {}).catch(() => null)]);
+        store.update(['devices', 'telemetry'], (s) => {
+          for (const d of r.devices || []) upsertDevice(s, d);
+          if (latest) addSamples(s, latest.samples);
+        });
+      } catch (err) { ctx.toaster.error(err); }
+    },
     async contexts() {
       try {
         const r = await ctx.rpc.call('context.list', {});
@@ -339,6 +358,7 @@ async function main() {
   const dialogs = mountDialogs(ctx);
   mountFirstRun(ctx);
   ctx.mapChrome = mountMapChrome(ctx);
+  mountCity(ctx);
   ctx.drawer.close();
   applyDrawer(false);
   ctx.el('btn-new-sim').addEventListener('click', async () => {
@@ -380,6 +400,8 @@ async function main() {
   });
 
   // ----- store → map, theme, chips, announcements -----
+  const pushDevices = () => map.call('setDevices', viewDevices(store.state, ctx.kindFilter?.shows)).catch(() => {});
+  const pushDevicesSoon = throttle(pushDevices, 500, win);
   const jobsEl = ctx.el('jobs');
   const chip = ctx.el('demo-chip');
   let lastEventId = null;
@@ -388,7 +410,10 @@ async function main() {
       // The map gets the theme through the map chrome, transformed by the chosen map style (lib/mapstyle.js).
       applyTheme(doc.documentElement, s.theme);
     }
-    if (changes.some((c) => ['devices', 'telemetry', 'rules'].includes(c))) map.call('setDevices', viewDevices(s)).catch(() => {});
+    // Telemetry alone repaints the markers at most twice a second (hundreds of devices with the city demo);
+    // anything else (devices, rules, the type filter) at once.
+    if (changes.some((c) => ['devices', 'rules', 'filter'].includes(c))) pushDevices();
+    else if (changes.includes('telemetry')) pushDevicesSoon();
     if (changes.some((c) => ['contexts', 'rules', 'summaries'].includes(c))) map.call('setContexts', viewContexts(s)).catch(() => {});
     if (changes.includes('map:areas') || changes.includes('devices')) {
       if (changes.includes('map:areas')) map.call('setAreas', s.map.areas || []).catch(() => {});
@@ -464,6 +489,7 @@ async function main() {
     }
     // Subscribing after the snapshot: everything that arrives from here on is newer than what was just read.
     await call('events.subscribe', { topics: TOPICS });
+    markReady();
     if (!startDone) {
       startDone = true;
       const sel = start.device_id && store.state.devices.has(start.device_id) ? { kind: 'device', id: start.device_id }
@@ -504,6 +530,7 @@ async function main() {
       'layer:labels': () => ctx.mapChrome.toggleLayer('labels'),
       'map-style': () => ctx.mapChrome.cycleStyle(),
       legend: () => ctx.mapChrome.toggleLegend(),
+      heat: () => ctx.city?.toggleHeat(),
       rotate: async () => { ctx.mapChrome.dismissHint(); const c = await map.call('getCamera'); map.call('setCamera', { camera: { ...c, bearing: ((c.bearing ?? 0) + 30) % 360, pitch: (c.pitch ?? 0) > 0 ? c.pitch : 50 } }); },
       place: () => ctx.mapActions.place(),
       lower: () => ctx.mapActions.height(-0.5),

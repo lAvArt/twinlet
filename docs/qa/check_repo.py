@@ -118,6 +118,7 @@ NET_JS = re.compile(r"\bfetch\(\s*['\"`]https?:|new\s+XMLHttpRequest|new\s+WebSo
 NET_SHELL = re.compile(r"\b(curl|wget)\s")
 RUST_NET_OK = {
     "crates/twinlet-geo/src/net.rs": "Overpass and place search, on request",
+    "crates/twinlet-geo/src/city.rs": "the optional city demo: the Urban Observatory's public API, on the person's request",
     "crates/twinlet-forge/src/fetch.rs": "pinned arduino-cli and the board catalogue, on request",
     "crates/twinlet-daemon/src/methods.rs": "local_addresses(): a UDP socket is 'connected' to read the route; no packet",
     "crates/twinlet-daemon/src/link.rs": "loopback/LAN device listener (LAN only when the person turns it on)",

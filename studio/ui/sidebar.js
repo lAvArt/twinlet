@@ -8,9 +8,13 @@
 // (a triggered rule, waiting for approval, offline) stays marked while folded. Which rows are unfolded is
 // remembered per device and context in this browser. ↑ ↓ move the selection; F flies the map to it.
 
+import { groupDevices, kindCounts, throttle } from '../lib/city.js';
 import { ago, contextRow, contextState, deviceAttention, deviceRow, filterDevices, formatValue, sortDevices, statusOf, STATUS_SHAPES, transportBadge, valueSummary } from '../lib/models.js';
 
 const EXPANDED_KEY = 'twinlet.sidebar.expanded';
+const GROUPS_KEY = 'twinlet.sidebar.groups';
+// Longer device lists (the city demo) are grouped by context, folded, with type chips above them.
+const GROUP_MIN = 20;
 
 /** "2 s", "5 min", "3 h", "2 d": the folded row has no room for "ago". */
 function shortAgo(ts, now, t) {
@@ -59,8 +63,25 @@ export function mountSidebar(ctx) {
     if (ev.key === 'ArrowDown') { ev.preventDefault(); move(1); }
   });
 
+  // Groups the person unfolded (by context id; '' = devices in no context), remembered in this browser.
+  const openGroups = new Set();
+  try { for (const id of JSON.parse(ctx.win?.localStorage?.getItem(GROUPS_KEY) || '[]') || []) if (typeof id === 'string') openGroups.add(id); } catch { /* none */ }
+  const closedGroups = new Set(); // groups folded by hand although they would open by themselves (alert, selection)
+  function toggleGroup(id) {
+    const auto = autoOpen.has(id);
+    if (openGroups.has(id) || (auto && !closedGroups.has(id))) { openGroups.delete(id); if (auto) closedGroups.add(id); } else { openGroups.add(id); closedGroups.delete(id); }
+    try { ctx.win?.localStorage?.setItem(GROUPS_KEY, JSON.stringify([...openGroups])); } catch { /* private window */ }
+    render();
+  }
+  let autoOpen = new Set();
+
+  // Type chips (shared with the map legend through ctx.kindFilter, ui/city.js).
+  const chipRow = h('div', { class: 'type-chips side-chips', role: 'group', 'aria-label': t('side.types'), hidden: true });
+  list.parentNode?.insertBefore?.(chipRow, list);
+
   function visibleDevices() {
-    return filterDevices(sortDevices([...ctx.store.state.devices.values()]), query);
+    const shows = ctx.kindFilter?.shows || (() => true);
+    return filterDevices(sortDevices([...ctx.store.state.devices.values()]), query).filter(shows);
   }
   function visibleContexts() {
     return [...ctx.store.state.contexts.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -192,34 +213,74 @@ export function mountSidebar(ctx) {
     keepFocus(renderLists);
   }
 
+  function deviceLi(d, s, now, rules) {
+    const row = deviceRow(d, s.latest.get(d.id), now, t);
+    const attention = deviceAttention(d, rules);
+    const badge = transportBadge(d);
+    const selected = s.selection?.kind === 'device' && s.selection.id === d.id;
+    const open = expanded.device.has(d.id);
+    const attnWords = attention.reasons.map((r) => t(`side.attn_short.${r}`)).join(', ');
+    return h('li', {
+      class: ['row', `status-${row.status}`, selected && 'selected', open && 'expanded', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
+      dataset: { kind: 'device', id: d.id },
+    },
+    headButton('device', d.id, selected, open, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
+      h('span', { class: 'shape', 'aria-hidden': 'true', text: row.shape }),
+      h('span', { class: 'name', text: row.name }),
+      badge ? h('span', { class: 'badge', 'aria-hidden': 'true', text: t(`side.badge.${badge}`) }) : null,
+      // Folded, the row has room for the first value; all of them are one click away.
+      h('span', { class: 'vals', 'aria-hidden': 'true', text: row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (valueSummary(d, s.latest.get(d.id), 1) || row.statusWord) }),
+      h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
+      h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? attention.mark : '' }),
+      h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
+    ]),
+    open ? deviceDetail(d, row, attention) : null);
+  }
+
+  function renderChips(s) {
+    const all = [...s.devices.values()];
+    const counts = kindCounts(all);
+    const hidden = ctx.kindFilter?.hidden || new Set();
+    chipRow.hidden = !ctx.kindFilter || (all.length <= GROUP_MIN && counts.length < 2 && hidden.size === 0);
+    if (chipRow.hidden) return;
+    clear(chipRow);
+    for (const { kind, count } of counts) {
+      const on = !hidden.has(kind);
+      chipRow.appendChild(h('button', {
+        type: 'button', class: ['type-chip', `kind-${kind}`, on && 'on'], 'aria-pressed': String(on), dataset: { kind },
+        title: t(on ? 'city.type_hide' : 'city.type_show', t(`city.kind.${kind}`)), onclick: () => ctx.kindFilter.toggle(kind),
+      }, h('span', { class: 'kind-dot', 'aria-hidden': 'true' }), h('span', { text: t(`city.kind.${kind}`) }), h('span', { class: 'count', text: String(count) })));
+    }
+  }
+
   function renderLists() {
     const s = ctx.store.state;
     const now = Date.now();
     const devices = visibleDevices();
     const rules = [...s.rules.values()];
+    renderChips(s);
     clear(list);
-    for (const d of devices) {
-      const row = deviceRow(d, s.latest.get(d.id), now, t);
-      const attention = deviceAttention(d, rules);
-      const badge = transportBadge(d);
-      const selected = s.selection?.kind === 'device' && s.selection.id === d.id;
-      const open = expanded.device.has(d.id);
-      const attnWords = attention.reasons.map((r) => t(`side.attn_short.${r}`)).join(', ');
-      list.appendChild(h('li', {
-        class: ['row', `status-${row.status}`, selected && 'selected', open && 'expanded', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
-        dataset: { kind: 'device', id: d.id },
-      },
-      headButton('device', d.id, selected, open, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
-        h('span', { class: 'shape', 'aria-hidden': 'true', text: row.shape }),
-        h('span', { class: 'name', text: row.name }),
-        badge ? h('span', { class: 'badge', 'aria-hidden': 'true', text: t(`side.badge.${badge}`) }) : null,
-        // Folded, the row has room for the first value; all of them are one click away.
-        h('span', { class: 'vals', 'aria-hidden': 'true', text: row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (valueSummary(d, s.latest.get(d.id), 1) || row.statusWord) }),
-        h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
-        h('span', { class: 'mark', 'aria-hidden': 'true', title: attnWords, text: attention.reasons[0] === 'rule' ? attention.mark : '' }),
-        h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
-      ]),
-      open ? deviceDetail(d, row, attention) : null));
+    if (devices.length > GROUP_MIN && s.contexts.size > 0) {
+      const triggered = new Set(rules.filter((r) => r.state === 'triggered' && r.scope?.context_id).map((r) => r.scope.context_id));
+      const devAlert = new Set(rules.filter((r) => r.state === 'triggered' && r.scope?.device_id).map((r) => r.scope.device_id));
+      const groups = groupDevices(devices, [...s.contexts.values()], devAlert);
+      const selId = s.selection?.kind === 'device' ? s.selection.id : null;
+      autoOpen = new Set(groups.filter((g) => triggered.has(g.id) || g.alerts || (selId && g.devices.some((d) => d.id === selId))).map((g) => g.id));
+      for (const g of groups) {
+        const alert = triggered.has(g.id) || g.alerts > 0;
+        const open = query.trim() !== '' || openGroups.has(g.id) || (autoOpen.has(g.id) && !closedGroups.has(g.id));
+        const name = g.id ? g.name : t('side.group_other');
+        const words = [name, t('side.group_count', g.devices.length), alert ? t('context.triggered') : ''].filter(Boolean).join(', ');
+        list.appendChild(h('li', { class: ['group-head', alert && 'triggered', open && 'open'], dataset: { group: g.id } },
+          h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(open), 'aria-label': words, title: t('side.group_toggle', name), dataset: { fk: `group:${g.id}` }, onclick: () => toggleGroup(g.id) },
+            h('span', { class: 'chev', 'aria-hidden': 'true', text: open ? '▾' : '▸' }),
+            h('span', { class: 'name', text: name }),
+            h('span', { class: 'count', 'aria-hidden': 'true', text: String(g.devices.length) }),
+            alert ? h('span', { class: 'mark', 'aria-hidden': 'true', text: '▲' }) : null)));
+        if (open) for (const d of g.devices) list.appendChild(deviceLi(d, s, now, rules));
+      }
+    } else {
+      for (const d of devices) list.appendChild(deviceLi(d, s, now, rules));
     }
     ctx.el('device-count').textContent = String(s.devices.size);
     empty.hidden = devices.length > 0;
@@ -262,6 +323,7 @@ export function mountSidebar(ctx) {
   function heads() {
     return [...list.children, ...ctxList.children].map((li) => li.querySelector?.('.row-head') || null).filter(Boolean);
   }
+  const rowItems = () => [...list.children, ...ctxList.children].filter((r) => r.dataset.kind);
 
   function focusRow(i) {
     const all = heads();
@@ -270,7 +332,7 @@ export function mountSidebar(ctx) {
 
   /** Moves the selection through devices then contexts, and the focus with it. */
   function move(delta) {
-    const rows = [...list.children, ...ctxList.children];
+    const rows = rowItems();
     if (!rows.length) return;
     const sel = ctx.store.state.selection;
     const cur = rows.findIndex((r) => sel && r.dataset.kind === sel.kind && r.dataset.id === sel.id);
@@ -281,8 +343,12 @@ export function mountSidebar(ctx) {
     head?.scrollIntoView?.({ block: 'nearest' });
   }
 
+  // Values alone repaint the list at most once a second (hundreds of devices update every few seconds); anything a
+  // person did, or a change of devices, contexts or rules, repaints at once.
+  const renderSoon = throttle(render, 1000, ctx.win || globalThis);
   ctx.store.subscribe((changes) => {
-    if (changes.some((c) => ['devices', 'telemetry', 'contexts', 'summaries', 'rules', 'selection', 'logs', 'lang'].includes(c))) render();
+    if (changes.some((c) => ['devices', 'contexts', 'rules', 'selection', 'logs', 'lang', 'filter'].includes(c))) render();
+    else if (changes.some((c) => ['telemetry', 'summaries'].includes(c))) renderSoon();
   });
   // Refresh the "4 s ago" column.
   setInterval(render, 5000)?.unref?.();
