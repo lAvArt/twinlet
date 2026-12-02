@@ -58,7 +58,8 @@ recent days are under 40, so the prompt has the agent offer an older day; for th
 2. The check of a replayed value said the replay starts at the first CSV row; it starts at the import, so after a
    minute or two the value is some 20–50 rows in. Fixed: find the value in the column.
 3. `map_snapshot {"context_id": ...}` framed the 1 km City centre context at street level with neither of its devices
-   in view (image discarded). The prompt now uses explicit cameras; worth a look in the product (see the report).
+   in view (image discarded). The prompt now uses explicit cameras. Fixed in the product the same day: a context or
+   device snapshot is framed by the studio's `fit` (`docs/design/09-implementation-notes.md` § Map framing).
 4. The overview at zoom 12 left the eastern contexts outside the frame; now 11.3.
 5. Older days: the prompt now gives the measured 2021 and 2023 counts and the slow answers (84 s for one hour).
 6. Added the CLI equivalents table, since a person or an agent without MCP can follow the same steps.

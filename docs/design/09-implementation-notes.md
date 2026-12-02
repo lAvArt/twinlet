@@ -223,3 +223,23 @@ pass added for any workspace with many devices stays:
 - **Studio start-up race (fixed).** The first `system.status` can take seconds (two 3 s service probes); an import
   started meanwhile was overwritten by the older snapshot. Importers now wait for `ctx.ready` (first snapshot stored
   and notifications subscribed) and re-read the device list afterwards.
+
+## Map framing (2026-12-02)
+
+`map_snapshot {"context_id"}` in the city prompt run framed a 1 km context at street level with neither of its
+devices in view (`docs/qa/city-prompt-run.md` item 3). Cause: for a device or context the daemon sent the studio a
+fixed camera (the outline's bbox centre at zoom 17.5, a device at zoom 18), and the studio let an explicit camera win
+over `fit`; the view's own `fit` used MapLibre's `cameraForBounds`, which ignores the tilt, so a tilted fit was too
+close as well. Now:
+
+- **One framing for everything.** `studio/map/geometry.js` `fitView` fits [lon, lat, height, label box] points with
+  MapLibre's own perspective (field of view, pitch, bearing; `screenPoint` agrees with `map.project` to 0.15 px in
+  `studio/tools/map-e2e.mjs`), centres what is really there, and clamps the zoom to 2–18.5. A device gets ~300 m of
+  street around it, anything smaller than 60 m is grown to 60 m. Context labels and device markers are measured and
+  kept in frame. Fly to selection, Fit all, Show on the map, a fetched area and the snapshots all go through the
+  bridge's `fit`, so they all use it (the plan view too, seen from above).
+- **Snapshots.** For `device_id`/`context_id` without `camera` the daemon only checks the id; the studio selects it,
+  tilts to 50° and calls `fit`, and the daemon returns the camera the page ended up with
+  (`window.__twinletSnapshotCamera`). An explicit `camera` still wins. The home view is unchanged.
+- **Members.** The bridge's `ViewContext` has no member list, so `fit {context_id}` frames the devices the host
+  highlights for the selected context (`ext.setHighlight`, request U1); the studio selects before it fits.

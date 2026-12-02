@@ -125,7 +125,8 @@ release). What stayed, because it helps any workspace with many devices:
 - Tests: `test/kinds.test.js` (kinds, heat domain, grouping, throttle), `map/test/cluster.test.mjs`.
 - The city prompt's test run (`docs/qa/city-prompt-run.md`, 27 replayed sensors) loaded through `workspace_import`
   and drew clusters, alert hatching and buildings in `map_snapshot`; screenshots in `docs/qa/out/city/` (not
-  committed). `map_snapshot {"context_id"}` framed a 1 km context at street level without its devices: worth a look.
+  committed). `map_snapshot {"context_id"}` framed a 1 km context at street level without its devices: fixed, see
+  `docs/design/09-implementation-notes.md` § Map framing.
 
 ## Third UI pass (2026-12-02): owner feedback from a real ESP32-C6
 
