@@ -6,10 +6,15 @@
 // beside it so flash → boot messages → telemetry is one glance (05-ux.md). The file on disk is the truth: it is
 // re-read while the drawer is open, and when it changed under unsaved edits the person chooses which to keep.
 
-import { slug } from '../lib/models.js';
+import { rerender } from '../lib/dom.js';
+import { ago, slug } from '../lib/models.js';
+import { boardShort, buildBoard, devicesRunning, sketchForDevice, sortSketches } from '../lib/sketches.js';
 import { lineNode } from './serial.js';
 
 const POLL_MS = 3000;
+// The list is re-read while the drawer is open: sketches made from the command line or by an agent have no
+// notification of their own (request U2 in docs/design/10-requests-UI3.md), so this is how they appear.
+const LIST_MS = 4000;
 const KEYWORDS = new Set(['void', 'int', 'float', 'double', 'bool', 'char', 'long', 'unsigned', 'const', 'static', 'return', 'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'true', 'false', 'include', 'define', 'struct', 'class', 'public', 'private', 'uint8_t', 'uint16_t', 'uint32_t', 'int32_t', 'String', 'auto', 'nullptr', 'def', 'import', 'from', 'None', 'True', 'False', 'and', 'or', 'not', 'in', 'as', 'with', 'try', 'except']);
 
 /** Splits one line into [{cls, text}] for highlighting. Pure; text is later set with textContent. */
@@ -81,26 +86,55 @@ export function mountSketch(ctx) {
     }
   });
 
-  async function loadList() {
+  let listErr = null;
+  let listTimer = null;
+  async function loadList({ quiet = false } = {}) {
     try {
       const r = await ctx.rpc.call('sketch.list', {});
       sketches = r.sketches || [];
+      listErr = null;
+      if (current) {
+        const fresh = sketches.find((x) => x.id === current.sketch.id);
+        if (fresh) current = { ...current, sketch: fresh };
+      }
     } catch (err) {
-      ctx.toaster.error(err);
+      listErr = err;
+      if (!quiet) ctx.toaster.error(err);
     }
     renderList();
+    return sketches;
   }
 
+  function devices() { return [...ctx.store.state.devices.values()]; }
+
   function renderList() {
-    clear(listEl);
-    for (const sk of sketches) {
-      listEl.appendChild(h('div', { class: 'row', role: 'option', tabindex: '0', 'aria-selected': String(current?.sketch.id === sk.id),
-        onclick: () => openSketch(sk), onkeydown: (ev) => { if (ev.key === 'Enter') openSketch(sk); } },
+    const now = Date.now();
+    const rows = sortSketches(sketches, devices()).map((sk) => {
+      const running = devicesRunning(sk, devices());
+      const lb = sk.last_build;
+      const built = lb ? t(lb.ok ? 'sketch.built_for' : 'sketch.failed_for', boardShort(lb.board) || t('sketch.board_unknown'), ago(lb.at, now, t)) : t('sketch.never_built');
+      const selected = current?.sketch.id === sk.id;
+      return h('div', { class: ['row', running.length && 'running'], role: 'option', tabindex: '0', 'aria-selected': String(selected), dataset: { fk: `sk:${sk.id}` },
+        'aria-label': [sk.id, built, running.length ? t('sketch.runs_on', running.map((d) => d.name).join(', ')) : ''].filter(Boolean).join(', '),
+        onclick: () => openSketch(sk), onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openSketch(sk); } } },
       h('span', { class: 'name', text: sk.id }),
-      h('span', { class: 'sub', text: [sk.template, sk.board].filter(Boolean).join(' · ') || sk.kind })));
-    }
-    if (!sketches.length) listEl.appendChild(h('div', { class: 'empty' }, h('p', { text: t('sketch.none') }), h('p', { class: 'hint', text: t('sketch.none_hint') })));
-    listEl.appendChild(h('div', { class: 'side-actions' }, h('button', { type: 'button', text: t('sketch.new'), onclick: newSketch })));
+      h('span', { class: 'sub', text: built }),
+      running.length ? h('span', { class: 'sub runs', text: `● ${t('sketch.runs_on', running.map((d) => d.name).join(', '))}` }) : null);
+    });
+    rerender(listEl, () => [
+      h('div', { class: 'sk-list-head', dataset: { key: 'head' } }, h('strong', { text: t('sketch.list_title', sketches.length) }),
+        h('button', { type: 'button', class: 'small ghost', dataset: { fk: 'sk-new' }, text: t('sketch.new_short'), title: t('sketch.new'), onclick: newSketch })),
+      ...rows,
+      !sketches.length ? h('div', { class: 'empty', dataset: { key: 'empty' } }, h('p', { text: listErr ? t('sketch.list_failed') : t('sketch.none') }), h('p', { class: 'hint', text: t('sketch.none_hint') })) : null,
+    ]);
+  }
+
+  /** The drawer was opened for a device: open the sketch it runs (if nothing else is open) and aim at it. */
+  function followDevice(deviceId) {
+    const d = ctx.store.state.devices.get(deviceId);
+    if (!d || current) return;
+    const sk = sketchForDevice(d, sketches);
+    if (sk) openSketch(sk);
   }
 
   async function newSketch() {
@@ -132,6 +166,7 @@ export function mountSketch(ctx) {
     try {
       const r = await ctx.rpc.call('sketch.read', { sketch_id: sk.id, ...(path ? { path } : {}) });
       current = { sketch: sk, path: r.path, base: r.content, sha: r.sha256, dirty: false };
+      autoTarget();
       code.value = r.content;
       diagnostics = [];
       lastResult = null;
@@ -204,7 +239,18 @@ export function mountSketch(ctx) {
   function boardArg() {
     if (target.board) return { board: target.board };
     if (target.deviceId) return { device_id: target.deviceId };
-    return {};
+    // No target chosen: the board this sketch was last built for.
+    const b = buildBoard(null, current?.sketch);
+    return b ? { board: b } : {};
+  }
+
+  /** With no target chosen, aim at the one device that runs this sketch, or the only real device there is. */
+  function autoTarget() {
+    if (target.deviceId || target.port || !current) return;
+    const real = devices().filter((d) => !d.simulated);
+    const runs = devicesRunning(current.sketch, real);
+    const pick = runs.length === 1 ? ctx.store.state.devices.get(runs[0].id) : real.length === 1 ? real[0] : null;
+    if (pick) target = { deviceId: pick.id, port: null, board: pick.board || null };
   }
 
   async function compile() {
@@ -221,6 +267,7 @@ export function mountSketch(ctx) {
     } finally {
       busy = null;
       render();
+      loadList({ quiet: true });
     }
   }
 
@@ -245,6 +292,7 @@ export function mountSketch(ctx) {
     } finally {
       busy = null;
       render();
+      loadList({ quiet: true });
     }
   }
 
@@ -289,9 +337,11 @@ export function mountSketch(ctx) {
       h('strong', { text: title }),
       current?.dirty ? h('span', { class: 'sk-dirty', title: t('sketch.unsaved'), text: ` • ${t('sketch.unsaved')}` }) : null));
     bar.appendChild(sel);
-    bar.appendChild(h('span', { class: ['hint', 'mono', 'sk-board'], title: target.board || t('sketch.board_unknown'), text: target.board ? target.board : t('sketch.board_unknown') }));
-    bar.appendChild(h('button', { type: 'button', class: 'small', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : t('sketch.compile'), onclick: compile }));
-    bar.appendChild(h('button', { type: 'button', class: 'small primary', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', title: t('sketch.flash_hint'), text: busy === 'flash' ? t('sketch.flashing') : t('sketch.flash'), onclick: flash }));
+    const board = buildBoard(target, current?.sketch);
+    const devName = target.deviceId ? (ctx.store.state.devices.get(target.deviceId)?.name || target.deviceId) : target.port || '';
+    bar.appendChild(h('span', { class: ['hint', 'mono', 'sk-board'], title: board || t('sketch.board_unknown'), text: board ? boardShort(board) : t('sketch.board_unknown') }));
+    bar.appendChild(h('button', { type: 'button', class: 'small', id: 'sk-compile', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+B', title: t('sketch.compile_hint'), text: busy === 'compile' ? t('sketch.compiling') : board ? t('sketch.compile_for', boardShort(board)) : t('sketch.compile'), onclick: compile }));
+    bar.appendChild(h('button', { type: 'button', class: 'small primary', id: 'sk-flash', disabled: !current || !!busy, 'aria-keyshortcuts': 'Control+U', title: devName ? t('sketch.flash_hint') : t('sketch.no_target_hint'), text: busy === 'flash' ? t('sketch.flashing') : devName ? t('sketch.flash_to', devName) : t('sketch.flash'), onclick: flash }));
     bar.appendChild(h('button', { type: 'button', class: ['small', 'toggle'], 'aria-pressed': String(split), title: t('sketch.split_hint'), text: t('sketch.split'), onclick: () => { split = !split; render(); } }));
   }
 
@@ -388,7 +438,12 @@ export function mountSketch(ctx) {
 
   ctx.store.subscribe((changes) => {
     if (pane.hidden) return;
-    if (changes.includes('jobs')) renderJob();
+    if (changes.includes('jobs')) {
+      renderJob();
+      // A build or upload started elsewhere (CLI, agent) changes a sketch's last build: re-read the list after it.
+      if (![...ctx.store.state.jobs.values()].some((j) => j.kind === 'compile' || j.kind === 'flash')) loadList({ quiet: true });
+    }
+    if (changes.includes('devices')) renderList();
     const port = target.port || (target.deviceId && ctx.store.state.devices.get(target.deviceId)?.transport?.port);
     if (split && port && changes.includes('serial:' + port)) renderSide();
     if (changes.includes('ports') || changes.includes('devices')) {
@@ -402,11 +457,15 @@ export function mountSketch(ctx) {
       if (opts.deviceId || opts.port) {
         target = { deviceId: opts.deviceId || null, port: opts.port || null, board: opts.board || (opts.deviceId ? ctx.store.state.devices.get(opts.deviceId)?.board : null) || null };
       }
-      loadList();
+      loadList().then(() => { if (opts.deviceId) followDevice(opts.deviceId); });
       render();
       if (current) startPolling();
+      clearInterval(listTimer);
+      listTimer = setInterval(() => { if (!pane.hidden) loadList({ quiet: true }); }, LIST_MS);
+      listTimer?.unref?.();
     },
-    hide() { clearInterval(poll); },
+    hide() { clearInterval(poll); clearInterval(listTimer); },
+    list: () => sketches,
     compile,
     flash,
   };
