@@ -587,4 +587,48 @@ test("contract: the plugin's serial.write and command params validate against me
   assert.ok(p.data.length <= w.properties.data.maxLength)
 })
 
+// ---- third UI pass: keyed lists, context members, command feedback ----
+
+test("keyedOps turns one key list into another with remove, move and insert", () => {
+  const apply = (before, ops) => { const a = before.slice(); for (const o of ops) { if (o.op === "remove") a.splice(o.index, 1); else if (o.op === "insert") a.splice(o.index, 0, o.key); else { const [k] = a.splice(o.from, 1); a.splice(o.to, 0, k) } } return a }
+  const cases = [[[], ["a", "b"]], [["a", "b", "c"], ["c", "d", "a"]], [["a", "b"], ["a", "b"]], [["a", "b", "c"], []], [["x", "y", "z"], ["z", "y", "x"]]]
+  for (const [b, a] of cases) assert.deepStrictEqual(apply(b, M.keyedOps(b, a)), a, JSON.stringify([b, a]))
+  assert.deepStrictEqual(M.keyedOps(["a", "b"], ["a", "b"]), [], "values alone change nothing in the list")
+})
+
+test("context members: contract-shaped assigned members, devices inside the area, values, and who can be added", () => {
+  const square = { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] }
+  assert.ok(M.pointInPolygon(0.5, 0.5, square))
+  assert.ok(!M.pointInPolygon(1.5, 0.5, square))
+  const devices = [
+    { id: "bench", name: "Bench board", status: "online", metrics: [{ key: "cue" }] },
+    { id: "sim", name: "Climate", status: "online", position: { lat: 0.5, lon: 0.5 }, metrics: [] },
+    { id: "far", name: "Far away", status: "offline", position: { lat: 5, lon: 5 }, metrics: [] },
+  ]
+  const rows = M.contextRows([{ id: "c", name: "Desk", footprint: square, auto_include: true, members: [{ device_id: "bench" }] }], {}, { on: "on", off: "off" }, [], devices, { bench: { cue: { value: "aurora", ts: 1 } } })
+  assert.deepStrictEqual(rows[0].members.map((m) => [m.id, m.via, m.value]), [["bench", "assigned", "cue aurora"], ["sim", "inside", ""]])
+  assert.deepStrictEqual(rows[0].candidates.map((c) => c.id), ["far"])
+  assert.equal(rows[0].memberCount, 2)
+})
+
+test("command feedback: kinds, the device's own refusal and its suggestions; every key the panel uses exists", () => {
+  const p = M.commandProblem({ code: -32000, data: { code: "COMMAND_REJECTED", message: "x", details: { device_message: "unknown cue; try heartbeat, breathe or off" } } })
+  assert.deepStrictEqual([p.kind, p.said, p.suggestions], ["rejected", "unknown cue; try heartbeat, breathe or off", ["heartbeat", "breathe", "off"]])
+  assert.equal(M.commandProblem({ data: { code: "DEVICE_OFFLINE" } }).kind, "offline")
+  assert.equal(M.commandProblem({ data: { code: "SOMETHING_NEW" } }).kind, "generic")
+  const en = json("i18n/en.json")
+  for (const k of ["offline", "timeout", "rejected", "unknown", "invalid", "pending", "denied", "expired", "daemon", "generic"]) {
+    assert.ok(en["command.err." + k] && en["command.next." + k], k)
+  }
+  for (const k of ["command.sending", "command.waiting", "command.try", "context.via.assigned", "context.via.inside", "context.remove", "context.addTitle", "context.add"]) assert.ok(en[k], k)
+  const rows = M.deviceRows([{ id: "b", name: "B", status: "online", commands: [{ name: "led", args: { on: "bool" } }, { name: "identify" }, { name: "cue", args: { name: "string" } }] }], {}, 0, {}, [])
+  assert.deepStrictEqual(rows[0].commands.map((c) => [c.name, c.kind, c.arg]), [["led", "switch", "on"], ["identify", "button", ""], ["cue", "form", "name"]])
+})
+
+test("the devices tab keeps its delegates: keyed ListModels, never a Repeater over a fresh array", () => {
+  const qml = read("panel/DevicesView.qml")
+  assert.ok(/model: deviceKeys/.test(qml) && /model: contextKeys/.test(qml))
+  assert.ok(!/model: root\.rows\b/.test(qml) && !/model: root\.contextRows\b/.test(qml))
+})
+
 console.log("\nmodel-test: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ", 0 failed"))

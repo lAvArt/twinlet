@@ -87,7 +87,7 @@ Panel {
     var f = deviceFilter.toLowerCase()
     return f === "" ? rows : rows.filter(function(r) { return r.name.toLowerCase().indexOf(f) >= 0 || r.id.indexOf(f) >= 0 })
   }
-  readonly property var contextRows: service ? Model.contextRows(service.contexts, service.contextSummaries, words, service.rules, service.devices) : []
+  readonly property var contextRows: service ? Model.contextRows(service.contexts, service.contextSummaries, words, service.rules, service.devices, service.latest) : []
   readonly property var portRows: service ? Model.portRows(service.ports) : []
   readonly property bool editing: (devicesView.editing || serialView.editing)
   readonly property bool allExpanded: {

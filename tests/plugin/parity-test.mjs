@@ -105,5 +105,21 @@ same('portRows agree with portStatus and boardChoice', () => {
   }
 });
 
+// Commands: the panel and the studio agree on the control for each argument shape, on suggestions read from a
+// device's refusal, and on which failures have their own words.
+const SC = await import('../../studio/lib/commands.js');
+const cmds = [{ name: 'identify' }, { name: 'led', args: { on: 'bool' } }, { name: 'cue', args: { name: 'string' } }, { name: 'brightness', args: { percent: 'int' } }, { name: 'x', args: { a: 'bool', b: 'bool' } }, {}];
+both('commandKind', SC.commandKind, P.commandKind, cmds.map((c) => [c]));
+both('suggestionsFromText', SC.suggestionsFromText, P.suggestionsFromText, [['unknown cue; try heartbeat, breathe, aurora, rainbow, alert, ok, identify or off'], ['argument on must be bool'], ['expected one of a | b'], [''], [null]]);
+same('commandProblem kinds match the studio', () => {
+  const tt = (k) => k;
+  for (const code of ['DEVICE_OFFLINE', 'COMMAND_TIMEOUT', 'COMMAND_REJECTED', 'COMMAND_UNKNOWN', 'INVALID_PARAMS', 'DEVICE_PENDING', 'APPROVAL_DENIED', 'APPROVAL_EXPIRED', 'DAEMON_UNAVAILABLE', 'OTHER']) {
+    const studio = SC.commandProblem({ code, details: { device_message: 'no; try a, b' } }, tt, {});
+    const panel = P.commandProblem({ data: { code, details: { device_message: 'no; try a, b' } } });
+    assert.equal(panel.kind === 'generic' ? 'cmd.err.generic' : `cmd.err.${panel.kind}`, studio.title, code);
+    assert.deepStrictEqual(panel.suggestions, studio.suggestions, code);
+  }
+});
+
 console.log(`parity-test: ${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

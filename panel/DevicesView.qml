@@ -25,6 +25,42 @@ Column {
   readonly property bool editing: filterField.activeFocus
   property bool agentShown: false
   property string sentNote: ""
+  property string sentNoteFor: ""
+
+  // Keyed lists: a ListModel of {key} kept in step with the rows (lib/model.js keyedOps), so a value change keeps
+  // every delegate and the panel's scroll position; a Repeater over a fresh array rebuilt all rows each second.
+  ListModel { id: deviceKeys }
+  ListModel { id: contextKeys }
+  readonly property var deviceById: {
+    var m = {}
+    for (var i = 0; i < root.rows.length; i++) m[root.rows[i].id] = root.rows[i]
+    return m
+  }
+  readonly property var contextById: {
+    var m = {}
+    for (var i = 0; i < root.contextRows.length; i++) m[root.contextRows[i].id] = root.contextRows[i]
+    return m
+  }
+  readonly property var blankDevice: ({ id: "", name: "", glyph: "", statusKey: "status.offline", status: "offline", simulated: false, values: "", firstValue: "", lastSeen: 0, age: null,
+    commands: [], metrics: [], board: "", transport: "", where: "", firmware: "", placed: false, badge: "", attention: { flag: false, reasons: [], mark: "" } })
+  readonly property var blankContext: ({ id: "", name: "", parts: [], total: 0, online: 0, hasSummary: false, triggered: false, mark: "", memberCount: 0, members: [], candidates: [], details: [], rules: [] })
+  function syncKeys(model, keys) {
+    var before = []
+    for (var i = 0; i < model.count; i++) before.push(model.get(i).key)
+    var ops = Model.keyedOps(before, keys)
+    for (var j = 0; j < ops.length; j++) {
+      var o = ops[j]
+      if (o.op === "remove") model.remove(o.index, 1)
+      else if (o.op === "insert") model.insert(o.index, { key: o.key })
+      else model.move(o.from, o.to, 1)
+    }
+  }
+  onRowsChanged: syncKeys(deviceKeys, root.rows.map(function(r) { return r.id }))
+  onContextRowsChanged: syncKeys(contextKeys, root.contextRows.map(function(r) { return r.id }))
+  Component.onCompleted: {
+    syncKeys(deviceKeys, root.rows.map(function(r) { return r.id }))
+    syncKeys(contextKeys, root.contextRows.map(function(r) { return r.id }))
+  }
 
   function focusFilter() {
     filterField.visible = true
@@ -43,10 +79,30 @@ Column {
     }
   }
 
-  function run(row, cmd) {
-    service.sendCommand(row.id, cmd.name, function(r, err) {
-      if (r && !err && r.status !== "approval_required") root.sentNote = root.host.t("device.sent").arg(cmd.label)
-    })
+  function run(row, cmd, args) {
+    root.sentNoteFor = row.id
+    root.sentNote = root.host.t("command.sending").arg(cmd.label)
+    var done = function(r, err) {
+      if (err) {
+        // Plain words and a next step (the same rules as the studio's inspector), never the raw error.
+        var p = Model.commandProblem(err)
+        root.sentNote = root.host.t("command.err." + p.kind).arg(cmd.label).arg(row.name).arg(p.said) + " " + root.host.t("command.next." + p.kind).arg(cmd.label).arg(row.name)
+          + (p.suggestions.length ? " " + root.host.t("command.try").arg(p.suggestions.join(", ")) : "")
+      } else if (r && r.status === "approval_required") {
+        root.sentNote = root.host.t("command.waiting")
+      } else if (r) {
+        root.sentNote = root.host.t("device.sent").arg(cmd.label)
+      }
+    }
+    if (args) service.sendCommandArgs(row.id, cmd.name, args, done)
+    else service.sendCommand(row.id, cmd.name, done)
+  }
+
+  // A context member was clicked: select that device's row and unfold it.
+  function selectDevice(id) {
+    for (var i = 0; i < root.rows.length; i++) {
+      if (root.rows[i].id === id) { root.host.deviceIndex = i; root.host.setDeviceExpanded(id, true); return }
+    }
   }
 
   function attnText(row) {
@@ -191,12 +247,13 @@ Column {
 
   // ---- Devices ----
   Repeater {
-    model: root.rows
+    model: deviceKeys
 
     Rectangle {
       id: row
-      required property var modelData
+      required property string key
       required property int index
+      readonly property var modelData: root.deviceById[key] || root.blankDevice
       readonly property bool selected: !!root.host && index === root.host.deviceIndex
       readonly property bool expanded: !!root.host && root.host.isDeviceExpanded(modelData.id)
       width: root.width
@@ -378,7 +435,7 @@ Column {
           spacing: Style.space(4)
           visible: row.modelData.commands.length > 0
           Repeater {
-            model: row.expanded ? row.modelData.commands.filter(function(c) { return !c.hasArgs }) : []
+            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "button" }) : []
             Button {
               required property var modelData
               text: modelData.label
@@ -386,7 +443,21 @@ Column {
               fontFamily: root.host.uiFont
               fontSize: Style.font.bodySmall
               bordered: true
-              onClicked: root.run(row.modelData, modelData)
+              onClicked: root.run(row.modelData, modelData, null)
+              Accessible.name: text
+            }
+          }
+          // One on/off argument: two buttons, "led on" and "led off".
+          Repeater {
+            model: row.expanded ? row.modelData.commands.filter(function(c) { return c.kind === "switch" }).reduce(function(a, c) { return a.concat([{ cmd: c, on: true }, { cmd: c, on: false }]) }, []) : []
+            Button {
+              required property var modelData
+              text: modelData.cmd.label + " " + (modelData.on ? root.host.t("value.on") : root.host.t("value.off"))
+              foreground: root.host.fg
+              fontFamily: root.host.uiFont
+              fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: { var a = {}; a[modelData.cmd.arg] = modelData.on; root.run(row.modelData, modelData.cmd, a) }
               Accessible.name: text
             }
           }
@@ -394,7 +465,7 @@ Column {
         PlainText {
           width: parent.width
           wrapMode: Text.Wrap
-          visible: row.modelData.commands.some(function(c) { return c.hasArgs })
+          visible: row.modelData.commands.some(function(c) { return c.kind === "form" })
           text: root.host.t("device.argsHint")
           color: root.host.faint
           font.family: root.host.uiFont
@@ -441,7 +512,9 @@ Column {
           }
         }
         PlainText {
-          visible: root.sentNote !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          visible: root.sentNote !== "" && root.sentNoteFor === row.modelData.id
           text: root.sentNote
           color: root.host.dim
           font.family: root.host.uiFont
@@ -463,12 +536,13 @@ Column {
   PanelSeparator { width: parent.width; foreground: root.host ? root.host.fg : "white"; visible: root.contextRows.length > 0 }
 
   Repeater {
-    model: root.contextRows
+    model: contextKeys
 
     Rectangle {
       id: crow
-      required property var modelData
+      required property string key
       required property int index
+      readonly property var modelData: root.contextById[key] || root.blankContext
       readonly property int listIndex: root.rows.length + index
       readonly property bool selected: !!root.host && listIndex === root.host.deviceIndex
       readonly property bool expanded: !!root.host && root.host.isContextExpanded(modelData.id)
@@ -586,12 +660,71 @@ Column {
         PlainText {
           width: parent.width
           wrapMode: Text.Wrap
-          text: root.host.t("context.membersTitle") + ": " + (crow.modelData.members.length
-            ? crow.modelData.members.map(function(m) { return m.glyph + " " + m.name }).join("  ")
-            : root.host.t("context.noMembers"))
+          text: root.host.t("context.membersTitle") + (crow.modelData.members.length ? " (" + root.host.num(crow.modelData.members.length) + ")" : ": " + root.host.t("context.noMembers"))
           color: root.host.dim
           font.family: root.host.uiFont
           font.pixelSize: Style.font.caption
+        }
+        // Each member: state, name and first value (a click selects that device); × takes out one added by hand.
+        Repeater {
+          model: crow.expanded ? crow.modelData.members : []
+          Item {
+            id: mrow
+            required property var modelData
+            width: cdetail.width
+            height: Math.max(mname.implicitHeight, mx.implicitHeight) + Style.space(2)
+            PlainText {
+              id: mname
+              anchors.left: parent.left
+              anchors.right: mx.left
+              anchors.verticalCenter: parent.verticalCenter
+              elide: Text.ElideRight
+              text: mrow.modelData.glyph + " " + mrow.modelData.name + (mrow.modelData.value ? " · " + mrow.modelData.value : "") + " · " + root.host.t("context.via." + mrow.modelData.via)
+              color: root.host.fg
+              font.family: root.host.uiFont
+              font.pixelSize: Style.font.bodySmall
+              MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.selectDevice(mrow.modelData.id) }
+            }
+            Button {
+              id: mx
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: mrow.modelData.via === "assigned"
+              width: visible ? implicitWidth : 0
+              text: "×"
+              foreground: root.host.fg
+              fontFamily: root.host.uiFont
+              fontSize: Style.font.bodySmall
+              onClicked: root.service.unassignMember(crow.modelData.id, mrow.modelData.id, null)
+              Accessible.name: root.host.t("context.remove").arg(mrow.modelData.name)
+            }
+          }
+        }
+        PlainText {
+          width: parent.width
+          visible: crow.expanded && crow.modelData.candidates.length > 0
+          text: root.host.t("context.addTitle")
+          color: root.host.dim
+          font.family: root.host.uiFont
+          font.pixelSize: Style.font.caption
+        }
+        Flow {
+          width: parent.width
+          spacing: Style.space(4)
+          visible: crow.expanded && crow.modelData.candidates.length > 0
+          Repeater {
+            model: crow.expanded ? crow.modelData.candidates : []
+            Button {
+              required property var modelData
+              text: "+ " + modelData.name
+              foreground: root.host.fg
+              fontFamily: root.host.uiFont
+              fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: root.service.assignMembers(crow.modelData.id, [modelData.id], null)
+              Accessible.name: root.host.t("context.add").arg(modelData.name)
+            }
+          }
         }
         PlainText {
           width: parent.width

@@ -447,6 +447,24 @@ Item {
     call("command.send", { device_id: String(deviceId), name: String(name) }, cb || null, "command.send")
   }
 
+  // A command with arguments (an on/off switch in the panel). The panel words a failure itself (lib/model.js
+  // commandProblem), so it is not also put up as the last-error card.
+  function sendCommandArgs(deviceId, name, args, cb) {
+    if (!helloDone) { if (cb) cb(null, { code: -32000, data: { code: "DAEMON_UNAVAILABLE", message: "" } }); return }
+    send("command.send", { device_id: String(deviceId), name: String(name), args: args || {} }, cb || null)
+  }
+
+  // Context membership: add devices by hand, or take one out; the list is read again afterwards.
+  function assignMembers(contextId, deviceIds, cb) {
+    var members = []
+    for (var i = 0; i < deviceIds.length; i++) members.push({ device_id: String(deviceIds[i]) })
+    call("context.assign", { context_id: String(contextId), members: members }, function(r, e) { if (r) loadContexts(); if (cb) cb(r, e) }, "context.assign")
+  }
+
+  function unassignMember(contextId, deviceId, cb) {
+    call("context.unassign", { context_id: String(contextId), device_ids: [String(deviceId)] }, function(r, e) { if (r) loadContexts(); if (cb) cb(r, e) }, "context.unassign")
+  }
+
   function openPort(port, baud, reset) {
     var p = { port: String(port) }
     if (baud) p.baud = baud
