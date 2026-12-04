@@ -91,11 +91,35 @@ D {"t":"ack","id":"c_0001","ok":true,"result":{"led":true}}
 
 One broker inside the daemon owns every serial port (`01-architecture.md` § Serial). On a port it has open:
 
-- **Settings.** 8N1, baud from `serial.open` or the device record (default 115200). DTR/RTS are held so that
-  opening does not reset the board unless `reset` is asked for.
-- **Handshake.** After opening (and after any reset or re-enumeration) the broker sends `challenge` and repeats it
-  every 2 s for 10 s, then every 30 s, until a `hello` arrives. Boards print boot-loader noise first; anything that
-  is not a JSON object line is simply monitor text.
+- **Settings.** 8N1, baud from `serial.open` or the device record (default 115200). Opening never resets the board
+  unless `reset` is asked for (HUPCL is cleared, the speed is never `B0`).
+- **DTR/RTS after opening** (`crates/twinlet-serial/src/modem.rs`, data and tests). Espressif's own USB (vendor
+  `303a`: USB-Serial/JTAG and TinyUSB CDC) rests at DTR and RTS both asserted: that is what the kernel's open sets
+  in one request, and in Espressif's reset logic `(0,1)` holds the chip in reset and `(1,0)` arms the boot-loader
+  strap. Twinlet sets `(1,1)` itself, in one `TIOCMSET`, only when the lines are anywhere else. Every other adapter
+  (CH340, CP210x, FTDI, the AVR boards) is left exactly as the kernel opened it. Per device:
+  `[serial.devices.<id>] lines = "keep" | "assert" | "release"` in `config.toml` (`auto` = this default). A reset
+  that is asked for uses the adapter's own sequence (Espressif USB: esptool's hard reset, RTS pulse with DTR down).
+- **Automatic opening.** At daemon start and on every hot-plug scan the broker opens, without a reset, a port whose
+  USB identity matches a registered serial device (same vid, pid and serial number; or the same `/dev/serial/by-id`
+  name; or, when the record has only vid:pid, those ids on the same node), or an adapter with a remembered board
+  choice (`serial.set_board`). Unknown ports are never opened (auto-adopt applies only to ports already open). A
+  port a person closed (`serial.close`) stays closed, across re-plugs and restarts, until they open it again. A busy
+  port or one Linux refuses is tried six times with doubling gaps (2 s to 32 s), then left until it is plugged in
+  again, access is granted or a person opens it. Off for everything: `[serial] auto_open = false`; per device:
+  `[serial.devices.<id>] auto_open = false` (requests `10-requests-SERIAL.md` S2, S3).
+- **Handshake.** After opening (and after any reset or re-enumeration) the broker sends `challenge` three times
+  within 3 s, then every 10 s for the first minute, then every 30 s, and stops asking after 5 minutes while still
+  reading everything. Anything the board prints after a quiet spell starts a new run (a board whose reset button
+  was pressed answers at once). A `hello` ends it. Boards print boot-loader noise first; anything that is not a JSON
+  object line is simply monitor text.
+- **Link state.** While a port carries (or waits for) a protocol session the broker writes an info line into the
+  ring on every change: `link connecting: ...`, `link printing: ...` (bytes arrive, no hello), `link silent: no
+  answer from the board (N challenges sent; last byte X s ago | nothing received since the port opened) ...` after
+  10 s without a byte, and `link online: the board answered as <id>` on the hello, at once. Re-enumeration starts at
+  connecting again, never a stale silent. Clients take the newest marker as the port's state (`studio/lib/
+  connection.js`, `lib/model.js`); `system_status.attention` names silent boards and ports that could not be opened
+  automatically. A contract field for this is request S1.
 - **Line routing.** A line that starts with `{` and validates as TLP goes to the protocol session. Every line, TLP
   or not, also goes to the serial monitor ring, so the monitor is a faithful view of the wire. Non-TLP lines from a
   port that carries a device are additionally stored as that device's log (`source: device`), so plain

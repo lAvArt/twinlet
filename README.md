@@ -69,6 +69,21 @@ studio's serial drawer, `L`) lists it by adapter chip and a board guess, and ope
   changing its firmware. Twinlet shows how it will read the lines before you confirm.
 - **Flash:** compile a sketch from a template (`blink-report` is the place to start) and upload it over the same
   cable. The monitor says "released for upload", the board restarts, and the monitor carries on when it comes back.
+- **Opens by itself:** a board you have registered is opened when it is plugged in (also when Twinlet starts), without
+  restarting it. Close it and it stays closed until you open it again. To turn this off, add to
+  `~/.config/twinlet/config.toml`:
+
+  ```toml
+  [serial]
+  auto_open = false          # for every board
+
+  [serial.devices.bench-board]
+  auto_open = false          # or only for this one
+  lines = "keep"             # DTR/RTS after opening: auto (default), keep, assert or release
+  ```
+
+  If a board stays silent, Twinlet says so ("no answer from the board") and keeps listening; pressing its reset
+  button usually brings it back.
 - **USB permission:** if Linux does not yet let you open serial ports, the panel offers **Allow USB access**: one
   password prompt that adds one udev rule ([what it changes](#what-it-changes-on-your-system)). If your ports already
   work, you never see it.

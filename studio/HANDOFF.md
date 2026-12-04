@@ -316,7 +316,7 @@ rate etc".
 | simulator interval, signals, start/stop, inject | yes | `sim.update`, `sim.start/stop`, `sim.inject` |
 | approve, forget/remove, duplicate | yes | `device.approve` / `device.remove` / `sim.remove` through approvals; `device.add` / `sim.create` |
 | line ending, restart on open, timestamps | this browser | `twinlet.devices.prefs`; used by this studio's monitor (D5) |
-| open when plugged in | stored only | nothing opens a port by itself (D4) |
+| open when plugged in | yes, by the daemon | registered boards open when plugged in; shown read-only, off through config.toml (see below) |
 | type after creation, protocol, data bits / parity / stop / flow, encoding, Re-pair, Reject | disabled | D1, D2, D3, D7, D6 |
 
 - **Tests**: `test/devmgr.test.js`, `test/boards.test.js` (logic), `test/devmgr-ui.test.js` (the views on the test
@@ -335,6 +335,22 @@ daemon lists the owner's port but nothing opens it); Connect/Disconnect and baud
 board's approval over Wi-Fi (the pretend board connects over loopback); a real Raspberry Pi (stub ssh); 200+ rows in
 a real browser (virtualisation is unit-tested); the file picker for Import (headless runs cannot choose a file;
 `importSettings` is unit-tested); screen readers.
+
+## Serial auto-open and link states (2026-12-04, step 3; `docs/design/10-requests-SERIAL.md`)
+
+Owner: a re-plugged ESP32-C6 did not reconnect, and after a manual open it was sent a challenge every 2 s forever
+with nothing saying why.
+
+- The daemon now opens registered boards when plugged in and at start (no reset), backs off on busy/permission
+  errors, and keeps a person's close. Handshake: 3 quick challenges, then 10 s, then 30 s, stop after 5 min.
+- `lib/connection.js` (and `lib/model.js`, parity-tested) read the daemon's `link <state>: ...` ring markers first
+  (connecting, online, printing, silent; probes from "(N challenges sent"); without markers the old inference runs.
+  A line after a silent marker shows printing at once. Tests: `test/connection.test.js`, `tests/plugin/parity-test.mjs`.
+- Device Settings ▸ "When plugged in" is now a read-only, checked box naming the config.toml key
+  (`[serial.devices.<id>] auto_open = false`); the old browser preference is still stored but no longer shown as
+  a choice (request S3 makes it a device field).
+
+Not verified: the real board (only pretend boards on pseudo-terminals, `tests/e2e/serial-auto-open.sh`).
 
 ## Stubbed or interim
 

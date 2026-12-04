@@ -186,8 +186,10 @@ export function createSettings(ctx, { repaint, catalogue }) {
       later('serial_format', t('dm.f.format'), h('div', { class: 'field-inline' }, ...[['data_bits', '8', ['5', '6', '7', '8']], ['parity', 'none', ['none', 'even', 'odd']], ['stop_bits', '1', ['1', '2']], ['flow', 'none', ['none', 'rtscts', 'xonxoff']]]
         .map(([k, v, list]) => h('label', { class: 'inline-num' }, h('span', { text: t(`dm.f.${k}`) }), h('select', { disabled: true, 'aria-label': t(`dm.f.${k}`) }, list.map((x) => h('option', { value: x, text: t.has(`dm.v.${x}`) ? t(`dm.v.${x}`) : x, selected: x === v }))))))),
       row(device, 'line_ending', t('dm.f.ending'), radios(device, 'line_ending', t('dm.f.ending'), LINE_ENDINGS, d.line_ending, (x) => t(`dm.ending.${x}`)), { hint: t('dm.ending_hint') }),
-      row(device, 'auto_open', t('dm.f.auto_open'), h('label', { class: 'check-row' }, h('input', { type: 'checkbox', checked: d.auto_open, dataset: { fk: `set-auto:${device.id}`, live: '1' },
-        onchange: (ev) => set(device, { auto_open: !!ev.target.checked }) }), h('span', { text: t('dm.auto_open') })), { hint: t('dm.auto_open_hint') }),
+      // The daemon opens registered boards when they are plugged in; turning that off is a config.toml key the
+      // contract has no settings field for yet (10-requests-SERIAL.md S2, S3), so the box shows it, read-only.
+      row(device, 'auto_open', t('dm.f.auto_open'), h('label', { class: 'check-row muted' }, h('input', { type: 'checkbox', checked: true, disabled: true, dataset: { fk: `set-auto:${device.id}` } }),
+        h('span', { text: t('dm.auto_open') })), { hint: t('dm.auto_open_hint', device.id) }),
       row(device, 'reset_on_open', t('dm.f.reset'), h('label', { class: 'check-row' }, h('input', { type: 'checkbox', checked: d.reset_on_open, dataset: { fk: `set-reset:${device.id}`, live: '1' },
         onchange: (ev) => set(device, { reset_on_open: !!ev.target.checked }) }), h('span', { text: t('dm.reset') })), { hint: t('dm.reset_warn') }),
       later('protocol', t('dm.f.protocol'), radios(device, 'protocol', t('dm.f.protocol'), PROTOCOLS, d.protocol, (x) => t(`dm.protocol.${x}`), { disabled: true })),

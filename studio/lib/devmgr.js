@@ -284,7 +284,7 @@ export const KINDS = ['arduino', 'linux', 'other', 'sim'];
 /** What a field needs to take effect, in words the form shows beside it (i18n `dm.apply.<x>`). */
 export const FIELD_APPLY = {
   name: 'now', board: 'now', tags: 'now', notes: 'now', interval_ms: 'device', contexts: 'now', height_m: 'now',
-  port: 'reopen', baud: 'reopen', line_ending: 'browser', timestamps: 'browser', auto_open: 'next', reset_on_open: 'approval',
+  port: 'reopen', baud: 'reopen', line_ending: 'browser', timestamps: 'browser', auto_open: 'config', reset_on_open: 'approval',
   target: 'reconnect', sim_interval_ms: 'now', sim_metrics: 'now', kind: 'next', protocol: 'next', serial_format: 'next', encoding: 'next',
 };
 

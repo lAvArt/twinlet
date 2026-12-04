@@ -224,6 +224,8 @@ board that only prints `name=value` lines needs no protocol at all: `serial_adop
 | `PORT_PERMISSION` | `serial_request_access` (after telling the user) | No access rule for USB serial yet |
 | `PORT_BUSY` | `serial_ports` (`holder`) | Another program (Arduino IDE, a terminal) has the port; ask the user to close it |
 | A board prints nothing | `serial_read` with `wait_s`, then `serial_open` with `reset: true` (asks the board to restart) | Wrong baud rate, or the sketch prints nothing |
+| Ring says `link silent: no answer from the board` | `serial_read` (the marker says how many challenges were sent and when the last byte came), then ask the user to press the board's reset button | On ESP32-S3/C3/C6 built-in USB the sketch must write to that USB port (USB CDC On Boot enabled, or the Twinlet library); otherwise the board is in its boot loader or hung. Twinlet keeps listening: anything it prints restarts the handshake |
+| A registered board is plugged in but stays closed | `serial_ports` (`state`, `holder`, `access`), `system_status` (`attention`) | The user closed it (it stays closed until `serial_open`); `[serial] auto_open = false` or `[serial.devices.<id>] auto_open = false` in config.toml; or it was busy / refused six times: free it or `serial_request_access`, then `serial_open` |
 | Port vanished after reset or upload | `serial_ports` again after a few seconds | Built-in USB boards re-enumerate; Twinlet follows them for 10 s |
 | `BOARD_AMBIGUOUS` | `board_identify`, then ask the user | One USB id is shared by several chips |
 | `COMPILE_FAILED` | `sketch_read`, fix, `sketch_compile` | Read `diagnostics`: file, line and a plain explanation |
@@ -253,6 +255,10 @@ for a moment when they restart: wait and read again rather than reporting an err
   `uv run --with jsonschema python contracts/validate.py contracts` (or `dev/check-contracts`).
 - Build and test with `dev/build` and `dev/test` (a throw-away `TWINLET_HOME`, `TWINLET_NO_NETWORK=1`). The CLI and
   MCP server develop against `twinlet mock-control`, which answers every control-API method from the contracts.
+- Serial tests never see a real port: `TWINLET_SERIAL_ROOT` points the daemon at a fake sysfs and `/dev` tree
+  (`crates/twinlet-serial/tests/common`, pretend boards on pseudo-terminals). `tests/e2e/lib.sh`, `dev/test` and
+  the plugin's sandboxed tests set it to an empty tree, because registered boards are opened automatically; any
+  new sandbox that starts a daemon must do the same. `tests/e2e/serial-auto-open.sh` runs the real daemon this way.
 - The agent surface lives in `crates/twinlet-cli` (`HANDOFF.md` there); this file is compiled into the binary, so
   keep the headings the `guide` tool's topics rely on (`crates/twinlet-cli/src/guide.rs`).
 - The repository root is an Omarchy shell plugin. Never add a symlink, never write into the plugin folder at run
