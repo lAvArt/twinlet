@@ -3,8 +3,8 @@
 #
 # Shared set-up for tests/e2e/*.sh (sourced). Every test runs in a throw-away sandbox: HOME, XDG_* and TWINLET_HOME
 # point into one temp folder, so nothing is read from or written to the real home (no Omarchy theme, no browser
-# profile, no Twinlet data of the owner) and TWINLET_NO_NETWORK=1 unless a test says otherwise. Nothing here opens a
-# serial port, a window or the network.
+# profile, no Twinlet data of the owner), TWINLET_NO_NETWORK=1 unless a test says otherwise, and TWINLET_SERIAL_ROOT
+# (an empty fake serial tree). Nothing here opens a serial port, a window or the network.
 
 e2e_repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
@@ -29,6 +29,10 @@ e2e_sandbox() {
          XDG_CACHE_HOME=$SANDBOX/home/.cache XDG_STATE_HOME=$SANDBOX/home/.local/state \
          XDG_RUNTIME_DIR=$SANDBOX/run TWINLET_HOME=$SANDBOX/twinlet
   export TWINLET_NO_NETWORK=${TWINLET_NO_NETWORK:-1}
+  # The daemon sees a fake sysfs and /dev tree, empty unless a test adds pretend boards: it never sees, let alone
+  # opens, a real serial port (registered boards are opened automatically when present).
+  export TWINLET_SERIAL_ROOT=$SANDBOX/serial-root
+  mkdir -p "$TWINLET_SERIAL_ROOT/sys/class/tty" "$TWINLET_SERIAL_ROOT/dev/serial/by-id"
   unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
   mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" "$TWINLET_HOME"
   chmod 700 "$XDG_RUNTIME_DIR"

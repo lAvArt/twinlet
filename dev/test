@@ -11,6 +11,9 @@ cd "$(dirname "$0")/.."
 TWINLET_HOME="$(mktemp -d -t twinlet-test.XXXXXX)"
 trap 'rm -rf "$TWINLET_HOME"' EXIT
 export TWINLET_HOME
+# Services built with the system's options see an empty fake serial tree, never a real port.
+export TWINLET_SERIAL_ROOT="$TWINLET_HOME/serial-root"
+mkdir -p "$TWINLET_SERIAL_ROOT/sys/class/tty" "$TWINLET_SERIAL_ROOT/dev"
 export TWINLET_NO_NETWORK=1
 
 if [ "$#" -eq 0 ]; then

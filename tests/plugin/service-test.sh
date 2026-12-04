@@ -56,6 +56,9 @@ sandbox() {
   export HOME="$S/home" XDG_DATA_HOME="$S/home/.local/share" XDG_CACHE_HOME="$S/home/.cache"
   export XDG_STATE_HOME="$S/home/.local/state" XDG_CONFIG_HOME="$S/home/.config" XDG_RUNTIME_DIR="$S/run"
   export TWINLET_HOME="$S/tw" TWINLET_NO_NETWORK=1
+  # A fake, empty serial tree: a sandboxed daemon never sees a real port.
+  export TWINLET_SERIAL_ROOT="$S/serial-root"
+  mkdir -p "$S/serial-root/sys/class/tty" "$S/serial-root/dev"
 }
 
 install_runtime() {
