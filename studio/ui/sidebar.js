@@ -14,6 +14,7 @@
 
 import { groupDevices, kindCounts, throttle } from '../lib/kinds.js';
 import { rerender } from '../lib/dom.js';
+import { deviceConnection } from '../lib/connection.js';
 import { chipMatches, contextRow, contextState, deviceAttention, deviceRow, filterDevices, FILTER_CHIPS, sortDevices, valueSummary } from '../lib/models.js';
 import { icon } from './icons.js';
 
@@ -154,14 +155,19 @@ export function mountSidebar(ctx) {
     // One key value, the number and its unit only (the metric's name is in the row's label and the inspector), so it
     // still reads in a narrow rail.
     const first = valueSummary(d, st.latest.get(d.id), 1);
-    const value = row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (first ? first.replace(/^\S+\s/, '') : row.statusWord);
+    // A real board shows its connection (plugged in, connecting, silent, unplugged…) with the same shape and word
+    // as the top bar's chip; while it is online the row shows its value as usual.
+    const conn = deviceConnection(st, d, now);
+    const connWord = conn && conn.state !== 'online' ? t(`board.state.${conn.state}`) : '';
+    let value = row.status === 'offline' || row.status === 'never_seen' ? row.statusWord : (first ? first.replace(/^\S+\s/, '') : row.statusWord);
+    if (connWord) value = connWord;
     return h('li', {
       class: ['row', `status-${row.status}`, selected && 'selected', member && 'member', attention.flag && `attn-${attention.reasons[0]}`], id: `dev-${d.id}`,
       dataset: { kind: 'device', id: d.id, fk: `li:device:${d.id}` }, draggable: 'true',
       ondragstart: (ev) => { ev.dataTransfer?.setData(DRAG_TYPE, d.id); ev.dataTransfer?.setData('text/plain', d.name || d.id); if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'link'; },
     },
-    headButton('device', d.id, selected, [row.name, row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
-      h('span', { class: 'shape', 'aria-hidden': 'true', text: row.shape }),
+    headButton('device', d.id, selected, [row.name, connWord || row.statusWord, attnWords, row.summary, row.freshness].filter(Boolean).join(', '), [
+      h('span', { class: ['shape', conn && 'conn', conn && `tone-${conn.tone}`, conn?.pulse && 'pulse'], 'aria-hidden': 'true', title: conn ? t(`board.state.${conn.state}`) : null, text: conn ? conn.glyph : row.shape }),
       h('span', { class: 'name', text: row.name }),
       h('span', { class: 'vals', 'aria-hidden': 'true', title: first || '', text: value }),
       h('span', { class: 'when', 'aria-hidden': 'true', text: row.status === 'never_seen' ? '' : shortAgo(d.last_seen, now, t) }),
@@ -347,7 +353,7 @@ export function mountSidebar(ctx) {
   // rules, repaints at once.
   const renderSoon = throttle(render, 1000, ctx.win || globalThis);
   ctx.store.subscribe((changes) => {
-    if (changes.some((c) => ['devices', 'contexts', 'rules', 'selection', 'lang', 'filter', 'members'].includes(c))) render();
+    if (changes.some((c) => ['devices', 'contexts', 'rules', 'selection', 'lang', 'filter', 'members', 'ports'].includes(c))) render();
     else if (changes.some((c) => ['telemetry', 'summaries'].includes(c))) renderSoon();
   });
   // Refresh the "4 s" column.

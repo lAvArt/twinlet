@@ -148,7 +148,14 @@ export function mountSerial(ctx) {
       h('button', { type: 'button', class: 'ghost small', text: t('serial.look_again'), title: t('serial.look_again_hint'), onclick: () => refreshPorts() })),
     portsEl);
   const monitor = h('div', { class: 'monitor' });
-  pane.appendChild(h('div', { class: 'serial' }, portsCol, monitor));
+  const serialEl = h('div', { class: 'serial' }, portsCol, monitor);
+  pane.appendChild(serialEl);
+  // Drag handles (app.js ctx.panes): between the ports list and the monitor, and before the live values.
+  const portsGrip = h('div', { class: 'col-grip ports-grip', dataset: { fk: 'grip:ports' } });
+  serialEl.appendChild(portsGrip);
+  ctx.panes?.column(portsGrip, 'ports');
+  let liveGrip = null;
+  let liveSplit = null;
 
   const portList = () => [...ctx.store.state.ports.values()];
   const linesOf = (port) => ctx.store.state.serial.get(port)?.lines || [];
@@ -770,9 +777,15 @@ export function mountSerial(ctx) {
       wrap.addEventListener('pointerleave', () => { if (cursorNode) showTools(cursorNode); else hideTools(); });
       add(wrap, logEl, toolsEl, jumpEl);
       body.appendChild(wrap);
+      liveSplit?.dispose();
+      liveSplit = null;
+      liveGrip = null;
       if (lay.chart) {
         liveEl = h('aside', { class: 'live', 'aria-label': t('serial.live_title') });
+        liveGrip = h('div', { class: 'col-grip live-grip', dataset: { fk: 'grip:live' }, hidden: true });
+        body.appendChild(liveGrip);
         body.appendChild(liveEl);
+        liveSplit = ctx.panes?.column(liveGrip, 'live', { collapse: () => setLay({ chart: false }) }) || null;
       }
       monitor.appendChild(body);
     }
@@ -1276,6 +1289,7 @@ export function mountSerial(ctx) {
     const series = metricSeries(linesOf(selected));
     // The side column is there only while there is something to plot; the toggle stays in the View menu.
     liveEl.hidden = !series.length;
+    if (liveGrip) liveGrip.hidden = !series.length;
     liveEl.parentNode?.classList.toggle('with-live', series.length > 0);
     liveEl.appendChild(h('h3', { class: 'section-title', text: t('serial.live_title') }));
     if (!series.length) {
@@ -1359,6 +1373,9 @@ export function mountSerial(ctx) {
     boardFor(port) { return boardOf(ctx.store.state.ports.get(port)); },
     /** For the end-to-end test and the screenshot tool: select a port, optionally (un)folding its card. */
     select(port, opts = {}) { if (ctx.store.state.ports.has(port)) select(port, opts); },
+    /** Open (optionally restarting the board) or close a port, as the port card's buttons do (the top bar uses these). */
+    open: (port, opts) => open(port, opts),
+    close: (port) => close(port),
     isExpanded: (port) => expanded.has(port),
     logText: () => logText(shownLines(), lay.time !== 'off'),
     view: () => ({ ...view, history: history.slice(), layout: { ...lay }, marks: (marks.get(selected) || []).slice() }),

@@ -16,6 +16,7 @@ import { addEvent, addSamples, setPorts, Store, TOPICS, upsertDevice } from './l
 import { applyTheme } from './lib/theme.js';
 import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
 import { throttle } from './lib/kinds.js';
+import { layoutMode, limitsFor, RAIL_MINI, readSizes, resolve as resolvePanes, STORE_KEY as PANES_KEY } from './lib/panes.js';
 import { createApprovals } from './ui/approval.js';
 import { mountMembership } from './ui/contexts.js';
 import { createToaster, prompt } from './ui/common.js';
@@ -28,9 +29,11 @@ import { mountMapChrome } from './ui/mapchrome.js';
 import { icon } from './ui/icons.js';
 import { mountPalette } from './ui/palette.js';
 import { mountWorkspace } from './ui/workspace.js';
+import { mountConnBar } from './ui/connbar.js';
 import { mountSerial } from './ui/serial.js';
 import { mountSidebar } from './ui/sidebar.js';
 import { mountSketch } from './ui/sketch.js';
+import { attachSplitter } from './ui/splitter.js';
 
 const doc = document;
 const win = window;
@@ -343,49 +346,6 @@ async function main() {
   store.subscribe((changes) => { if (changes.some((c) => ['ports', 'serial', 'jobs', 'lang'].includes(c))) paintDrawerStatus(); });
   win.setInterval(paintDrawerStatus, 2000);
 
-  // ----- drawer size: drag the grip (or focus it: ↑ ↓ 32 px, Home/End, Enter maximises); remembered here -----
-  const DRAWER_KEY = 'twinlet.drawer';
-  const grip = ctx.el('drawer-grip');
-  const maxBtn = ctx.el('drawer-max');
-  const size = { px: null, max: false };
-  try { const d = JSON.parse(win.localStorage.getItem(DRAWER_KEY) || '{}') || {}; if (Number.isFinite(d.px)) size.px = d.px; size.max = d.max === true; } catch { /* defaults */ }
-  const limits = () => ({ min: 160, max: Math.max(220, win.innerHeight - 120) });
-  function applyDrawer(store = true) {
-    const { min, max } = limits();
-    const px = size.max ? max : size.px === null ? null : Math.max(min, Math.min(max, size.px));
-    if (px === null) doc.documentElement.style.removeProperty('--drawer-size');
-    else doc.documentElement.style.setProperty('--drawer-size', `${px}px`);
-    const now = ctx.el('drawer').getBoundingClientRect().height - 32;
-    grip.setAttribute('aria-valuemin', String(min));
-    grip.setAttribute('aria-valuemax', String(max));
-    grip.setAttribute('aria-valuenow', String(Math.round(px ?? now)));
-    maxBtn.setAttribute('aria-pressed', String(size.max));
-    maxBtn.textContent = size.max ? t('drawer.restore') : t('drawer.maximise');
-    doc.body.classList.toggle('drawer-max', size.max);
-    if (store) try { win.localStorage.setItem(DRAWER_KEY, JSON.stringify(size)); } catch { /* private window */ }
-  }
-  function resizeTo(px) { size.max = false; size.px = Math.round(px); applyDrawer(); }
-  grip.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    grip.setPointerCapture?.(ev.pointerId);
-    const move = (e) => resizeTo(win.innerHeight - e.clientY - 32);
-    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
-    grip.addEventListener('pointermove', move);
-    grip.addEventListener('pointerup', up);
-    grip.addEventListener('pointercancel', up);
-  });
-  grip.addEventListener('dblclick', () => { size.max = !size.max; applyDrawer(); });
-  grip.addEventListener('keydown', (ev) => {
-    const cur = Number(grip.getAttribute('aria-valuenow')) || 300;
-    const { min, max } = limits();
-    const k = { ArrowUp: cur + 32, ArrowDown: cur - 32, PageUp: cur + 120, PageDown: cur - 120, Home: min, End: max }[ev.key];
-    if (k !== undefined) { ev.preventDefault(); resizeTo(k); }
-    else if (ev.key === 'Enter') { ev.preventDefault(); size.max = !size.max; applyDrawer(); }
-  });
-  maxBtn.addEventListener('click', () => { size.max = !size.max; if (!openDrawer) ctx.drawer.open('serial'); applyDrawer(); });
-  win.addEventListener('resize', () => applyDrawer(false));
-  ctx.drawerSize = { apply: applyDrawer, set: (px, max = false) => { size.px = px; size.max = max; applyDrawer(); } };
-
   // ----- layout: the rail collapses to icons (\\), the inspector opens with a selection and hides with I; remembered -----
   const LAYOUT_KEY = 'twinlet.layout';
   const layout = { rail: win.innerWidth >= 900, inspector: true };
@@ -399,6 +359,7 @@ async function main() {
     railBtn.setAttribute('aria-label', words);
     railBtn.title = `${words} (\\)`;
     doc.body.classList.toggle('insp-open', !!store.state.selection && layout.inspector);
+    applySizes(false);
   }
   ctx.layout = {
     setRail(on) { layout.rail = !!on; saveLayout(); paintLayout(); },
@@ -417,6 +378,116 @@ async function main() {
     selKey = k;
     paintLayout();
   });
+
+  // ----- panel sizes (11-studio-ia.md § 10): drag handles on the rail, the inspector, the drawer and the drawer's
+  // columns; double-click resets; the keyboard works on a focused handle; under a threshold a panel collapses; the map
+  // keeps 40 % of the window; remembered per layout mode (docked, or the inspector floating under 1100 px) -----
+  const root = doc.documentElement;
+  const sizes = readSizes(win.localStorage.getItem(PANES_KEY));
+  const DRAWER_KEY = 'twinlet.drawer';
+  const drawerState = { max: false };
+  try { const d = JSON.parse(win.localStorage.getItem(DRAWER_KEY) || '{}') || {}; drawerState.max = d.max === true; if (Number.isFinite(d.px) && !sizes.docked.drawer) { sizes.docked.drawer = d.px; sizes.floating.drawer = d.px; } } catch { /* defaults */ }
+  const grip = ctx.el('drawer-grip');
+  const maxBtn = ctx.el('drawer-max');
+  let cur = null;
+  const vp = () => ({ w: Math.max(1, win.innerWidth || 1), h: Math.max(1, win.innerHeight || 1) });
+  const inspOpen = () => doc.body.classList.contains('insp-open');
+  const saveSizes = () => {
+    try {
+      win.localStorage.setItem(PANES_KEY, JSON.stringify(sizes));
+      win.localStorage.setItem(DRAWER_KEY, JSON.stringify({ max: drawerState.max }));
+    } catch { /* private window */ }
+  };
+  const splitters = [];
+  cur = resolvePanes(sizes, vp().w, vp().h, { railMini: !layout.rail, inspOpen: inspOpen() });
+  function applySizes(store = true) {
+    const { w, h } = vp();
+    cur = resolvePanes(sizes, w, h, { railMini: !layout.rail, inspOpen: inspOpen() });
+    root.style.setProperty('--rail-w', `${cur.rail}px`);
+    root.style.setProperty('--insp-w', `${cur.insp}px`);
+    root.style.setProperty('--ports-w', `${cur.ports}px`);
+    root.style.setProperty('--live-w', `${cur.live}px`);
+    const maxH = Math.max(160, h - 120);
+    root.style.setProperty('--drawer-size', `${drawerState.max ? maxH : cur.drawer}px`);
+    doc.body.classList.toggle('drawer-max', drawerState.max);
+    doc.body.classList.toggle('ports-hidden', cur.portsHidden);
+    doc.body.dataset.layout = cur.mode;
+    maxBtn.setAttribute('aria-pressed', String(drawerState.max));
+    maxBtn.textContent = drawerState.max ? t('drawer.restore') : t('drawer.maximise');
+    for (const sp of splitters) sp.refresh();
+    if (store) saveSizes();
+  }
+  const mode = () => layoutMode(vp().w);
+  const mine = () => sizes[mode()];
+  // The rail: collapsing sends it to its icon strip; dragging out of the strip opens it again.
+  splitters.push(attachSplitter(ctx.el('split-rail'), {
+    axis: 'x', grow: 1, win, doc, controls: 'sidebar', label: t('layout.resize_rail'), collapsedText: t('layout.collapsed'),
+    size: () => (layout.rail ? cur.rail : null),
+    limits: () => limitsFor('rail', vp().w, vp().h, inspOpen() ? cur.insp : 0),
+    set: (px, { commit }) => {
+      if (px === null) { if (layout.rail) { layout.rail = false; paintLayout(); } }
+      else { mine().rail = px; if (!layout.rail) { layout.rail = true; paintLayout(); } else applySizes(false); }
+      if (commit) { saveLayout(); saveSizes(); }
+    },
+    reset: () => { delete mine().rail; ctx.layout.setRail(true); applySizes(); },
+    toggle: () => ctx.layout.toggleRail(),
+  }));
+  // The inspector: collapsing hides it (the selection stays; I or another selection shows it again).
+  splitters.push(attachSplitter(ctx.el('split-insp'), {
+    axis: 'x', grow: -1, win, doc, controls: 'inspector', label: t('layout.resize_inspector'), collapsedText: t('layout.collapsed'),
+    size: () => (inspOpen() ? cur.insp : null),
+    limits: () => limitsFor('insp', vp().w, vp().h, layout.rail ? cur.rail : RAIL_MINI),
+    set: (px, { commit }) => {
+      if (px === null) { if (layout.inspector) { layout.inspector = false; paintLayout(); } }
+      else { mine().insp = px; if (!layout.inspector) { layout.inspector = true; paintLayout(); } else applySizes(false); }
+      if (commit) { saveLayout(); saveSizes(); }
+    },
+    reset: () => { delete mine().insp; applySizes(); },
+    toggle: () => ctx.layout.toggleInspector(),
+  }));
+  // The drawer: its top edge. Dragged down to the strip it closes; Enter (or Maximise) fills the window.
+  splitters.push(attachSplitter(grip, {
+    axis: 'y', grow: -1, win, doc, controls: 'drawer', label: t('drawer.resize'), collapsedText: t('layout.collapsed'),
+    size: () => (ctx.drawer.current() ? (drawerState.max ? Math.max(160, vp().h - 120) : cur.drawer) : null),
+    limits: () => limitsFor('drawer', vp().w, vp().h),
+    set: (px, { commit }) => {
+      drawerState.max = false;
+      if (px === null) { if (commit) ctx.drawer.close(); }
+      else { mine().drawer = px; applySizes(false); }
+      if (commit) saveSizes();
+    },
+    reset: () => { drawerState.max = false; delete mine().drawer; applySizes(); },
+    toggle: () => { drawerState.max = !drawerState.max; applySizes(); },
+  }));
+  // The drawer's own columns: the serial ports list (from ui/serial.js) and the live values beside the log.
+  ctx.panes = {
+    column(el, pane, opts = {}) {
+      const sp = attachSplitter(el, {
+        axis: 'x', grow: pane === 'live' ? -1 : 1, win, doc, label: t(pane === 'live' ? 'layout.resize_live' : 'layout.resize_ports'), collapsedText: t('layout.collapsed'),
+        size: () => (pane === 'ports' && cur.portsHidden ? null : cur[pane]),
+        limits: () => limitsFor(pane, vp().w, vp().h),
+        set: (px, { commit }) => {
+          if (px === null) {
+            if (pane === 'ports') sizes.cols.portsHidden = true;
+            else if (commit) opts.collapse?.();
+          } else { sizes.cols[pane] = px; if (pane === 'ports') delete sizes.cols.portsHidden; }
+          applySizes(commit);
+        },
+        reset: () => { delete sizes.cols[pane]; delete sizes.cols[`${pane}Hidden`]; applySizes(); },
+        toggle: () => { if (pane === 'ports') { if (sizes.cols.portsHidden) delete sizes.cols.portsHidden; else sizes.cols.portsHidden = true; applySizes(); } else opts.collapse?.(); },
+      });
+      splitters.push(sp);
+      return { refresh: sp.refresh, dispose() { sp.dispose(); const i = splitters.indexOf(sp); if (i >= 0) splitters.splice(i, 1); } };
+    },
+    sizes: () => ({ ...cur }),
+    reset() { for (const k of Object.keys(sizes)) sizes[k] = {}; drawerState.max = false; layout.rail = true; layout.inspector = true; saveLayout(); paintLayout(); applySizes(); },
+  };
+  maxBtn.addEventListener('click', () => { drawerState.max = !drawerState.max; if (!ctx.drawer.current()) ctx.drawer.open('serial'); applySizes(); });
+  win.addEventListener('resize', () => applySizes(false));
+  ctx.drawerSize = {
+    apply: applySizes,
+    set: (px, max = false) => { if (px === null) delete mine().drawer; else mine().drawer = px; drawerState.max = max; applySizes(); },
+  };
   ctx.fitSoon = () => win.setTimeout(() => map.call('fit', { all: true }).catch(() => {}), 400);
 
   // ----- actions: one registry for the + menu, the palette, the empty states and the keys -----
@@ -479,8 +550,8 @@ async function main() {
   mountFirstRun(ctx);
   ctx.mapChrome = mountMapChrome(ctx);
   mountKinds(ctx);
+  ctx.boards = mountConnBar(ctx);
   ctx.drawer.close();
-  applyDrawer(false);
   paintLayout();
   paintDrawerStatus();
   // The rail's + menu and the top bar's search box.
@@ -508,9 +579,9 @@ async function main() {
     // Views captured `t` itself, which now answers in the new language: ask them to repaint. An approval sheet that
     // is already showing is left alone (repainting it would move focus and re-arm Approve); open dialogs keep their
     // words until they are opened again.
-    applyDrawer(false);
     paintLayout();
     paintAddMenu();
+    for (const [id, key] of [['split-rail', 'layout.resize_rail'], ['split-insp', 'layout.resize_inspector'], ['drawer-grip', 'drawer.resize']]) ctx.el(id).setAttribute('aria-label', t(key));
     store.update(['lang', 'devices', 'telemetry', 'contexts', 'rules', 'summaries', 'events', 'jobs', 'ports', 'sims', 'status']);
     if (store.state.conn !== 'open') ctx.rpc.onState(store.state.conn);
   }
