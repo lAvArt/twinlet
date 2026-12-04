@@ -270,7 +270,7 @@ export function mountSidebar(ctx) {
       if (st.devices.size) return [h('p', { text: t('side.no_match') }), h('button', { type: 'button', class: 'small', text: t('side.show_all'), onclick: () => { prefs.chip = 'all'; filter.value = ''; query = ''; save(); render(); } })];
       return [h('p', { text: t('side.no_devices') }), h('p', { class: 'hint', text: t('side.no_devices_hint') }),
         h('button', { type: 'button', class: 'primary', dataset: { fk: 'empty-new-sim' }, text: t('act.new_sim'), onclick: () => ctx.actions?.run('sim.new') }),
-        h('button', { type: 'button', text: t('act.add_real'), onclick: () => ctx.actions?.run('device.real') })];
+        h('button', { type: 'button', dataset: { fk: 'empty-add-device' }, text: t('act.add_device'), onclick: () => ctx.actions?.run('device.add') })];
     }
     if (st.contexts.size) return [h('p', { text: t('side.no_match') })];
     return [h('p', { text: t('side.no_contexts') }), h('p', { class: 'hint', text: t('side.no_contexts_hint') }),

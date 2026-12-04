@@ -294,13 +294,14 @@ test('status bar, live values and empty states speak plainly', () => {
   assert.ok(ctx.el('pane-serial').textContent.includes(en['serial.none_hint']));
 });
 
-test('Restart the board reopens with a reset pulse and says so in plain words', async () => {
-  const { pane, serial, calls } = mounted({ 'serial.open': { port: { ...ACM0 } } });
+test('Restart the board reopens with a reset pulse, through the approval path, and says so in plain words', async () => {
+  const { pane, serial, calls, acts } = mounted({ 'serial.open': { port: { ...ACM0 } } });
   serial.select(ACM0.port, { expand: true });
   assert.ok(pane.textContent.includes(en['serial.restart_hint']));
   fire(btn(pane, en['serial.restart']), 'click');
   await tick();
-  assert.equal(calls.find((c) => c.method === 'serial.open').params.reset, true);
+  assert.equal(acts.find((c) => c.method === 'serial.open').params.reset, true, 'a restart (DTR/RTS) goes through approvals.act');
+  assert.equal(calls.some((c) => c.method === 'serial.open' && c.params.reset), false, 'never straight to the daemon');
 });
 
 // ---- the device list -------------------------------------------------------------------------------------------

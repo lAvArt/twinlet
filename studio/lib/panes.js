@@ -25,6 +25,8 @@ export const PANE_LIMITS = {
   drawer: { min: 120, max: 2000, snap: 72, axis: 'y' },
   ports: { min: 180, max: 520, snap: 120, axis: 'x' },
   live: { min: 140, max: 420, snap: 96, axis: 'x' },
+  // the device manager's detail pane (11-studio-ia.md § 12.6): the table keeps 40 % of the width
+  detail: { min: 320, max: 760, snap: 240, axis: 'x' },
 };
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -45,6 +47,11 @@ export function defaults(vw, vh) {
   };
 }
 
+/** The manager's detail pane by default: clamp(20rem, 28vw, 45rem). */
+export function detailDefault(vw) {
+  return Math.round(clampN(vw * 0.28, 320, 720));
+}
+
 /**
  * Limits of each pane for this viewport, after the map's share: the rail and a docked (or floating) inspector
  * together leave the map MAP_MIN of the width; the drawer leaves it MAP_MIN of the height.
@@ -58,6 +65,7 @@ export function limitsFor(pane, vw, vh, other = 0) {
   if (pane === 'drawer') max = Math.min(max, Math.floor(vh * (1 - MAP_MIN) - TOP_H - STRIP_H));
   if (pane === 'ports') max = Math.min(max, Math.floor(vw * 0.5));
   if (pane === 'live') max = Math.min(max, Math.floor(vw * 0.35));
+  if (pane === 'detail') max = Math.min(max, Math.floor(vw * (1 - MAP_MIN)));
   const min = Math.min(L.min, Math.max(0, max));
   return { min, max: Math.max(min, max), snap: L.snap };
 }
@@ -100,7 +108,7 @@ export function readSizes(raw) {
       if (Number.isFinite(n) && n > 0 && n < 10000) out[mode][k] = Math.round(n);
     }
   }
-  for (const k of ['ports', 'live']) {
+  for (const k of ['ports', 'live', 'detail']) {
     const n = v.cols?.[k];
     if (Number.isFinite(n) && n > 0 && n < 10000) out.cols[k] = Math.round(n);
   }
@@ -132,6 +140,7 @@ export function resolve(saved, vw, vh, opts = {}) {
     mode, rail, insp, drawer,
     ports: Math.round(clampN(cols.ports ?? def.ports, portsLim.min, portsLim.max)),
     live: Math.round(clampN(cols.live ?? def.live, liveLim.min, liveLim.max)),
+    detail: Math.round(clampN(cols.detail ?? detailDefault(vw), limitsFor('detail', vw, vh).min, limitsFor('detail', vw, vh).max)),
     portsHidden: cols.portsHidden === true,
     liveHidden: cols.liveHidden === true,
   };

@@ -31,6 +31,7 @@ class Node {
     return child;
   }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n); }
   get firstChild() { return this.childNodes[0] || null; }
   get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v) { this.childNodes = []; if (v !== '') this.appendChild(this.ownerDocument.createTextNode(String(v))); }
@@ -58,6 +59,7 @@ class Element extends Node {
     this.style = { setProperty: (k, v) => { this.style[k] = v; } };
     this.className = '';
     this.hidden = false;
+    this.disabled = false; // like a browser's form controls: the property is always there
   }
   get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
   setAttribute(k, v) { this.attributes.set(k, String(v)); if (k === 'id') this.id = String(v); }

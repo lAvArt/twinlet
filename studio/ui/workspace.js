@@ -34,6 +34,7 @@ export function mountWorkspace(ctx) {
       h('div', { class: 'menu-title', dataset: { key: 'cur' }, text: prefs.path ? t('ws.current_at', pathTail(prefs.path)) : t('ws.current_here') }),
       item('open', 'folderOpen', t('ws.open'), () => openFolder()),
       item('export', 'download', t('ws.export'), () => exportTo()),
+      item('devices', 'table', t('ws.manage_devices'), () => ctx.devmgr?.show(), h('kbd', { text: 'D' })),
       prefs.recent.length ? h('hr', { class: 'menu-sep', dataset: { key: 'sep1' } }) : null,
       prefs.recent.length ? h('div', { class: 'menu-title', dataset: { key: 'recent' }, text: t('ws.recent') }) : null,
       ...prefs.recent.map((r) => h('button', { type: 'button', role: 'menuitem', dataset: { fk: `ws-recent:${r.path}` }, title: r.path,

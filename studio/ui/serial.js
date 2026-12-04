@@ -368,15 +368,20 @@ export function mountSerial(ctx) {
     }
   }
 
+  /** The speed to open a port at: the one chosen in the monitor, else the device's own (Settings), else the port's. */
   function baudFor(p) {
-    return prefs[adapterKey(p)]?.baud || p?.baud || DEFAULT_BAUD;
+    const dev = p?.device_id ? ctx.store.state.devices.get(p.device_id) : [...ctx.store.state.devices.values()].find((d) => d.transport?.type === 'serial' && d.transport.port === p?.port);
+    const own = dev?.transport?.type === 'serial' && Number.isInteger(dev.transport.baud) ? dev.transport.baud : null;
+    return prefs[adapterKey(p)]?.baud || own || p?.baud || DEFAULT_BAUD;
   }
 
   async function open(port, { reset = false } = {}) {
     const p = ctx.store.state.ports.get(port);
     const baud = baudFor(p);
     try {
-      const r = await ctx.rpc.call('serial.open', { port, baud, reset, line_ending: view.ending });
+      // Restarting the board (DTR/RTS) goes through the approval path; reading alone does not need it.
+      const params = { port, baud, reset, line_ending: view.ending };
+      const r = reset ? await ctx.approvals.act('serial.open', params) : await ctx.rpc.call('serial.open', params);
       ctx.store.update(['ports'], (st) => {
         const cur = st.ports.get(port);
         const got = r.port && r.port.port === port ? r.port : null;
@@ -1371,6 +1376,18 @@ export function mountSerial(ctx) {
     toggleOpen: () => toggleOpen(selected),
     selected: () => selected,
     boardFor(port) { return boardOf(ctx.store.state.ports.get(port)); },
+    /** The speed the port would open at, and setting it (as the monitor's speed menu does; reopens an open port). */
+    baudFor: (port) => baudFor(ctx.store.state.ports.get(port) || { port }),
+    setBaud(port, baud, { reopen = true } = {}) {
+      const p = ctx.store.state.ports.get(port);
+      if (!p) return;
+      const key = adapterKey(p);
+      prefs[key] = { ...prefs[key], baud: Number(baud) };
+      save(ctx.win, PREFS_KEY, prefs);
+      if (reopen && portStatus(p).isOpen) open(p.port); else renderMonitor(true);
+    },
+    isOpen: (port) => { const p = ctx.store.state.ports.get(port); return !!p && portStatus(p).isOpen; },
+    allowAccess: () => allowAccess(),
     /** For the end-to-end test and the screenshot tool: select a port, optionally (un)folding its card. */
     select(port, opts = {}) { if (ctx.store.state.ports.has(port)) select(port, opts); },
     /** Open (optionally restarting the board) or close a port, as the port card's buttons do (the top bar uses these). */

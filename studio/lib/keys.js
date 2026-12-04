@@ -12,6 +12,7 @@ export const KEYMAP = [
   { keys: 'Tab', action: 'focus', label: 'keys.focus' },
   { keys: '\\', action: 'rail', label: 'keys.rail' },
   { keys: 'I', action: 'inspector', label: 'keys.inspector' },
+  { keys: 'D', action: 'devices', label: 'keys.devices' },
   { keys: 'F', action: 'fly', label: 'keys.fly' },
   { keys: '0', action: 'home', label: 'keys.home' },
   { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
@@ -44,7 +45,7 @@ const PLAIN = {
   '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
   r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
   n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', h: 'heat',
-  '\\': 'rail', i: 'inspector', l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
+  '\\': 'rail', i: 'inspector', d: 'devices', l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
 };
 
 /**

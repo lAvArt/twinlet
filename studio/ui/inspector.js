@@ -175,8 +175,8 @@ export function mountInspector(ctx) {
   }
 
   /** "New rule…": the sentence builder in a small dialog. */
-  function newRule() {
-    const sel = ctx.store.state.selection;
+  function newRule(subject = null) {
+    const sel = subject || ctx.store.state.selection;
     if (!sel) return null;
     const st = ctx.store.state;
     const scope = sel.kind === 'device' ? { device_id: sel.id } : { context_id: sel.id };
@@ -228,6 +228,7 @@ export function mountInspector(ctx) {
       h('h2', { id: 'insp-title', tabindex: '-1', text: device.name || device.id }),
       kebab('device', [
         { id: 'rename', label: t('insp.rename'), icon: 'edit', onclick: () => rename(device) },
+        ctx.devmgr ? { id: 'settings', label: t('dm.settings_item'), icon: 'gear', key: 'D', onclick: () => ctx.devmgr.show({ device: device.id, tab: 'settings' }) } : null,
         { id: 'place', label: device.position ? t('insp.move') : t('insp.place'), icon: 'pin', key: 'P', onclick: () => ctx.mapActions.place() },
         device.position ? { id: 'fly', label: t('insp.fly'), icon: 'target', key: 'F', onclick: () => ctx.fly() } : null,
         tr.type === 'serial' ? { id: 'serial', label: t('insp.open_serial'), icon: 'serial', onclick: () => ctx.drawer.open('serial', { port: tr.port }) } : null,
@@ -279,34 +280,36 @@ export function mountInspector(ctx) {
     const devRules = rules.filter((r) => r.scope?.device_id === device.id);
     const inCtx = ctx.membership ? ctx.membership.contextsOf(device.id) : [];
     out.push(tabBar('device', DEVICE_TABS, { commands: (device.commands || []).length, rules: devRules.length, contexts: inCtx.length }, { rules: devRules.some((r) => r.state === 'triggered') }));
-    const tab = tabs.device;
-    if (tab === 'commands') out.push(panel('device', commands.list(device)));
-    else if (tab === 'rules') {
-      out.push(panel('device', [ruleList((r) => r.scope?.device_id === device.id),
-        h('div', { class: 'panel-actions' }, h('button', { type: 'button', dataset: { fk: 'new-rule' }, onclick: () => newRule() }, icon(s, 'rule'), h('span', { text: t('rule.new') })))]));
-    } else if (tab === 'contexts') {
-      out.push(panel('device', ctx.membership ? ctx.membership.deviceContextsSection(device) : []));
-    } else {
-      const pos = device.position ? `${device.position.lat.toFixed(5)}, ${device.position.lon.toFixed(5)} · ${t('insp.height_short', formatValue(device.position.height_m ?? 0, 'm'))}` : t('insp.not_placed_short');
-      const kv = [
-        ['insp.id', device.id], ['insp.kind', device.kind], ['insp.board', device.board || t('insp.board_unknown')],
-        ['insp.transport', connectionWords(device)],
-        ['insp.firmware', device.firmware ? `${device.firmware.name} ${device.firmware.ver}${device.firmware.build ? ' · ' + device.firmware.build : ''}` : '—'],
-        ['insp.position', pos], ['insp.tags', (device.tags || []).join(', ') || '—'],
-      ];
-      out.push(panel('device', [
-        h('dl', { class: 'kv', dataset: { key: 'kv' } }, kv.flatMap(([k, v]) => [h('dt', { text: t(k) }), h('dd', { text: String(v) })])),
-        device.position ? h('p', { class: 'hint', dataset: { key: 'height-hint' }, text: t('insp.height_keys') }) : null,
-        h('div', { class: 'notes-box', dataset: { key: 'notes' } },
-          h('h3', { class: 'block-title' }, h('span', { text: t('insp.notes') }), h('button', { type: 'button', class: 'small tertiary', dataset: { fk: 'notes-edit' }, onclick: () => editNotes(device) }, icon(s, 'edit'), h('span', { text: t('insp.notes_edit') }))),
-          h('p', { class: device.notes ? '' : 'hint', text: device.notes || t('insp.notes_none') })),
-      ]));
-    }
+    out.push(panel('device', deviceTabBody(device, tabs.device)));
     out.push(danger('device', [
       device.position ? { id: 'unplace', label: t('insp.unplace'), icon: 'pin', onclick: () => ctx.mapActions.unplace(device) } : null,
       { id: 'remove', label: t('insp.remove'), icon: 'trash', destructive: true, note: t('insp.remove_note'), onclick: () => removeDevice(device) },
     ]));
     return out;
+  }
+
+  /** The body of one device tab (Commands · Rules · Contexts · Details); the device manager's detail pane uses it too. */
+  function deviceTabBody(device, tab, cmds = commands) {
+    if (tab === 'commands') return cmds.list(device);
+    if (tab === 'rules') {
+      return [ruleList((r) => r.scope?.device_id === device.id),
+        h('div', { class: 'panel-actions' }, h('button', { type: 'button', dataset: { fk: 'new-rule' }, onclick: () => newRule({ kind: 'device', id: device.id }) }, icon(s, 'rule'), h('span', { text: t('rule.new') })))];
+    }
+    if (tab === 'contexts') return ctx.membership ? ctx.membership.deviceContextsSection(device) : [];
+    const pos = device.position ? `${device.position.lat.toFixed(5)}, ${device.position.lon.toFixed(5)} · ${t('insp.height_short', formatValue(device.position.height_m ?? 0, 'm'))}` : t('insp.not_placed_short');
+    const kv = [
+      ['insp.id', device.id], ['insp.kind', device.kind], ['insp.board', device.board || t('insp.board_unknown')],
+      ['insp.transport', connectionWords(device)],
+      ['insp.firmware', device.firmware ? `${device.firmware.name} ${device.firmware.ver}${device.firmware.build ? ' · ' + device.firmware.build : ''}` : '—'],
+      ['insp.position', pos], ['insp.tags', (device.tags || []).join(', ') || '—'],
+    ];
+    return [
+      h('dl', { class: 'kv', dataset: { key: 'kv' } }, kv.flatMap(([k, v]) => [h('dt', { text: t(k) }), h('dd', { text: String(v) })])),
+      device.position ? h('p', { class: 'hint', dataset: { key: 'height-hint' }, text: t('insp.height_keys') }) : null,
+      h('div', { class: 'notes-box', dataset: { key: 'notes' } },
+        h('h3', { class: 'block-title' }, h('span', { text: t('insp.notes') }), h('button', { type: 'button', class: 'small tertiary', dataset: { fk: 'notes-edit' }, onclick: () => editNotes(device) }, icon(s, 'edit'), h('span', { text: t('insp.notes_edit') }))),
+        h('p', { class: device.notes ? '' : 'hint', text: device.notes || t('insp.notes_none') })),
+    ];
   }
 
   async function rename(device) {
@@ -327,15 +330,21 @@ export function mountInspector(ctx) {
     } catch (err) { ctx.toaster.error(err); }
   }
 
-  async function removeDevice(device) {
-    const ok = await ctx.prompt({ title: t('insp.remove_title', device.name || device.id), intro: device.simulated ? t('insp.remove_body_sim') : t('insp.remove_body'), fields: [], submit: t('insp.remove'), danger: true });
-    if (!ok) return;
+  /** Remove (history too) or, with keepHistory, Forget (the registration and key go, the history stays). */
+  async function removeDevice(device, { keepHistory = false } = {}) {
+    const name = device.name || device.id;
+    const ok = await ctx.prompt(keepHistory
+      ? { title: t('dm.forget_title', name), intro: t('dm.forget_body'), fields: [], submit: t('dm.forget'), danger: true }
+      : { title: t('insp.remove_title', name), intro: device.simulated ? t('insp.remove_body_sim') : t('insp.remove_body'), fields: [], submit: t('insp.remove'), danger: true });
+    if (!ok) return false;
+    const keep = keepHistory ? { keep_history: true } : {};
     try {
-      if (device.simulated) await ctx.approvals.act('sim.remove', { sim_id: device.id });
-      else await ctx.approvals.act('device.remove', { device_id: device.id });
-      ctx.store.update(['devices', 'selection'], (st) => { st.devices.delete(device.id); st.selection = null; });
-      ctx.toaster.toast({ title: t('insp.removed', device.name || device.id) });
-    } catch (err) { ctx.toaster.error(err); }
+      if (device.simulated) await ctx.approvals.act('sim.remove', { sim_id: device.id, ...keep });
+      else await ctx.approvals.act('device.remove', { device_id: device.id, ...keep });
+      ctx.store.update(['devices', 'selection'], (st) => { st.devices.delete(device.id); if (st.selection?.kind === 'device' && st.selection.id === device.id) st.selection = null; });
+      ctx.toaster.toast({ title: t(keepHistory ? 'dm.forgotten' : 'insp.removed', name) });
+      return true;
+    } catch (err) { ctx.toaster.error(err); return false; }
   }
 
   // ---------- context ----------
@@ -469,6 +478,9 @@ export function mountInspector(ctx) {
   render();
   const api = {
     render, setTab, newRule,
+    /** For the device manager: the body of a device tab, with the manager's own command status (`cmds`). */
+    deviceTab: (device, tab, cmds) => deviceTabBody(device, tab, cmds),
+    removeDevice: (device, opts) => removeDevice(device, opts),
     tab: () => tabs[ctx.store.state.selection?.kind === 'context' ? 'context' : 'device'],
     focus: () => { const hd = root.querySelector('#insp-title'); hd?.focus?.({ preventScroll: true }); },
   };

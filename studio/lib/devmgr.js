@@ -341,6 +341,23 @@ export function settingsFrom(device, opts = {}) {
   };
 }
 
+/** The kinds the form can switch a signal to, and their starting numbers (from the old signal's range when it had one). */
+export const SIGNAL_KINDS = ['const', 'sine', 'ramp', 'square', 'walk', 'noise'];
+export function signalDefaults(kind, from = {}) {
+  const lo = Number.isFinite(from.min) ? from.min : Number.isFinite(from.from) ? from.from : Number.isFinite(from.low) ? from.low : 0;
+  const hi = Number.isFinite(from.max) ? from.max : Number.isFinite(from.to) ? from.to : Number.isFinite(from.high) ? from.high : 100;
+  const period = Number.isFinite(from.period_s) ? from.period_s : 60;
+  switch (kind) {
+    case 'const': return { kind, value: typeof from.value === 'number' ? from.value : lo };
+    case 'sine': return { kind, min: lo, max: hi, period_s: period };
+    case 'ramp': return { kind, from: lo, to: hi, period_s: period };
+    case 'square': return { kind, low: lo, high: hi, period_s: period };
+    case 'walk': return { kind, start: (lo + hi) / 2, step: Math.max(0.1, Math.abs(hi - lo) / 50), min: lo, max: hi };
+    case 'noise': return { kind, mean: (lo + hi) / 2, sd: Math.max(0.1, Math.abs(hi - lo) / 10) };
+    default: return { kind };
+  }
+}
+
 const EDITABLE = ['name', 'board', 'tags', 'notes', 'interval_ms', 'contexts', 'height_m', 'port', 'baud', 'line_ending', 'auto_open', 'reset_on_open', 'timestamps', 'target', 'sim_interval_ms', 'sim_metrics'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -377,7 +394,7 @@ export function validateSettings(draft) {
   if (d.transport === 'ssh' && !SSH_TARGET.test(String(d.target || '').trim())) e.target = 'dm.err.target';
   if (d.placed && (typeof d.height_m !== 'number' || !Number.isFinite(d.height_m) || d.height_m < 0 || d.height_m > 1000)) e.height_m = 'dm.err.height';
   if (d.kind === 'sim' && d.sim_interval_ms !== null && (!Number.isInteger(d.sim_interval_ms) || d.sim_interval_ms < 100 || d.sim_interval_ms > 86400000)) e.sim_interval_ms = 'dm.err.interval';
-  if (d.kind === 'sim' && (d.sim_metrics || []).some((m) => Object.entries(m.signal || {}).some(([k, v]) => k !== 'kind' && k !== 'key' && k !== 'values' && typeof v !== 'string' && typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v))))) e.sim_metrics = 'dm.err.signal';
+  if (d.kind === 'sim' && (d.sim_metrics || []).some((m) => (SIGNAL_FIELDS[m.signal?.kind] || []).some((k) => k !== 'key' && k in (m.signal || {}) && k !== 'value' && (typeof m.signal[k] !== 'number' || !Number.isFinite(m.signal[k]))))) e.sim_metrics = 'dm.err.signal';
   return e;
 }
 

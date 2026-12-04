@@ -54,6 +54,9 @@
         <button type="button" role="tab" id="rail-tab-devices" aria-controls="rail-devices" data-tab="devices"><span data-i18n="side.devices">Devices</span> <span id="device-count" class="count"></span></button>
         <button type="button" role="tab" id="rail-tab-contexts" aria-controls="rail-contexts" data-tab="contexts"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></button>
       </div>
+      <button type="button" id="rail-manage" class="icon-btn rail-manage" aria-keyshortcuts="D" aria-label="Manage devices" data-i18n-label="side.manage" data-tip="Manage devices">
+        <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2 3h12v10H2z"/><path d="M2 6.5h12M2 9.5h12M6 3v10"/></svg>
+      </button>
       <details id="rail-add" class="menu rail-add" data-menu="add">
         <summary class="icon-btn" data-fk="menu:add" aria-label="Add" data-i18n-label="side.add" data-tip="Add">
           <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10"/></svg>
@@ -88,6 +91,8 @@
 
   <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off" tabindex="-1" data-map-cover></aside>
   <div id="split-insp" class="splitter split-x" aria-label="Inspector width" data-i18n-label="layout.resize_inspector"></div>
+  <!-- The device manager (11-studio-ia.md § 12): over the rail, the map and the inspector, which stay underneath. -->
+  <section id="devmgr" class="devmgr" aria-label="Devices" data-i18n-label="dm.title" hidden></section>
 
   <section id="drawer" class="drawer" aria-label="Drawer">
     <div id="drawer-grip" class="drawer-grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Drawer height" data-i18n-label="drawer.resize"></div>
@@ -119,5 +124,7 @@
   <dialog id="dlg-prompt" class="dialog small" aria-labelledby="prompt-title"></dialog>
   <dialog id="dlg-palette" class="palette" aria-label="Commands"></dialog>
   <dialog id="dlg-task" class="dialog task" aria-labelledby="task-title"></dialog>
+  <dialog id="dlg-wizard" class="dialog task wizard" aria-labelledby="wizard-title"></dialog>
+  <dialog id="dlg-board" class="dialog task board-pick" aria-labelledby="board-title"></dialog>
 </body>
 </html>

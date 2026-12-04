@@ -17,9 +17,12 @@ import { applyTheme } from './lib/theme.js';
 import { CONTRACTS_VERSION, STUDIO_VERSION } from './lib/version.js';
 import { throttle } from './lib/kinds.js';
 import { layoutMode, limitsFor, RAIL_MINI, readSizes, resolve as resolvePanes, STORE_KEY as PANES_KEY } from './lib/panes.js';
+import { loadCatalogue } from './lib/boards.js';
+import { createAddWizard } from './ui/addwizard.js';
 import { createApprovals } from './ui/approval.js';
 import { mountMembership } from './ui/contexts.js';
 import { createToaster, prompt } from './ui/common.js';
+import { mountDevMgr } from './ui/devmgr.js';
 import { mountDialogs } from './ui/dialogs.js';
 import { mountEvents } from './ui/events.js';
 import { mountFirstRun } from './ui/firstrun.js';
@@ -412,6 +415,7 @@ async function main() {
     root.style.setProperty('--insp-w', `${cur.insp}px`);
     root.style.setProperty('--ports-w', `${cur.ports}px`);
     root.style.setProperty('--live-w', `${cur.live}px`);
+    root.style.setProperty('--detail-w', `${cur.detail}px`);
     const maxH = Math.max(160, h - 120);
     root.style.setProperty('--drawer-size', `${drawerState.max ? maxH : cur.drawer}px`);
     doc.body.classList.toggle('drawer-max', drawerState.max);
@@ -468,7 +472,7 @@ async function main() {
   ctx.panes = {
     column(el, pane, opts = {}) {
       const sp = attachSplitter(el, {
-        axis: 'x', grow: pane === 'live' ? -1 : 1, win, doc, label: t(pane === 'live' ? 'layout.resize_live' : 'layout.resize_ports'), collapsedText: t('layout.collapsed'),
+        axis: 'x', grow: pane === 'ports' ? 1 : -1, win, doc, label: t(pane === 'live' ? 'layout.resize_live' : pane === 'detail' ? 'layout.resize_detail' : 'layout.resize_ports'), collapsedText: t('layout.collapsed'),
         size: () => (pane === 'ports' && cur.portsHidden ? null : cur[pane]),
         limits: () => limitsFor(pane, vp().w, vp().h),
         set: (px, { commit }) => {
@@ -511,6 +515,11 @@ async function main() {
   }
   const ACTIONS = [];
   const action = (id, group, ic, labelKey, run, key = '') => ACTIONS.push({ id, group, icon: ic, labelKey, run, key });
+  // The board catalogue for the board model picker (studio/catalogue/boards.json; lib/boards.js).
+  let boardCat = { chips: [], boards: [] };
+  loadCatalogue((u) => win.fetch(u)).then((c) => { boardCat = c; });
+  action('device.add', 'add', 'plus', 'act.add_device', () => ctx.addWizard?.open());
+  action('devices.manage', 'view', 'table', 'act.manage_devices', () => ctx.devmgr?.toggle(), 'D');
   action('sim.new', 'add', 'sim', 'act.new_sim', () => newSim());
   action('device.real', 'add', 'usb', 'act.add_real', () => ctx.drawer.open('serial'));
   action('context.draw', 'add', 'draw', 'act.draw_context', () => ctx.mapActions.context(), 'C');
@@ -556,18 +565,25 @@ async function main() {
   ctx.mapChrome = mountMapChrome(ctx);
   mountKinds(ctx);
   ctx.boards = mountConnBar(ctx);
+  ctx.addWizard = createAddWizard(ctx, { catalogue: () => boardCat });
+  const devmgr = mountDevMgr(ctx, { catalogue: () => boardCat, wizard: ctx.addWizard });
+  ctx.panes.column(devmgr.split, 'detail', { collapse: () => devmgr.setView({ active: null }) });
+  ctx.el('rail-manage').addEventListener('click', () => devmgr.show());
+  store.subscribe((changes) => { if (changes.some((c) => c === 'ports' || c === 'devices') && ctx.el('dlg-wizard').open) ctx.addWizard.paint(); });
   ctx.drawer.close();
   paintLayout();
   paintDrawerStatus();
   // The rail's + menu and the top bar's search box.
   function paintAddMenu() {
-    ctx.rerender(ctx.el('rail-add-items'), () => ['sim.new', 'device.real', 'context.draw', 'context.building'].map((id) => {
+    ctx.rerender(ctx.el('rail-add-items'), () => ['device.add', 'sim.new', 'device.real', 'context.draw', 'context.building'].map((id) => {
       const a = ctx.actions.list().find((x) => x.id === id);
       return ctx.h('button', { type: 'button', role: 'menuitem', dataset: { fk: `add:${id}` }, onclick: () => { ctx.el('rail-add').removeAttribute('open'); ctx.actions.run(id); } },
         icon(ctx.s, a.icon), ctx.h('span', { text: a.label }), a.key ? ctx.h('kbd', { text: a.key }) : null);
     }));
     ctx.el('rail-add').querySelector('summary')?.setAttribute('aria-label', t('side.add'));
     ctx.el('rail-add').querySelector('summary')?.setAttribute('data-tip', t('side.add'));
+    ctx.el('rail-manage').setAttribute('aria-label', t('side.manage'));
+    ctx.el('rail-manage').setAttribute('data-tip', `${t('side.manage')}  D`);
   }
   paintAddMenu();
   ctx.el('cmd-box').addEventListener('click', () => ctx.palette.open(''));
@@ -729,10 +745,13 @@ async function main() {
     if (doc.querySelector('dialog[open]')) return; // dialogs handle their own keys (Esc closes them)
     const action = actionFor(ev, { typing: isTypingTarget(ev.target) });
     if (!action) return;
+    // The device manager covers the map: it takes Esc, D and /, and the map's own keys do nothing under it.
+    if (ctx.devmgr?.isOpen() && ctx.devmgr.key(action, ev)) return;
     const run = {
       palette: () => ctx.palette.open(''),
       rail: () => ctx.layout.toggleRail(),
       inspector: () => ctx.layout.toggleInspector(),
+      devices: () => ctx.devmgr?.toggle(),
       shortcuts: () => dialogs.openShortcuts(),
       about: () => dialogs.openAbout(),
       filter: () => sidebar.focusFilter(),
