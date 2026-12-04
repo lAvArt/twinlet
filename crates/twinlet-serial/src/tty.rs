@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 //! Opening and configuring a serial node: exclusive (`TIOCEXCL`), raw 8N1 at any baud (`termios2`/`BOTHER`),
-//! `HUPCL` cleared so closing does not drop DTR (which resets many boards), and modem lines left alone unless a
-//! reset is asked for (the policy and its model: `modem.rs`). Reads and writes are non-blocking through tokio's `AsyncFd`.
+//! `HUPCL` cleared so closing does not drop DTR (which resets many boards), and modem lines set only by the
+//! port's line policy or a reset that was asked for (the policy and its model: `modem.rs`). Reads and writes are
+//! non-blocking through tokio's `AsyncFd`.
 
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
@@ -92,29 +93,49 @@ impl Tty {
         Ok(())
     }
 
-    /// Restart the board with [`crate::modem::RESET_SEQUENCE`]: both lines are set together in each step
-    /// (`TIOCMGET` + `TIOCMSET`): idle, RTS alone (ESP32 auto-reset circuits and the built-in USB-Serial/JTAG
-    /// reset without entering the boot loader), idle, then a short DTR pulse (AVR boards reset on that edge through
-    /// their capacitor). Both lines end released, so no boot-mode strap is left asserted.
-    /// Returns `Err` when the port has no modem lines (e.g. a pseudo-terminal).
-    pub async fn pulse_reset(&self) -> Result<(), String> {
+    /// The modem lines now. `Err` when the port has none (e.g. a pseudo-terminal).
+    pub fn lines(&self) -> Result<crate::modem::Lines, Errno> {
         let fd = self.fd.get_ref().as_raw_fd();
-        let set = |dtr: bool, rts: bool| -> Result<(), String> {
-            let fail = |e: Errno| format!("this port cannot be reset by software ({})", e.desc());
-            let mut bits: libc::c_int = 0;
-            // SAFETY: TIOCMGET fills an int; TIOCMSET reads one.
-            ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMGET as _, &mut bits as *mut libc::c_int) }).map_err(fail)?;
-            bits &= !(libc::TIOCM_DTR | libc::TIOCM_RTS);
-            if dtr {
-                bits |= libc::TIOCM_DTR;
-            }
-            if rts {
-                bits |= libc::TIOCM_RTS;
-            }
-            ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMSET as _, &bits as *const libc::c_int) }).map_err(fail)
-        };
-        for s in crate::modem::RESET_SEQUENCE {
-            set(s.dtr, s.rts)?;
+        let mut bits: libc::c_int = 0;
+        // SAFETY: TIOCMGET fills an int.
+        ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMGET as _, &mut bits as *mut libc::c_int) })?;
+        Ok(crate::modem::Lines {
+            dtr: bits & libc::TIOCM_DTR != 0,
+            rts: bits & libc::TIOCM_RTS != 0,
+        })
+    }
+
+    /// Set DTR and RTS together, in one request (`TIOCMGET` + `TIOCMSET`: other bits untouched).
+    pub fn set_lines(&self, l: crate::modem::Lines) -> Result<(), Errno> {
+        let fd = self.fd.get_ref().as_raw_fd();
+        let mut bits: libc::c_int = 0;
+        // SAFETY: TIOCMGET fills an int; TIOCMSET reads one.
+        ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMGET as _, &mut bits as *mut libc::c_int) })?;
+        bits &= !(libc::TIOCM_DTR | libc::TIOCM_RTS);
+        if l.dtr {
+            bits |= libc::TIOCM_DTR;
+        }
+        if l.rts {
+            bits |= libc::TIOCM_RTS;
+        }
+        ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMSET as _, &bits as *const libc::c_int) })
+    }
+
+    /// Apply a line policy (`modem.rs`). Returns the lines set, `None` when nothing was sent (policy `keep`, the
+    /// lines already right, or a port without modem lines such as a pseudo-terminal).
+    pub fn apply_lines(&self, policy: crate::modem::OpenLines) -> Option<crate::modem::Lines> {
+        let now = self.lines().ok()?;
+        let want = policy.plan(now)?;
+        self.set_lines(want).ok().map(|_| want)
+    }
+
+    /// Restart the board with `seq` ([`crate::modem::reset_sequence`]): both lines are set together in each step,
+    /// and no boot-mode strap is left asserted at the end. Returns `Err` when the port has no modem lines (e.g. a
+    /// pseudo-terminal).
+    pub async fn pulse_reset(&self, seq: &[crate::modem::Step]) -> Result<(), String> {
+        for s in seq {
+            self.set_lines(crate::modem::Lines { dtr: s.dtr, rts: s.rts })
+                .map_err(|e| format!("this port cannot be reset by software ({})", e.desc()))?;
             if s.hold_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(s.hold_ms)).await;
             }

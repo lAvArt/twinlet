@@ -33,61 +33,63 @@ const BATCH: Duration = Duration::from_millis(50);
 /// How the broker repeats the protocol's `challenge` on a serial port until a `hello` arrives. The broker is the
 /// only one that repeats on serial (the hub sends one challenge per session), so the board never gets doubles.
 ///
-/// Tries 1–5 come every `fast` (2 s: the protocol's first 10 s), tries 6–10 every `mid` (10 s), then one every
-/// `slow` (60 s) for as long as the port stays open. After the 10th unanswered try one Info line beginning
-/// [`NO_ANSWER`] says so. A board that wakes up (prints after `quiet` of silence, e.g. after its reset button) gets
-/// the fast tries again.
+/// A run starts when the port is opened, comes back or is reset. The first `fast_tries` tries come `fast` apart
+/// (3 within 3 s), then one every `mid` until `mid_for` has passed, then one every `slow` until `stop_after`; then
+/// the broker stops asking and only listens. A board that prints after `quiet` of silence (its reset button, a
+/// restart) starts a new run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProbeSchedule {
     /// Gap after each of the first `fast_tries` tries.
     pub fast: Duration,
     /// How many tries are fast.
     pub fast_tries: u32,
-    /// Gap after the following tries up to `mid_until`.
+    /// Gap after the fast tries, until `mid_for` since the run started.
     pub mid: Duration,
-    /// The try after which the probe slows down for good (and the "no answer" line is written).
-    pub mid_until: u32,
-    /// Gap once slowed down.
+    /// How long the `mid` gap is used.
+    pub mid_for: Duration,
+    /// Gap after that, until `stop_after`.
     pub slow: Duration,
-    /// Received silence after which a printed line counts as the board waking up.
+    /// No more tries after this long without an answer (the port stays open and is read).
+    pub stop_after: Duration,
+    /// Received silence after which the port counts as silent, and after which a printed line counts as the
+    /// board waking up.
     pub quiet: Duration,
 }
 
 impl ProbeSchedule {
     /// Production values.
     pub const STANDARD: ProbeSchedule = ProbeSchedule {
-        fast: Duration::from_secs(2),
-        fast_tries: 5,
+        fast: Duration::from_secs(1),
+        fast_tries: 3,
         mid: Duration::from_secs(10),
-        mid_until: 10,
-        slow: Duration::from_secs(60),
+        mid_for: Duration::from_secs(60),
+        slow: Duration::from_secs(30),
+        stop_after: Duration::from_secs(300),
         quiet: Duration::from_secs(10),
     };
 
-    /// The gap before the next try, after `sent` tries (1-based).
-    pub fn delay_after(&self, sent: u32) -> Duration {
-        if sent < self.fast_tries {
+    /// The gap before the next try, after `sent` tries (1-based) and `elapsed` since the run started; `None` =
+    /// stop asking.
+    pub fn delay_after(&self, sent: u32, elapsed: Duration) -> Option<Duration> {
+        let gap = if sent < self.fast_tries {
             self.fast
-        } else if sent < self.mid_until {
+        } else if elapsed < self.mid_for {
             self.mid
         } else {
             self.slow
-        }
+        };
+        (elapsed + gap <= self.stop_after).then_some(gap)
     }
 
-    /// The Info line written once after the last mid-phase try.
-    pub fn no_answer_text(&self) -> String {
-        let every = match self.slow.as_secs() {
-            60 => "every minute".to_string(),
-            s if s >= 120 && s % 60 == 0 => format!("every {} minutes", s / 60),
-            s if s >= 1 => format!("every {s} s"),
-            _ => format!("every {} ms", self.slow.as_millis()),
-        };
-        format!(
-            "{NO_ANSWER} after {} tries; still listening and asking again {every}. Connected over USB but the board \
-             isn't answering: it may be in its boot loader, running other firmware, or hung. Try its reset button.",
-            self.mid_until
-        )
+    /// When each try goes out, from the start of a run, for a board that never answers.
+    pub fn times(&self) -> Vec<Duration> {
+        let mut out = vec![Duration::ZERO];
+        let mut t = Duration::ZERO;
+        while let Some(g) = self.delay_after(out.len() as u32, t) {
+            t += g;
+            out.push(t);
+        }
+        out
     }
 }
 
@@ -97,13 +99,65 @@ impl Default for ProbeSchedule {
     }
 }
 
-/// [`ProbeSchedule::STANDARD`]'s gap after `sent` tries.
-pub fn probe_delay(sent: u32) -> Duration {
-    ProbeSchedule::STANDARD.delay_after(sent)
+/// Words the "silent" marker contains (older clients key on it).
+pub const NO_ANSWER: &str = "no answer from the board";
+
+/// The connection state of an open port, as the broker sees it (`02-protocols.md` § Serial transport).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkState {
+    /// Open, asking for the hello, nothing received yet (or less than `quiet` ago).
+    Connecting,
+    /// The board said hello (a bridge board: its lines are being translated).
+    Online,
+    /// The board prints, but has not said hello.
+    Printing,
+    /// Nothing received for `quiet`.
+    Silent,
 }
 
-/// How the "no answer" Info line begins (the studio and the panel key on it).
-pub const NO_ANSWER: &str = "no answer from the board";
+impl LinkState {
+    /// Its name in markers and in `serial ports`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkState::Connecting => "connecting",
+            LinkState::Online => "online",
+            LinkState::Printing => "printing",
+            LinkState::Silent => "silent",
+        }
+    }
+}
+
+/// How every link marker begins: `link <state>: ...` (the studio and the panel parse it).
+pub const LINK_MARKER: &str = "link ";
+
+/// The marker for a state change. `probes`: challenges written in this run; `last_rx`: how long ago the last line
+/// arrived (`None` = nothing since the port was opened or came back).
+pub fn link_marker(state: LinkState, probes: u32, last_rx: Option<Duration>, device: Option<&str>) -> String {
+    let tries = match probes {
+        0 => "no challenge sent yet".to_string(),
+        1 => "1 challenge sent".to_string(),
+        n => format!("{n} challenges sent"),
+    };
+    let rx = match last_rx {
+        Some(d) => format!("last byte {} s ago", d.as_secs()),
+        None => "nothing received since the port opened".to_string(),
+    };
+    match state {
+        LinkState::Online => match device {
+            Some(id) => format!("link online: the board answered as {id}"),
+            None => "link online: the board answered".to_string(),
+        },
+        LinkState::Printing => {
+            format!("link printing: the board prints but has not answered the Twinlet handshake ({tries})")
+        }
+        LinkState::Connecting => format!("link connecting: asking the board for the Twinlet handshake ({tries})"),
+        LinkState::Silent => format!(
+            "link silent: {NO_ANSWER} ({tries}; {rx}); still listening. Boards with built-in USB (ESP32-S3/C3/C6) \
+             only print here when the sketch writes to the USB port; it may also be in its boot loader or hung: \
+             try its reset button"
+        ),
+    }
+}
 
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> i64 {
@@ -205,6 +259,14 @@ pub struct PortData {
     pub bridge_metrics: Vec<tlp::HelloMetric>,
     /// Time of the last received line.
     pub last_rx: Option<i64>,
+    /// The connection state while open (`None` when closed, away or lent to an upload).
+    pub link: Option<LinkState>,
+    /// Challenges written since the port was opened, came back or the board woke up.
+    pub probes: u32,
+    /// When the port was last opened (or came back).
+    pub opened_at: Option<i64>,
+    /// What is done with DTR/RTS after opening (`modem.rs`).
+    pub open_lines: crate::modem::OpenLines,
 }
 
 /// One port as the broker keeps it.
@@ -244,6 +306,10 @@ impl PortShared {
                 bridge_sample: None,
                 bridge_metrics: Vec::new(),
                 last_rx: None,
+                link: None,
+                probes: 0,
+                opened_at: None,
+                open_lines: crate::modem::OpenLines::Keep,
             }),
             seq,
             cmd: Mutex::new(None),
@@ -375,10 +441,12 @@ async fn read_tty(t: &Option<Tty>, buf: &mut [u8]) -> std::io::Result<usize> {
 struct Schedule {
     probe: ProbeSchedule,
     next: Option<Instant>,
+    /// When this run started.
+    started: Instant,
     /// Challenges written in this run.
     sent: u32,
-    /// The "no answer" line was written in this run.
-    noted: bool,
+    /// The broker stopped asking in this run (it still listens).
+    stopped: bool,
 }
 
 impl Schedule {
@@ -386,38 +454,43 @@ impl Schedule {
         Schedule {
             probe,
             next: None,
+            started: Instant::now(),
             sent: 0,
-            noted: false,
+            stopped: false,
         }
     }
     /// A fresh run: the first try comes from the hub (or this timer after `fast`).
     fn start(&mut self, now: Instant) {
+        self.started = now;
         self.sent = 0;
-        self.noted = false;
+        self.stopped = false;
         self.next = Some(now + self.probe.fast);
     }
     fn stop(&mut self) {
         self.sent = 0;
-        self.noted = false;
+        self.stopped = false;
         self.next = None;
     }
-    fn running(&self) -> bool {
-        self.next.is_some()
-    }
-    /// A challenge was written. Returns true when it was the last mid-phase try (write the "no answer" line).
+    /// A challenge was written. Returns true when that was the last try of this run.
     fn sent_one(&mut self, now: Instant) -> bool {
         self.sent += 1;
-        self.next = Some(now + self.probe.delay_after(self.sent));
-        if self.sent >= self.probe.mid_until && !self.noted {
-            self.noted = true;
-            return true;
+        match self.probe.delay_after(self.sent, now.duration_since(self.started)) {
+            Some(gap) => {
+                self.next = Some(now + gap);
+                false
+            }
+            None => {
+                self.next = None;
+                self.stopped = true;
+                true
+            }
         }
-        false
     }
-    /// The board woke up: fast tries again, the next one shortly.
+    /// The board woke up: a new run, the next try shortly.
     fn rearm(&mut self, now: Instant) {
+        self.started = now;
         self.sent = 0;
-        self.noted = false;
+        self.stopped = false;
         self.next = Some(now + self.probe.fast / 2);
     }
     /// Time for the timer's action? (The action sets the next time; by default look again after `fast`.)
@@ -461,10 +534,12 @@ pub async fn run(ctx: Arc<Ctx>, shared: Arc<PortShared>, tty: Tty, mut rx: mpsc:
         session: None,
         sched: Schedule::new(probe),
         last_rx: None,
+        silent_at: None,
         batch: Vec::new(),
         batch_due: None,
         parked: None,
     };
+    a.begin_run();
     let adopt = a.shared.lock().adopt;
     if adopt {
         a.attach_tlp();
@@ -474,7 +549,7 @@ pub async fn run(ctx: Arc<Ctx>, shared: Arc<PortShared>, tty: Tty, mut rx: mpsc:
         let state = a.shared.lock().state;
         match state {
             PState::Open => {
-                let deadline = [a.splitter.idle_deadline(), a.batch_due, a.sched.next]
+                let deadline = [a.splitter.idle_deadline(), a.batch_due, a.sched.next, a.silent_at]
                     .into_iter()
                     .flatten()
                     .min()
@@ -547,6 +622,8 @@ struct Actor {
     parked: Option<Box<BridgeSession>>,
     /// When the last line arrived (since the port was opened or came back).
     last_rx: Option<Instant>,
+    /// When the port counts as silent if nothing arrives before.
+    silent_at: Option<Instant>,
 }
 
 impl Actor {
@@ -621,6 +698,33 @@ impl Actor {
         }
     }
 
+    /// The port is open again (opened, came back, reopened after an upload): connecting, nothing received yet.
+    fn begin_run(&mut self) {
+        self.last_rx = None;
+        self.silent_at = Some(Instant::now() + self.ctx.probe.quiet);
+        let mut d = self.shared.lock();
+        d.link = Some(LinkState::Connecting);
+        d.probes = 0;
+        d.opened_at = Some(now_ms());
+    }
+
+    /// Move to `state`; a change writes its marker (only on a port that carries or asks for a session: a plain
+    /// monitor is not cluttered with them) and tells subscribers.
+    fn set_link(&mut self, state: LinkState) {
+        let (changed, device) = {
+            let mut d = self.shared.lock();
+            let changed = d.link != Some(state);
+            d.link = Some(state);
+            (changed, d.device_id.clone())
+        };
+        if changed && (self.session.is_some() || self.parked.is_some()) {
+            let ago = self.last_rx.map(|t| t.elapsed());
+            let text = link_marker(state, self.sched.sent, ago, device.as_deref());
+            self.info(&text);
+            (self.ctx.on_change)();
+        }
+    }
+
     fn push_line(&mut self, dir: SerialLineDir, text: String) -> i64 {
         let line = {
             let mut d = self.shared.lock();
@@ -692,14 +796,30 @@ impl Actor {
         self.last_rx = Some(now);
         if woke
             && matches!(self.session, Some(Session::Tlp { .. }))
-            && self.sched.running()
-            && self.sched.sent >= self.ctx.probe.fast_tries
+            && (self.sched.stopped || self.sched.sent >= self.ctx.probe.fast_tries)
             && self.shared.lock().hello.is_none()
         {
             // The board printed after a silence (its reset button, a restart): ask again soon and fast.
             self.sched.rearm(now);
+            self.shared.lock().probes = 0;
         }
         self.push_line(SerialLineDir::Rx, text.clone());
+        // Anything received: not silent (for `quiet` from now). A hello below makes it online.
+        let (online, bridge_welcomed) = {
+            let d = self.shared.lock();
+            (d.link == Some(LinkState::Online), d.mode == Mode::Bridge && d.welcomed)
+        };
+        if !online {
+            self.silent_at = Some(now + self.ctx.probe.quiet);
+            let hello = text.starts_with('{') && matches!(tlp::decode_line(&text), Ok(Message::Hello(_)));
+            if !hello {
+                self.set_link(if bridge_welcomed {
+                    LinkState::Online
+                } else {
+                    LinkState::Printing
+                });
+            }
+        }
         let banner = {
             let cat = self.ctx.catalog.read().unwrap_or_else(|e| e.into_inner()).clone();
             cat.rom_banner(&text).map(|b| b.chip.clone())
@@ -731,6 +851,8 @@ impl Actor {
                                 d.hello = Some(h.clone());
                             }
                             self.sched.stop();
+                            self.silent_at = None;
+                            self.set_link(LinkState::Online);
                             (self.ctx.on_change)();
                         }
                         self.send_host(text);
@@ -794,13 +916,21 @@ impl Actor {
             }
             Some(Session::Bridge { bs, .. }) => {
                 let (to_host, to_port) = bs.on_host_line(&line);
-                if let Some(id) = bs.welcomed.clone() {
+                let welcomed_now = if let Some(id) = bs.welcomed.clone() {
                     let mut d = self.shared.lock();
+                    let first = !d.welcomed;
                     d.welcomed = true;
                     d.device_id = Some(id);
-                }
+                    first
+                } else {
+                    false
+                };
                 for l in to_host {
                     self.send_host(l);
+                }
+                if welcomed_now && self.last_rx.is_some() {
+                    self.silent_at = None;
+                    self.set_link(LinkState::Online);
                 }
                 for text in to_port {
                     let mut bytes = text.clone().into_bytes();
@@ -823,6 +953,9 @@ impl Actor {
                     d.welcomed = false;
                 }
                 self.sched.start(Instant::now());
+                self.shared.lock().probes = 0;
+                self.silent_at = Some(Instant::now() + self.ctx.probe.quiet);
+                self.set_link(LinkState::Connecting);
                 (self.ctx.on_change)();
             }
             Some(Session::Bridge { bs, .. }) => {
@@ -835,10 +968,27 @@ impl Actor {
         }
     }
 
-    /// Count a challenge written to the board; write the "no answer" line once when the probe slows down.
+    /// Count a challenge written to the board; say so once when the broker stops asking.
     fn challenge_sent(&mut self) {
-        if self.sched.sent_one(Instant::now()) {
-            let text = self.ctx.probe.no_answer_text();
+        let last = self.sched.sent_one(Instant::now());
+        let state = {
+            let mut d = self.shared.lock();
+            d.probes = self.sched.sent;
+            d.link.unwrap_or(LinkState::Connecting)
+        };
+        if last {
+            let mins = self.ctx.probe.stop_after.as_secs().div_ceil(60).max(1);
+            let text = format!(
+                "{LINK_MARKER}{}: stopped asking after {} ({} challenges sent); still listening, and anything the \
+                 board prints starts the handshake again",
+                state.as_str(),
+                if mins == 1 {
+                    "1 minute".to_string()
+                } else {
+                    format!("{mins} minutes")
+                },
+                self.sched.sent
+            );
             self.info(&text);
             (self.ctx.on_change)();
         }
@@ -851,6 +1001,14 @@ impl Actor {
         }
         if self.batch_due.is_some_and(|t| t <= now) {
             self.flush_batch();
+        }
+        if self.silent_at.is_some_and(|t| t <= now) {
+            self.silent_at = None;
+            let online = self.shared.lock().link == Some(LinkState::Online);
+            if !online {
+                self.set_link(LinkState::Silent);
+                self.flush_batch();
+            }
         }
         if self.sched.due(now) {
             match &self.session {
@@ -907,13 +1065,34 @@ impl Actor {
             }
             Cmd::Return => {}
             Cmd::Reset(reply) => {
+                let (vid, policy) = {
+                    let d = self.shared.lock();
+                    (usb_of(&d).map(|u| u.vid), d.open_lines)
+                };
                 let r = match &self.tty {
-                    Some(t) => t.pulse_reset().await,
+                    Some(t) => {
+                        let r = t.pulse_reset(crate::modem::reset_sequence(vid.as_deref())).await;
+                        if r.is_ok() {
+                            t.apply_lines(policy);
+                        }
+                        r
+                    }
                     None => Err("the port is not open".into()),
                 };
                 self.shared.lock().resets += 1;
                 match &r {
-                    Ok(()) => self.info("board reset by Twinlet"),
+                    Ok(()) => {
+                        self.info("board reset by Twinlet");
+                        // A restarted board is asked again from the start.
+                        let now = Instant::now();
+                        if matches!(self.session, Some(Session::Tlp { .. })) && self.shared.lock().hello.is_none() {
+                            self.sched.rearm(now);
+                            self.shared.lock().probes = 0;
+                        }
+                        if self.shared.lock().link != Some(LinkState::Online) {
+                            self.silent_at = Some(now + self.ctx.probe.quiet);
+                        }
+                    }
                     Err(e) => self.info(&format!("reset not possible: {e}")),
                 }
                 let _ = reply.send(r);
@@ -971,7 +1150,9 @@ impl Actor {
             d.mode = Mode::Monitor;
             d.hello = None;
             d.welcomed = false;
+            d.link = None;
         }
+        self.silent_at = None;
         self.info(marker);
         self.flush_batch();
         (self.ctx.on_change)();
@@ -1000,7 +1181,9 @@ impl Actor {
             d.state = PState::Flashing;
             d.hello = None;
             d.welcomed = false;
+            d.link = None;
         }
+        self.silent_at = None;
         self.info("released for upload");
         self.flush_batch();
         (self.ctx.on_change)();
@@ -1017,7 +1200,12 @@ impl Actor {
             self.close("port disconnected").await;
             return;
         }
-        self.shared.lock().state = PState::Away;
+        {
+            let mut d = self.shared.lock();
+            d.state = PState::Away;
+            d.link = None;
+        }
+        self.silent_at = None;
         self.info(if native {
             "board restarted, waiting for it to come back"
         } else {
@@ -1056,8 +1244,10 @@ impl Actor {
                                 d.state = PState::Open;
                                 moved
                             };
+                            let policy = self.shared.lock().open_lines;
+                            t.apply_lines(policy);
                             self.tty = Some(t);
-                            self.last_rx = None;
+                            self.begin_run();
                             let marker = match (after_upload, moved) {
                                 (true, false) => "reopened".to_string(),
                                 (true, true) => format!("reopened as {}", p.path),

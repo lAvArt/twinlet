@@ -53,8 +53,9 @@ use twinlet_proto::{
 };
 
 pub use access::{CommandRunner, SystemRunner};
-pub use broker::{LineEnding, Mode, NO_ANSWER, PState, PortShared, ProbeSchedule, probe_delay};
+pub use broker::{LINK_MARKER, LineEnding, LinkState, Mode, NO_ANSWER, PState, PortShared, ProbeSchedule, link_marker};
 pub use catalog::{ArduinoMatch, Candidate, Catalog, CatalogInfo};
+pub use modem::OpenLines;
 pub use sysfs::{Identity, RawPort, SysRoot};
 
 use broker::{Cmd, Ctx, now_ms, open_tty, reported_state};
@@ -87,6 +88,8 @@ pub struct Options {
     pub banner_wait: Duration,
     /// How the protocol's challenge is repeated on a port until the board answers.
     pub probe: ProbeSchedule,
+    /// First gap after a refused automatic open (doubled after each further refusal).
+    pub auto_retry_base: Duration,
 }
 
 impl Options {
@@ -103,13 +106,14 @@ impl Options {
             ring_lines: p["ring_lines"].as_u64().unwrap_or(5000) as usize,
             banner_wait: Duration::from_secs(4),
             probe: ProbeSchedule::STANDARD,
+            auto_retry_base: Duration::from_secs(2),
         }
     }
 }
 
 /// A registered board the broker opens by itself when its adapter is plugged in (`02-protocols.md`: the serial
 /// transport is opened "when a registered serial device's adapter is plugged in"). The daemon lists them from its
-/// registry ([`SerialService::set_auto_targets`]).
+/// registry and `config.toml` ([`SerialService::set_auto_targets`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AutoTarget {
     /// The device's id.
@@ -124,16 +128,39 @@ pub struct AutoTarget {
     pub baud: Option<u32>,
     /// A board that only prints: the bridge it was adopted with.
     pub bridge: Option<Bridge>,
+    /// Open it when plugged in (`[serial.devices.<id>] auto_open`, default true).
+    pub auto_open: bool,
+    /// Its DTR/RTS policy after opening (`[serial.devices.<id>] lines`; `None` = the adapter's default).
+    pub lines: Option<OpenLines>,
 }
 
 impl AutoTarget {
-    /// Is `raw` this board's adapter? With a USB serial number: same vendor, product and serial; else the same
-    /// by-id name; else (no USB identity on record) the same node path.
+    /// A target with the defaults (opened automatically, the adapter's line policy).
+    pub fn new(device_id: &str, name: &str, port: &str, usb: Option<UsbId>) -> AutoTarget {
+        AutoTarget {
+            device_id: device_id.into(),
+            name: name.into(),
+            port: port.into(),
+            usb,
+            baud: None,
+            bridge: None,
+            auto_open: true,
+            lines: None,
+        }
+    }
+
+    /// Is `raw` this board's adapter? With a USB serial number on record: same vendor, product and serial number
+    /// (any node name). Else the same `/dev/serial/by-id` name. Else (only vendor and product, or nothing on
+    /// record) the same node path, and the same vendor and product when both are known.
     pub fn matches(&self, raw: &RawPort) -> bool {
+        let same_ids = |t: &UsbId, r: &UsbId| t.vid.eq_ignore_ascii_case(&r.vid) && t.pid.eq_ignore_ascii_case(&r.pid);
         match (&self.usb, &raw.usb) {
-            (Some(t), Some(r)) if t.serial.is_some() => t.vid == r.vid && t.pid == r.pid && t.serial == r.serial,
+            (Some(t), Some(r)) if t.serial.as_deref().is_some_and(|s| !s.is_empty()) => {
+                same_ids(t, r) && t.serial == r.serial
+            }
             (Some(t), Some(r)) if t.by_id.is_some() => t.by_id == r.by_id,
-            (Some(t), _) if t.serial.is_some() || t.by_id.is_some() => false,
+            (Some(t), _) if t.serial.as_deref().is_some_and(|s| !s.is_empty()) || t.by_id.is_some() => false,
+            (Some(t), Some(r)) => same_ids(t, r) && raw.path == self.port,
             _ => raw.path == self.port,
         }
     }
@@ -142,50 +169,53 @@ impl AutoTarget {
 /// Lists the boards to open automatically (the daemon's registry).
 pub type AutoTargets = Arc<dyn Fn() -> Vec<AutoTarget> + Send + Sync>;
 
-/// `<config>/serial-state.json`: whether boards are opened automatically, and the adapters a person closed.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+/// `<config>/serial-state.json`: the adapters a person closed deliberately (whether boards are opened
+/// automatically at all is `config.toml` `[serial] auto_open`, read by the daemon).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SerialState {
-    /// Open registered boards (and boards with a remembered choice) when they are plugged in.
-    #[serde(default = "yes")]
-    pub auto_open: bool,
     /// Adapter keys a person closed deliberately: not opened again until a person opens them.
     #[serde(default)]
     pub closed: BTreeSet<String>,
-}
-
-fn yes() -> bool {
-    true
-}
-
-impl Default for SerialState {
-    fn default() -> Self {
-        SerialState {
-            auto_open: true,
-            closed: BTreeSet::new(),
-        }
-    }
-}
-
-/// The auto-open setting: `TWINLET_SERIAL_AUTO_OPEN` wins when set (`0`, `false`, `off`, `no` = off; anything else
-/// = on), else the state file's `auto_open`.
-pub fn auto_open_setting(env: Option<&str>, file: bool) -> bool {
-    match env.map(|v| v.trim().to_ascii_lowercase()) {
-        Some(v) if !v.is_empty() => !matches!(v.as_str(), "0" | "false" | "off" | "no"),
-        _ => file,
-    }
 }
 
 /// Failed automatic opens of one adapter.
 #[derive(Debug, Clone)]
 struct Backoff {
     attempts: u32,
-    next: Instant,
+    next: Option<Instant>,
     last_error: String,
 }
 
-/// Gap before the next automatic try after `attempts` failures: 2, 4, 8, 16, 32, then 60 s.
-pub fn auto_retry_delay(attempts: u32) -> Duration {
-    Duration::from_secs(2u64.saturating_pow(attempts.min(6)).min(60))
+/// Automatic tries per plug-in: after this many refused opens (busy, no permission) the broker waits until the
+/// adapter is plugged in again, USB access is granted, or a person opens the port.
+pub const AUTO_OPEN_TRIES: u32 = 6;
+
+/// One port's connection state ([`SerialService::connections`]).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Connection {
+    /// The node.
+    pub port: String,
+    /// `plugged_in`, `connecting`, `online`, `printing`, `silent`, `busy`, `no_access`, `restarting` or
+    /// `flashing` (a port that is not present is `unplugged`: it is simply not listed).
+    pub state: &'static str,
+    /// The device on it, once known.
+    pub device_id: Option<String>,
+    /// When the last line arrived (ms).
+    pub last_rx_ts: Option<i64>,
+    /// Challenges written in the current run.
+    pub probes: u32,
+    /// When it was opened (or came back).
+    pub opened_at: Option<i64>,
+    /// Refused automatic opens since it was plugged in.
+    pub auto_open_failures: u32,
+    /// Why the last automatic open failed.
+    pub last_error: Option<String>,
+}
+
+/// Gap before the next automatic try after `attempts` failures: `base` doubled each time (2, 4, 8, 16, 32 s with
+/// the standard 2 s), then none: wait for the next plug-in.
+pub fn auto_retry_delay(base: Duration, attempts: u32) -> Option<Duration> {
+    (attempts < AUTO_OPEN_TRIES).then(|| base * 2u32.pow(attempts.clamp(1, 5) - 1))
 }
 
 /// Who opens a port (the ring's marker says which).
@@ -214,6 +244,7 @@ pub struct SerialService {
     tx: broadcast::Sender<Notification>,
     link: Arc<Mutex<Arc<dyn LinkHub>>>,
     poller: AtomicBool,
+    auto_open: AtomicBool,
     last_emitted: Mutex<Option<Value>>,
     me: Mutex<Weak<SerialService>>,
     targets: Mutex<Option<AutoTargets>>,
@@ -295,6 +326,7 @@ impl SerialService {
             tx,
             link: Arc::new(Mutex::new(Arc::new(NullLinkHub) as Arc<dyn LinkHub>)),
             poller: AtomicBool::new(false),
+            auto_open: AtomicBool::new(true),
             last_emitted: Mutex::new(None),
             me: Mutex::new(Weak::new()),
             targets: Mutex::new(None),
@@ -695,6 +727,10 @@ impl SerialService {
             return Err(port_err(ErrorCode::PortBusy, &path).with("holder", h.name.clone()));
         }
         let tty = open_tty(&self.opts.root, &path, baud)?;
+        let lines = self.line_policy(raw.as_ref());
+        if let Some(set) = tty.apply_lines(lines) {
+            tracing::debug!("serial: {path}: DTR {} RTS {} ({})", set.dtr, set.rts, lines.as_str());
+        }
         let raw = raw.unwrap_or(RawPort {
             name: path.rsplit('/').next().unwrap_or(&path).to_string(),
             path: path.clone(),
@@ -732,6 +768,7 @@ impl SerialService {
             d.hello = None;
             d.welcomed = false;
             d.device_id = None;
+            d.open_lines = lines;
         }
         // The ring's marker of a new run (the studio and the panel start their connection state here).
         self.push_info(
@@ -756,6 +793,105 @@ impl SerialService {
             port: self.describe(&raw, false),
             seq,
         })
+    }
+
+    /// The DTR/RTS policy for a port: the registered device's choice in `config.toml`, else the adapter's default
+    /// (`modem.rs`).
+    fn line_policy(&self, raw: Option<&RawPort>) -> OpenLines {
+        let chosen = raw.and_then(|r| {
+            let f = self.targets.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+            f().into_iter().find(|t| t.matches(r)).and_then(|t| t.lines)
+        });
+        if let Some(l) = chosen {
+            return l;
+        }
+        OpenLines::default_for(raw.and_then(|r| r.usb.as_ref()).map(|u| u.vid.as_str()))
+    }
+
+    /// The connection state of every port Twinlet can see, plus last-received time and challenge count: what
+    /// `serial ports` shows and what the studio infers from the ring's `link ...` markers (the contract's
+    /// `SerialPort` has no field for it yet: `10-requests-SERIAL.md` S1).
+    pub fn connections(&self) -> Vec<Connection> {
+        let raws = sysfs::enumerate(&self.opts.root);
+        let mut out = Vec::new();
+        for raw in &raws {
+            let e = self.entry_for(raw);
+            let access_ok = access::access_ok(Path::new(&raw.path));
+            let (pstate, link, last_rx, probes, opened_at, device_id) = match &e {
+                Some(e) => {
+                    let d = e.lock();
+                    (d.state, d.link, d.last_rx, d.probes, d.opened_at, d.device_id.clone())
+                }
+                None => (PState::Closed, None, None, 0, None, None),
+            };
+            let busy =
+                pstate == PState::Closed && !access::holders(&self.opts.root.proc_, Path::new(&raw.path)).is_empty();
+            let (refused, last_error) = self
+                .backoff
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&auto_key(raw))
+                .map(|b| (b.attempts, Some(b.last_error.clone())))
+                .unwrap_or((0, None));
+            let state = match pstate {
+                PState::Flashing => "flashing",
+                PState::Away => "restarting",
+                PState::Open => link.map_or("connecting", |l| l.as_str()),
+                PState::Closed if !access_ok => "no_access",
+                PState::Closed if busy => "busy",
+                PState::Closed => "plugged_in",
+            };
+            out.push(Connection {
+                port: raw.path.clone(),
+                state,
+                device_id,
+                last_rx_ts: last_rx,
+                probes,
+                opened_at: if pstate == PState::Closed { None } else { opened_at },
+                auto_open_failures: refused,
+                last_error,
+            });
+        }
+        // Ports Twinlet follows while they are away (a board restarting) are not in the enumeration.
+        for e in self.ports.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            let d = e.lock();
+            if d.state == PState::Away && !out.iter().any(|c| c.port == d.path) {
+                out.push(Connection {
+                    port: d.path.clone(),
+                    state: "restarting",
+                    device_id: d.device_id.clone(),
+                    last_rx_ts: d.last_rx,
+                    probes: d.probes,
+                    opened_at: d.opened_at,
+                    auto_open_failures: 0,
+                    last_error: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Plain-language items for `system_status.attention`: open boards that stay silent, and registered boards
+    /// that could not be opened automatically.
+    pub fn attention(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for c in self.connections() {
+            let name = c.device_id.clone().unwrap_or_else(|| c.port.clone());
+            match c.state {
+                "silent" => out.push(format!(
+                    "{name} ({}) is open but the board sends nothing: it may not print on its USB port, be in its \
+                     boot loader, or be hung (serial_read shows what it printed; try its reset button).",
+                    c.port
+                )),
+                _ if c.auto_open_failures >= AUTO_OPEN_TRIES => out.push(format!(
+                    "{} could not be opened automatically ({}); open it with serial_open once the cause is fixed.",
+                    c.port,
+                    c.last_error.unwrap_or_default()
+                )),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// Push an Info line into a port's ring and tell subscribers (outside the actor).
@@ -811,15 +947,14 @@ impl SerialService {
         }
     }
 
-    /// Turn automatic opening on or off (kept in `serial-state.json`; `TWINLET_SERIAL_AUTO_OPEN` still wins).
+    /// Turn automatic opening on or off (`config.toml` `[serial] auto_open`, which the daemon reads at start).
     pub fn set_auto_open(&self, on: bool) {
-        self.edit_state(|s| std::mem::replace(&mut s.auto_open, on) != on);
+        self.auto_open.store(on, Ordering::SeqCst);
     }
 
     /// Does the broker open registered boards by itself?
     pub fn auto_open_enabled(&self) -> bool {
-        let file = self.state.lock().unwrap_or_else(|e| e.into_inner()).auto_open;
-        auto_open_setting(std::env::var("TWINLET_SERIAL_AUTO_OPEN").ok().as_deref(), file)
+        self.auto_open.load(Ordering::SeqCst)
     }
 
     /// The adapter key of a port as a caller names it (present now, or known to the broker).
@@ -835,6 +970,9 @@ impl SerialService {
     /// A person (or agent) closed the port: do not open it again by ourselves.
     fn mark_closed(&self, port: &str, closed: bool) {
         if let Some(k) = self.key_of_port(port) {
+            if !closed {
+                self.backoff.lock().unwrap_or_else(|e| e.into_inner()).remove(&k);
+            }
             self.edit_state(|s| {
                 if closed {
                     s.closed.insert(k)
@@ -886,7 +1024,11 @@ impl SerialService {
             let key = auto_key(&raw);
             let target = targets.iter().find(|t| t.matches(&raw)).cloned();
             let chosen = board_key(&raw).is_some_and(|k| choices.contains_key(&k));
-            if (target.is_none() && !chosen) || closed.contains(&key) {
+            let wanted = match &target {
+                Some(t) => t.auto_open,
+                None => chosen,
+            };
+            if !wanted || closed.contains(&key) {
                 continue;
             }
             if let Some(e) = self.entry_for(&raw)
@@ -899,7 +1041,7 @@ impl SerialService {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .get(&key)
-                .is_some_and(|b| Instant::now() < b.next)
+                .is_some_and(|b| b.next.is_none_or(|n| Instant::now() < n))
             {
                 continue;
             }
@@ -922,18 +1064,26 @@ impl SerialService {
                     }
                     Err(e) => {
                         let attempts = b.get(&key).map_or(0, |x| x.attempts) + 1;
-                        let wait = auto_retry_delay(attempts);
-                        tracing::info!(
-                            "serial: could not open {} by itself ({}); trying again in {} s",
-                            raw.path,
-                            e.message(),
-                            wait.as_secs()
-                        );
+                        let wait = auto_retry_delay(me.opts.auto_retry_base, attempts);
+                        match wait {
+                            Some(w) => tracing::info!(
+                                "serial: could not open {} by itself ({}); trying again in {} s",
+                                raw.path,
+                                e.message(),
+                                w.as_secs()
+                            ),
+                            None => tracing::info!(
+                                "serial: could not open {} by itself ({}); {attempts} tries, waiting until it is \
+                                 plugged in again or opened by a person",
+                                raw.path,
+                                e.message()
+                            ),
+                        }
                         b.insert(
                             key,
                             Backoff {
                                 attempts,
-                                next: Instant::now() + wait,
+                                next: wait.map(|w| Instant::now() + w),
                                 last_error: e.message().to_string(),
                             },
                         );
@@ -1361,6 +1511,8 @@ impl SerialService {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        // Boards that could not be opened automatically for lack of access are tried again at once.
+        self.backoff.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.emit_ports_changed();
         Ok(SerialRequestAccessDone {
             access: if ok {
