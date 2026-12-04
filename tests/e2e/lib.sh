@@ -41,7 +41,10 @@ e2e_sandbox() {
 
 # No test may open a window on the owner's desktop. A guard folder goes first on PATH: each browser name runs the
 # real browser only for --headless runs (map snapshots, the studio test) and otherwise just records the launch in
-# $SANDBOX/opened-windows.log; xdg-open only records. (DISPLAY/WAYLAND_DISPLAY are unset as well.)
+# $SANDBOX/opened-windows.log; xdg-open only records. (DISPLAY/WAYLAND_DISPLAY are unset as well.) pkexec and sudo
+# only record in $SANDBOX/privileged.log and answer "refused" (126): polkit finds the owner's desktop session
+# without DISPLAY, so a real pkexec would show its password prompt there (serial.request_access with no USB port
+# in the empty fake serial tree goes on to the prompt).
 # E2E_CHROMIUM_NO_SANDBOX=1 (tests/e2e/privacy.sh only): Chromium's own sandbox cannot start inside the unprivileged
 # user namespace that test runs in, so the headless test browser runs without it there.
 e2e_guard_windows() {
@@ -60,6 +63,10 @@ EOS
   done
   printf '#!/bin/sh\nprintf "xdg-open %%s\\n" "$*" >>"%s/opened-windows.log"\n' "$SANDBOX" >"$g/xdg-open"
   chmod +x "$g/xdg-open"
+  for n in pkexec sudo; do
+    printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >>"%s/privileged.log"\nexit 126\n' "$n" "$SANDBOX" >"$g/$n"
+    chmod +x "$g/$n"
+  done
   export PATH="$g:$PATH"
 }
 
