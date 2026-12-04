@@ -118,3 +118,12 @@ test('connectionChanges: nothing on the first look; connected, plugged in, silen
   assert.deepEqual(connectionChanges([e('a', 'online')], [e('a', 'online')]), []);
   assert.deepEqual(connectionChanges([e('a', 'unplugged')], [e('a', 'unplugged')]), []);
 });
+
+test('a quiet open port with an empty ring turns silent ten seconds after it was first seen open (opts.openedAt)', () => {
+  const ports = [{ ...PORT, state: 'monitor' }];
+  assert.equal(boardConnections([BENCH], ports, null, NOW)[0].state, 'connecting', 'nothing to measure from: still connecting');
+  assert.equal(boardConnections([BENCH], ports, null, NOW, { openedAt: { '/dev/ttyACM0': NOW - 4000 } })[0].state, 'connecting');
+  assert.equal(boardConnections([BENCH], ports, null, NOW, { openedAt: new Map([['/dev/ttyACM0', NOW - 11000]]) })[0].state, 'silent');
+  assert.equal(connectionState(BENCH, { ...ports[0], opened_at: NOW - 11000 }, null, NOW), 'silent', 'the daemon may send opened_at itself later');
+  assert.equal(ports[0].opened_at, undefined, 'the input is not changed');
+});

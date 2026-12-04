@@ -96,8 +96,13 @@ export function portMatchesDevice(port, device) {
 }
 
 /**
- * The state of one board. `device` (registered, may be null), `port` (a SerialPort plus `away`, may be null),
- * `activity` (portActivity of its ring), `now` in ms.
+ * The state of one board. Inputs (all optional; step 3's daemon can feed richer ones without changing callers):
+ *   device    a registered Device (status, last_seen, transport) or null
+ *   port      a SerialPort (state, access, away) plus `opened_at` (ms) when known: the daemon's own field later,
+ *             today the time the studio first saw the port open (boardConnections' `opts.openedAt`)
+ *   activity  portActivity() of the port's ring (markers, challenges, rx times, hello)
+ *   now       ms
+ * Out: one key of CONN_STATES.
  */
 export function connectionState(device, port, activity, now) {
   var act = activity || portActivity([]);
@@ -118,7 +123,8 @@ export function connectionState(device, port, activity, now) {
   var t = Number.isFinite(now) ? now : 0;
   if (act.lastRx !== null && t - act.lastRx < SILENT_AFTER_MS) return 'printing';
   if (act.noAnswer || act.challenges >= SILENT_AFTER_CHALLENGES) return 'silent';
-  var since = act.start !== null ? act.start : act.firstTs;
+  // Quiet since when: the newest open/back marker, else when the port was seen open, else its oldest kept line.
+  var since = act.start !== null ? act.start : Number.isFinite(port.opened_at) ? port.opened_at : act.firstTs;
   if (since !== null && t - since >= SILENT_AFTER_MS) return 'silent';
   return 'connecting';
 }
@@ -143,10 +149,21 @@ function shortPort(p) { var s = str(p); var i = s.lastIndexOf('/'); return i >= 
 
 /**
  * Every real board the top bar shows, most urgent first: registered real devices (serial ones with or without
- * their port; network ones online or offline) and ports with no device yet. `rings` maps a port path to its lines (an array, or an object with `lines`).
+ * their port; network ones online or offline) and ports with no device yet. `rings` maps a port path to its lines
+ * (an array, or an object with `lines`); `opts.openedAt` maps a port path to when it was first seen open.
  *   { key, device_id, name, port, portName, board, state, glyph, tone, pulse, auto }
  */
-export function boardConnections(devices, ports, rings, now) {
+export function boardConnections(devices, ports, rings, now, opts) {
+  var openedAt = opts && opts.openedAt ? opts.openedAt : null;
+  var withOpened = function (p) {
+    if (!p || !openedAt || Number.isFinite(p.opened_at)) return p;
+    var t = typeof openedAt.get === 'function' ? openedAt.get(p.port) : openedAt[p.port];
+    if (!Number.isFinite(t)) return p;
+    var copy = {};
+    for (var k in p) copy[k] = p[k];
+    copy.opened_at = t;
+    return copy;
+  };
   var devs = Array.isArray(devices) ? devices : [];
   var list = Array.isArray(ports) ? ports : [];
   var ringOf = function (p) {
@@ -158,7 +175,7 @@ export function boardConnections(devices, ports, rings, now) {
   var out = [];
   var push = function (key, device, port, name) {
     var act = port ? portActivity(ringOf(port.port)) : portActivity([]);
-    var state = connectionState(device, port, act, now);
+    var state = connectionState(device, withOpened(port), act, now);
     var s = CONN_STATES[state];
     var path = port ? str(port.port) : str(device && device.transport && device.transport.port);
     out.push({
@@ -237,10 +254,10 @@ export function connectionChanges(before, after) {
 }
 
 /** The connection entry of one real device (null for simulators), from the studio's state: devices, ports, rings. */
-export function deviceConnection(state, device, now) {
+export function deviceConnection(state, device, now, opts) {
   if (!state || !device || device.simulated || !device.transport) return null;
   var ports = state.ports && typeof state.ports.values === 'function' ? Array.from(state.ports.values()) : [];
-  var list = boardConnections([device], ports, state.serial, now);
+  var list = boardConnections([device], ports, state.serial, now, opts || (state.openedAt ? { openedAt: state.openedAt } : null));
   for (var i = 0; i < list.length; i++) if (list[i].device_id === device.id) return list[i];
   return null;
 }
