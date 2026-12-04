@@ -255,6 +255,21 @@ async function fourthPass() {
   const legendOpen = await waitFor(`!document.getElementById('map-legend').hidden && document.getElementById('map-legend-btn').getAttribute('aria-expanded') === 'true'`, 1500);
   await key('g', 'KeyG');
   check('the legend is a labelled button, closed by default; G opens and closes it', legendClosed && legendOpen && await waitFor(`document.getElementById('map-legend').hidden`, 1500));
+  // The "+" menu of the collapsed (48 px) rail opens to the right, whole, and above the map.
+  await evaluate(`window.__twinlet.ctx.layout?.setRail?.(false)`);
+  await sleep(300);
+  await evaluate(`document.getElementById('rail-add').open = true`);
+  await sleep(300);
+  const addMenu = await evaluate(`(() => {
+    const b = document.getElementById('rail-add-items'); const r = b.getBoundingClientRect();
+    const mid = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight, items: b.querySelectorAll('[role=menuitem]').length, top_hit: !!(mid && b.contains(mid)) };
+  })()`);
+  check('the "+" menu of the collapsed rail opens whole inside the window and above the map',
+    addMenu.left >= 0 && addMenu.right <= addMenu.w && addMenu.bottom <= addMenu.h && addMenu.items >= 3 && addMenu.top_hit, JSON.stringify(addMenu));
+  await evaluate(`document.getElementById('rail-add').open = false`);
+  await evaluate(`window.__twinlet.ctx.layout?.setRail?.(true)`);
+  await sleep(300);
   // The drawer strip says the port's state while closed; the toolbar buttons have tooltips.
   const strip = await evaluate(`document.getElementById('drawer-status').textContent`);
   const tips = await evaluate(`[...document.querySelectorAll('.map-toolbar .mc-btn')].every((b) => b.dataset.tip && b.getAttribute('aria-label'))`);

@@ -149,6 +149,10 @@ try {
       await ev(`window.__twinlet.ctx.layout.setRail(false)`);
       await sleep(300);
       await shot(`${theme}-rail-collapsed`);
+      await ev(`document.getElementById('rail-add').open = true`);
+      await sleep(300);
+      await shot(`${theme}-rail-collapsed-add-menu`);
+      await ev(`document.getElementById('rail-add').open = false`);
       await ev(`window.__twinlet.ctx.layout.setRail(true)`);
       await ev(`window.__twinlet.ctx.sidebar.setTab?.('contexts')`);
       await sleep(300);
