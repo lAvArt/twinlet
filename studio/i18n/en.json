@@ -1040,6 +1040,7 @@
  "strip.flashing": "%1 uploading…",
  "strip.none": "No board connected",
  "strip.open": "%1 open · %2 baud · last line %3 s ago",
+ "strip.open_quiet": "%1 open · %2 baud · nothing received yet",
  "strip.open_serial": "Open the serial monitor",
  "time.days": "%1 days ago",
  "time.hours": "%1 h ago",

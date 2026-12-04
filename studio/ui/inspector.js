@@ -235,8 +235,11 @@ export function mountInspector(ctx) {
       ]),
       closeBtn()));
     out.push(h('div', { class: 'insp-sub', dataset: { key: 'sub' } },
-      h('span', { class: ['state', `status-${status}`], text: t(`status.${status}`) }), h('span', { 'aria-hidden': 'true', text: '·' }), h('span', { text: seen }),
-      conn && conn.state !== 'online' && conn.state !== 'offline' ? h('span', { class: ['conn-word', `tone-${conn.tone}`], dataset: { key: 'conn' }, text: t(`board.state.${conn.state}`) }) : null,
+      // A real board's state word is its connection (the same word as its top-bar chip); others say their status.
+      conn && conn.state !== 'offline'
+        ? h('span', { class: ['state', 'conn-word', `tone-${conn.tone}`], dataset: { key: 'conn' }, text: t(`board.state.${conn.state}`) })
+        : h('span', { class: ['state', `status-${status}`], text: t(`status.${status}`) }),
+      h('span', { 'aria-hidden': 'true', text: '·' }), h('span', { text: seen }),
       badge ? h('span', { class: 'badge', title: connectionWords(device), text: t(`side.badge.${badge}`) }) : null));
     // When the board is there but not answering (or cannot be reached), say why and offer the next step.
     if (conn && ['silent', 'printing', 'busy', 'denied', 'plugged', 'unplugged', 'restarting'].includes(conn.state)) {
@@ -250,10 +253,13 @@ export function mountInspector(ctx) {
           conn.state === 'silent' ? btn('restart', a.restart) : null,
           conn.state === 'silent' ? btn('reconnect', a.reconnect) : null) : null));
     }
-    if (attention.flag) {
-      const r = attention.reasons[0];
+    const connSays = conn && ['silent', 'printing', 'busy', 'denied', 'plugged', 'unplugged', 'restarting'].includes(conn.state);
+    // The connection banner already says why an offline board is offline; the other reasons still show.
+    const reasons = connSays ? attention.reasons.filter((x) => x !== 'offline') : attention.reasons;
+    if (attention.flag && reasons.length) {
+      const r = reasons[0];
       out.push(h('p', { class: ['insp-banner', r], role: r === 'rule' ? 'alert' : 'status', dataset: { key: 'banner' } },
-        attention.reasons.map((x) => t(`side.attn.${x}`, ago(device.last_seen, now, t))).join(' · ')));
+        reasons.map((x) => t(`side.attn.${x}`, ago(device.last_seen, now, t))).join(' · ')));
     }
     // Now: the latest values, each with its 10-minute line when it is a number.
     const mine = sparks.get(device.id) || new Map();

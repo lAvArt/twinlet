@@ -68,6 +68,49 @@ function hue(hex) {
   return (h * 60 + 360) % 360;
 }
 
+function hsl(hex) {
+  const [r, g, b] = parseHex(hex).map((c) => c / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+  return { h: hue(hex), s, l };
+}
+
+function fromHsl(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return toHex([r, g, b].map((v) => (v + m) * 255));
+}
+
+/**
+ * The connection states' colours (studio/lib/connection.js tones), taken from the theme's own colours: for each
+ * family the theme colour whose hue is nearest (green for online, amber for waiting, orange for silent; red is the
+ * theme's `bad`, grey its `muted`), else one made at that hue with the lightness of `bad`, so it sits with the
+ * theme. Each reaches 3:1 on the surface (marks; the words beside them stay in the text colour).
+ */
+export function stateColours(theme) {
+  const cands = [theme.ok, theme.warn, theme.accent, ...(theme.series || [])].filter(isHex);
+  const ref = hsl(theme.bad);
+  const toward = theme.mode === 'light' ? '#000000' : '#ffffff';
+  const near = (target, tol, not) => {
+    let best = null;
+    for (const c of cands) {
+      if (c === not) continue;
+      const v = hsl(c);
+      if (v.h === null || v.s < 0.3) continue;
+      const d = Math.min(Math.abs(v.h - target), 360 - Math.abs(v.h - target));
+      if (d <= tol && (!best || d < best.d)) best = { c, d };
+    }
+    return best ? best.c : fromHsl(target, Math.max(0.6, ref.s), Math.min(0.62, Math.max(0.42, ref.l)));
+  };
+  const on = (c) => nudge(c, theme.surface || theme.background, 3, toward);
+  const alert = near(24, 10);
+  return { idle: theme.muted, wait: on(near(44, 12, alert)), ok: on(near(125, 40)), alert: on(alert), bad: on(theme.bad) };
+}
+
 function distance(a, b) {
   const x = parseHex(a);
   const y = parseHex(b);
@@ -141,6 +184,7 @@ export function themeVars(theme) {
     '--mono': theme.mono ? `"${theme.mono}", ui-monospace, monospace` : 'ui-monospace, monospace',
   };
   theme.series.forEach((c, i) => { vars[`--s${i + 1}`] = c; });
+  for (const [k, v] of Object.entries(stateColours(theme))) vars[`--st-${k}`] = v;
   return vars;
 }
 

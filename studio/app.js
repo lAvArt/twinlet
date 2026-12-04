@@ -336,7 +336,8 @@ async function main() {
       const lines = st.serial?.get?.(open.port)?.lines || [];
       const last = lines.length ? lines[lines.length - 1].ts : null;
       el.append(ctx.h('span', { class: 'st on', 'aria-hidden': 'true', text: '●' }),
-        t(open.state === 'flashing' ? 'strip.flashing' : 'strip.open', name, open.baud || 115200, last ? Math.max(0, Math.round((Date.now() - last) / 1000)) : '—'));
+        open.state === 'flashing' ? t('strip.flashing', name, open.baud || 115200, last ? Math.max(0, Math.round((Date.now() - last) / 1000)) : '—')
+          : last ? t('strip.open', name, open.baud || 115200, Math.max(0, Math.round((Date.now() - last) / 1000))) : t('strip.open_quiet', name, open.baud || 115200));
     } else if (job) {
       el.append(ctx.h('span', { class: 'st on', 'aria-hidden': 'true', text: '↻' }), t('jobs.running', job.phase || t(`jobs.kind.${job.kind}`), typeof job.percent === 'number' ? `${Math.round(job.percent)} %` : ''));
     } else {

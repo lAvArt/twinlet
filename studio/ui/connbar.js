@@ -45,23 +45,39 @@ export function mountConnBar(ctx) {
       ctx.drawer.open('serial');
       if (e.port) ctx.serialView?.select?.(e.port);
     },
+    // Reconnect: close and open again without restarting the board (the serial pane's own open keeps its ring).
     async reconnect(e) {
       const p = portOf(e);
       if (!e.port || !p) return ctx.toaster.toast({ title: t('board.not_plugged', title(e)), kind: 'error' });
-      if (p.state === 'monitor' || p.state === 'device') await call('serial.close', { port: e.port });
-      const r = await call('serial.open', { port: e.port, baud: p.baud || undefined });
-      if (r) ctx.toaster.toast({ title: t('board.reconnecting', title(e)), ms: 3000 });
+      const open = p.state === 'monitor' || p.state === 'device';
+      if (ctx.serialView?.open) {
+        if (open) await ctx.serialView.close(e.port);
+        await ctx.serialView.open(e.port);
+      } else {
+        if (open) await call('serial.close', { port: e.port });
+        if (!(await call('serial.open', { port: e.port, baud: p.baud || undefined }))) return;
+      }
+      ctx.toaster.toast({ title: t('board.reconnecting', title(e)), ms: 3000 });
     },
+    // Restart…: asks first, then opens the port with a reset through the approval path (the daemon may want one).
     async restart(e) {
       if (!e.port || !portOf(e)) return ctx.toaster.toast({ title: t('board.not_plugged', title(e)), kind: 'error' });
       const ok = await ctx.prompt({ title: t('board.restart_title', title(e)), intro: t('serial.restart_hint'), fields: [], submit: t('serial.restart') });
       if (!ok) return;
       const p = portOf(e);
-      if (await call('serial.open', { port: e.port, baud: p?.baud || undefined, reset: true })) ctx.toaster.toast({ title: t('board.restarted', title(e)), ms: 3000 });
+      const params = { port: e.port, baud: p?.baud || undefined, reset: true };
+      try {
+        await (ctx.approvals?.act ? ctx.approvals.act('serial.open', params) : ctx.rpc.call('serial.open', params));
+        ring(store.state, e.port).mark?.(t('serial.reset_marker'));
+        store.update([`serial:${e.port}`]);
+        ctx.toaster.toast({ title: t('board.restarted', title(e)), ms: 3000 });
+      } catch (err) { ctx.toaster.error(err); }
     },
     async close(e) {
       if (!e.port) return;
-      if (await call('serial.close', { port: e.port })) ctx.toaster.toast({ title: t('board.closed', title(e)), message: t('board.closed_hint'), ms: 5000 });
+      if (ctx.serialView?.close) await ctx.serialView.close(e.port);
+      else if (!(await call('serial.close', { port: e.port }))) return;
+      ctx.toaster.toast({ title: t('board.closed', title(e)), message: t('board.closed_hint'), ms: 5000 });
     },
   };
 
@@ -111,7 +127,7 @@ export function mountConnBar(ctx) {
         h('div', { class: 'menu-title', text: label }),
         ...entries.map((e) => h('div', { class: ['bpop-row', `st-${e.state}`], dataset: { key: e.key } },
           h('button', { type: 'button', role: 'menuitem', class: 'bpop-main', dataset: { fk: `board:${e.key}` }, title: why(e), onclick: (ev) => { ev.currentTarget.closest('details')?.removeAttribute('open'); act.inspect(e); } },
-            dot(e), h('span', { class: 'bchip-name', text: title(e) }), h('span', { class: 'bchip-state', text: word(e.state) }), h('span', { class: 'bpop-detail', text: detail(e) })),
+            dot(e), h('span', { class: 'bchip-name', text: title(e) }), h('span', { class: 'bchip-state', text: word(e.state) }), h('span', { class: 'bpop-detail', text: [e.board, e.portName].filter(Boolean).join(' · ') })),
           h('details', { class: 'menu bchip-menu' },
             h('summary', { class: 'bchip-caret', 'aria-label': t('board.actions', title(e)), dataset: { fk: `board:${e.key}:menu` } }),
             h('div', { class: 'menu-body board-menu', role: 'menu' }, ...menuItems(e)))))));
@@ -127,7 +143,7 @@ export function mountConnBar(ctx) {
     }
     if (!hintDismissed) {
       out.push(h('span', { class: 'bhint', dataset: { key: 'hint' } },
-        h('button', { type: 'button', class: 'bhint-text', dataset: { fk: 'boards:hint' }, title: t('board.hint_long'), onclick: () => ctx.drawer.open('serial') }, h('span', { 'aria-hidden': 'true', class: 'bdot tone-idle', text: '○' }), h('span', { text: t('board.hint') })),
+        h('button', { type: 'button', class: 'bhint-text', dataset: { fk: 'boards:hint' }, title: t('board.hint_long'), onclick: () => ctx.drawer.open('serial') }, h('span', { 'aria-hidden': 'true', class: 'bdot tone-idle st-unplugged', text: '○' }), h('span', { text: t('board.hint') })),
         h('button', { type: 'button', class: 'bhint-x', dataset: { fk: 'boards:hint:x' }, 'aria-label': t('board.hint_dismiss'), title: t('board.hint_dismiss'),
           onclick: () => { hintDismissed = true; try { win.localStorage?.setItem(HINT_KEY, 'dismissed'); } catch { /* private window */ } render(); } }, '×')));
     }
@@ -151,11 +167,11 @@ export function mountConnBar(ctx) {
       const e = c.entry;
       flashing.set(e.key, Date.now() + 1600);
       const where = detail(e);
-      if (c.kind === 'connected') ctx.toaster.toast({ title: where ? t('board.toast.connected', title(e), where) : t('board.toast.connected_plain', title(e)), ms: 5000 });
-      else if (c.kind === 'plugged') ctx.toaster.toast({ title: where ? t('board.toast.plugged', title(e), where) : t('board.toast.plugged_plain', title(e)), ms: 5000 });
-      else if (c.kind === 'silent') ctx.toaster.toast({ title: t('board.toast.silent', title(e)), message: why(e), ms: 9000 });
-      else if (c.kind === 'unplugged') ctx.toaster.toast({ title: t('board.toast.unplugged', title(e)), ms: 4000 });
-      ctx.toaster.announce?.(t(`board.toast.${c.kind}_plain`, title(e)));
+      const key = `board:${e.key}`;
+      if (c.kind === 'connected') ctx.toaster.toast({ key, title: where ? t('board.toast.connected', title(e), where) : t('board.toast.connected_plain', title(e)), ms: 5000 });
+      else if (c.kind === 'plugged') ctx.toaster.toast({ key, title: where ? t('board.toast.plugged', title(e), where) : t('board.toast.plugged_plain', title(e)), ms: 5000 });
+      else if (c.kind === 'silent') ctx.toaster.toast({ key, title: t('board.toast.silent', title(e)), message: why(e), ms: 9000 });
+      else if (c.kind === 'unplugged') ctx.toaster.toast({ key, title: t('board.toast.unplugged', title(e)), ms: 4000 });
     }
     if (changes.length) win.setTimeout(() => render(), 1700);
   }
@@ -164,7 +180,14 @@ export function mountConnBar(ctx) {
     if (!host) return;
     const st = store.state;
     const now = Date.now();
-    entries = boardConnections([...st.devices.values()], [...st.ports.values()], st.serial, now);
+    // When each port was first seen open: the 10 s "silent" clock starts there when the ring holds no open marker.
+    if (!(st.openedAt instanceof Map)) st.openedAt = new Map();
+    for (const p of st.ports.values()) {
+      const isOpen = p && (p.state === 'monitor' || p.state === 'device');
+      if (isOpen && !st.openedAt.has(p.port)) st.openedAt.set(p.port, now);
+      else if (!isOpen && p) st.openedAt.delete(p.port);
+    }
+    entries = boardConnections([...st.devices.values()], [...st.ports.values()], st.serial, now, { openedAt: st.openedAt });
     if (ctx.ready && !ctx.readySeen) return; // the first snapshot is not in yet
     const changes = connectionChanges(before, entries);
     before = entries;

@@ -20,8 +20,11 @@ export function createToaster(ctx) {
   const { h } = ctx;
   const host = ctx.el('toasts');
   const live = ctx.el('live');
-  function toast({ title, message = '', hint = '', code = '', kind = 'info', ms = 6000 }) {
-    const node = h('div', { class: ['toast', kind === 'error' && 'error'], role: kind === 'error' ? 'alert' : 'status' },
+  // `key`: a newer toast with the same key replaces the one still showing (a board that is plugged in and then
+  // connects says so once, in its latest words).
+  function toast({ title, message = '', hint = '', code = '', kind = 'info', ms = 6000, key = '' }) {
+    if (key) for (const old of [...host.children]) if (old.dataset?.key === key) old.remove();
+    const node = h('div', { class: ['toast', kind === 'error' && 'error'], role: kind === 'error' ? 'alert' : 'status', dataset: key ? { key } : {} },
       h('strong', { text: title }),
       message ? h('div', { text: message }) : null,
       hint ? h('div', { class: 'muted', text: hint }) : null,

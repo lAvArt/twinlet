@@ -26,6 +26,8 @@
   --top-h: 2.5rem; --strip-h: 2rem;
   --rail-w: clamp(16rem, 18vw, 18rem); --rail-mini: 3rem; --insp-w: clamp(19rem, 22vw, 23rem);
   --drawer-size: 46vh; --drawer-h: var(--drawer-size);
+  /* connection states (lib/theme.js stateColours sets them from the theme; these are the fallbacks) */
+  --st-idle: var(--muted); --st-wait: #e5b54a; --st-ok: #4fbf6a; --st-alert: #e5843f; --st-bad: var(--bad);
   color-scheme: dark;
 }
 
@@ -126,7 +128,7 @@ code { font-family: var(--mono); }
 }
 
 /* ---- top bar: mark · workspace · (demo) · search / commands · (approval) · ⋯ ---- */
-.topbar { grid-area: top; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 0; background: var(--surface); border-bottom: 1px solid var(--hair); min-width: 0; }
+.topbar { grid-area: top; position: relative; z-index: 40; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 0; background: var(--surface); border-bottom: 1px solid var(--hair); min-width: 0; }
 /* The mark's cell is the collapsed rail's column (48 px, the mark centred in it); the word follows. Fixed width, so it
    never clips; narrow windows keep the mark alone. */
 .mark { display: grid; grid-template-columns: var(--rail-mini) auto; align-items: center; width: 7rem; height: 100%; flex: none; font-family: var(--mono); font-size: var(--fs-md); line-height: 1; letter-spacing: .02em; white-space: nowrap; }
@@ -1086,22 +1088,33 @@ body.ports-hidden .ports-grip::before { background: var(--line); }
 /* ---- the top bar's board chips (11-studio-ia.md § 9): shape + word, colour from the theme only reinforces ---- */
 .boards { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; }
 .boards:empty { display: none; }
-.bdot { font-family: var(--mono); font-size: var(--fs-xs); line-height: 1; width: 1em; text-align: center; flex: none; }
-.bdot.tone-idle { color: var(--muted); }
-.bdot.tone-wait { color: var(--warn-text, var(--warn)); }
-.bdot.tone-ok { color: var(--ok); }
-.bdot.tone-alert { color: color-mix(in srgb, var(--warn) 45%, var(--bad)); }
-.bdot.tone-bad { color: var(--bad-text, var(--bad)); }
+/* The chip's mark: an 8 px shape per state (the glyph text stays for copy and tests): filled = there and answering,
+   ring = waiting or gone, square = blocked, diamond = silent; colour from the theme only reinforces it. */
+.bdot { display: inline-block; flex: none; width: 8px; height: 8px; font-size: 0; line-height: 0; overflow: hidden; border-radius: 50%; background: currentColor; box-sizing: border-box; }
+.bdot.st-plugged { width: 6px; height: 6px; margin: 1px; }
+.bdot.st-connecting, .bdot.st-restarting, .bdot.st-flashing { background: transparent; border: 2px solid currentColor; }
+.bdot.st-restarting { border-style: dotted; }
+.bdot.st-printing { background: linear-gradient(90deg, currentColor 50%, transparent 50%); border: 1.5px solid currentColor; }
+.bdot.st-silent { border-radius: 1px; transform: rotate(45deg) scale(.9); }
+.bdot.st-busy { border-radius: 1px; }
+.bdot.st-denied { background: linear-gradient(135deg, transparent 42%, currentColor 42% 58%, transparent 58%); border: 1.5px solid currentColor; }
+.bdot.st-unplugged, .bdot.st-offline { background: transparent; border: 1.5px solid currentColor; }
+.bdot.tone-idle { color: var(--st-idle); }
+.bdot.tone-wait { color: var(--st-wait); }
+.bdot.tone-ok { color: var(--st-ok); }
+.bdot.tone-alert { color: var(--st-alert); }
+.bdot.tone-bad { color: var(--st-bad); }
 .bchip { display: inline-flex; align-items: stretch; min-width: 0; border: 1px solid var(--hair); border-radius: 999px; background: var(--bg); }
-.bchip.st-silent, .bgroup.st-silent > summary { border-color: color-mix(in srgb, color-mix(in srgb, var(--warn) 45%, var(--bad)) 70%, var(--line)); }
-.bchip.st-busy, .bchip.st-denied, .bgroup.st-busy > summary, .bgroup.st-denied > summary { border-color: color-mix(in srgb, var(--bad) 70%, var(--line)); }
-.bchip.st-online { border-color: color-mix(in srgb, var(--ok) 45%, var(--hair)); }
+.bchip.st-silent, .bgroup.st-silent > summary { border-color: color-mix(in srgb, var(--st-alert) 75%, var(--line)); }
+.bchip.st-busy, .bchip.st-denied, .bgroup.st-busy > summary, .bgroup.st-denied > summary { border-color: color-mix(in srgb, var(--st-bad) 75%, var(--line)); }
+.bchip.st-online { border-color: color-mix(in srgb, var(--st-ok) 55%, var(--hair)); }
+.bchip.st-connecting { border-color: color-mix(in srgb, var(--st-wait) 55%, var(--hair)); }
 .bchip.st-unplugged { border-style: dashed; }
 .bchip-main { min-height: var(--ctl-sm); border: 0; border-radius: 999px 0 0 999px; padding: 0 6px 0 8px; gap: 6px; font-size: var(--fs-xs); background: transparent; min-width: 0; max-width: 18rem; }
 .bchip-main:hover { background: var(--hover); }
 .bchip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-weight: 600; }
 .bchip-state { color: var(--muted); white-space: nowrap; }
-.bchip.st-silent .bchip-state, .bpop-row.st-silent .bchip-state { color: var(--warn-text, var(--warn)); }
+.bchip.st-silent .bchip-state, .bpop-row.st-silent .bchip-state { color: color-mix(in srgb, var(--st-alert) 55%, var(--fg)); }
 .bchip.st-busy .bchip-state, .bchip.st-denied .bchip-state { color: var(--bad-text, var(--bad)); }
 .bchip-menu > summary.bchip-caret { min-height: var(--ctl-sm); border: 0; border-inline-start: 1px solid var(--hair); border-radius: 0 999px 999px 0; padding: 0 8px 0 6px; }
 .bchip-menu > summary.bchip-caret::after { margin-inline-start: 0; }
@@ -1111,10 +1124,13 @@ body.ports-hidden .ports-grip::before { background: var(--line); }
 .bgroup > summary.bgroup-btn { border-radius: 999px; border-color: var(--hair); gap: 6px; background: var(--bg); }
 .bgroup > summary.bgroup-btn::after { display: none; }
 .bdots { display: inline-flex; gap: 1px; }
-.boards-pop { min-width: 22rem; }
+.boards-pop { min-width: 24rem; }
 .bpop-row { display: flex; align-items: center; gap: 2px; }
-.bpop-row .bpop-main { flex: 1; min-width: 0; }
-.bpop-detail { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-xs); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; }
+.bpop-row .bpop-main { flex: 1; min-width: 0; min-height: 2rem; justify-content: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); border-color: transparent; font-size: var(--fs-sm); }
+.bpop-row .bpop-main:hover, .bpop-row .bpop-main:focus-visible { background: var(--raised); }
+.bpop-detail { margin-inline-start: auto; padding-inline-start: var(--sp-3); color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpop-row .bchip-menu > summary.bchip-caret { min-height: 2rem; border: 0; border-radius: var(--radius); padding: 0 var(--sp-2); }
+.bpop-row .bchip-menu .menu-body { inset-inline-start: auto; inset-inline-end: 0; }
 .bpop-row .bchip-caret { border-radius: var(--radius); }
 .bhint { display: inline-flex; align-items: center; color: var(--muted); font-size: var(--fs-xs); }
 .bhint-text { border: 0; min-height: var(--ctl-sm); padding: 0 4px 0 6px; gap: 6px; color: var(--muted); font-size: var(--fs-xs); background: transparent; }
@@ -1131,16 +1147,16 @@ body.ports-hidden .ports-grip::before { background: var(--line); }
 @media (max-width: 860px) { .bchip-name { max-width: 6rem; } .bhint-text > span:last-child { display: none; } }
 /* The same states in the device rows and the inspector header. */
 .conn-word { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
-.conn-word.tone-alert { color: var(--warn-text, var(--warn)); }
+.conn-word.tone-alert { color: color-mix(in srgb, var(--st-alert) 55%, var(--fg)); }
 .conn-word.tone-bad { color: var(--bad-text, var(--bad)); }
-.row .shape.conn.tone-idle, .insp-head .shape.conn.tone-idle { color: var(--muted); }
-.row .shape.conn.tone-wait, .insp-head .shape.conn.tone-wait { color: var(--warn-text, var(--warn)); }
-.row .shape.conn.tone-ok, .insp-head .shape.conn.tone-ok { color: var(--ok); }
-.row .shape.conn.tone-alert, .insp-head .shape.conn.tone-alert { color: color-mix(in srgb, var(--warn) 45%, var(--bad)); }
-.row .shape.conn.tone-bad, .insp-head .shape.conn.tone-bad { color: var(--bad-text, var(--bad)); }
+.row .shape.conn.tone-idle, .insp-head .shape.conn.tone-idle { color: var(--st-idle); }
+.row .shape.conn.tone-wait, .insp-head .shape.conn.tone-wait { color: var(--st-wait); }
+.row .shape.conn.tone-ok, .insp-head .shape.conn.tone-ok { color: var(--st-ok); }
+.row .shape.conn.tone-alert, .insp-head .shape.conn.tone-alert { color: var(--st-alert); }
+.row .shape.conn.tone-bad, .insp-head .shape.conn.tone-bad { color: var(--st-bad); }
 @media (prefers-reduced-motion: no-preference) { .shape.conn.pulse { animation: bpulse 1.4s ease-in-out infinite; } }
-.conn-banner { margin: 0 var(--pad) var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-inline-start: 3px solid var(--muted); border-radius: var(--radius-p); font-size: var(--fs-xs); display: grid; gap: var(--sp-1); }
-.conn-banner.tone-alert { border-inline-start-color: color-mix(in srgb, var(--warn) 45%, var(--bad)); }
-.conn-banner.tone-bad { border-inline-start-color: var(--bad); }
-.conn-banner.tone-wait { border-inline-start-color: var(--warn); }
+.conn-banner { margin: var(--sp-3) var(--sp-4) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-inline-start: 3px solid var(--muted); border-radius: var(--radius-p); font-size: var(--fs-xs); display: grid; gap: var(--sp-1); }
+.conn-banner.tone-alert { border-inline-start-color: var(--st-alert); }
+.conn-banner.tone-bad { border-inline-start-color: var(--st-bad); }
+.conn-banner.tone-wait { border-inline-start-color: var(--st-wait); }
 .conn-banner .acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
