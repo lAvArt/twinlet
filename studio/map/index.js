@@ -113,6 +113,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   const layers = { buildings: true, contexts: true };
   let hovered = null; // device id under the pointer
   let navBusy = false; // a person is dragging, scrolling or the camera is gliding (nav.js)
+  let stopNav = () => {}; // ends a glide or hold (set once nav.js is attached): a studio camera move wins
   const stats = { layouts: 0, totalMs: 0, last: null };
   const listeners = new Map();
   const pending = new Set();
@@ -863,6 +864,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       if (target.bearing !== undefined) opts.bearing = target.bearing;
       const same = Math.abs(map.getCenter().lng - target.lon) < 1e-9 && Math.abs(map.getCenter().lat - target.lat) < 1e-9 && (opts.zoom === undefined || Math.abs(map.getZoom() - opts.zoom) < 1e-6);
       if (same && opts.pitch === undefined && opts.bearing === undefined) return resolve();
+      stopNav(); // a glide's next frame would cut this move short (jumpTo stops an ease)
       map.once('moveend', () => resolve());
       if (animate && !options.reduced_motion) map.easeTo({ ...opts, duration: EASE_MS, easing: (t) => 1 - (1 - t) ** 3 });
       else map.jumpTo(opts);
@@ -968,6 +970,10 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     ignore: (t) => !!t?.closest?.('input, textarea, select'),
     onHome: () => { handlers.fit({ all: true }).catch(() => {}); },
   });
+  stopNav = () => {
+    nav.stop();
+    Object.assign(navPending, { dx: 0, dy: 0, bearing: 0, pitch: 0, zoom: 0, at: null, ev: null });
+  };
   // One tab stop for the map: the host element (it takes the keys); MapLibre's canvas is not another one.
   map.getCanvas().setAttribute('tabindex', '-1');
 

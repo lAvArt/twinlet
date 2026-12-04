@@ -361,7 +361,7 @@ export function attachNavigation(el, adapter, options = {}) {
   function glideFrame() {
     if (!glide) return;
     const t = now();
-    const dt = Math.min(64, Math.max(0, t - glide.t));
+    const dt = Math.min(1000, Math.max(0, t - glide.t)); // exact for any frame time: a slow frame covers more
     glide.t = t;
     const x = inertiaStep(glide.vx, dt);
     const y = inertiaStep(glide.vy, dt);
@@ -394,7 +394,7 @@ export function attachNavigation(el, adapter, options = {}) {
   function holdFrame() {
     if (!hold) return;
     const t = now();
-    const dt = Math.min(64, t - hold.t);
+    const dt = Math.min(250, Math.max(0, t - hold.t)); // a stalled tab does not jump far on resume
     hold.t = t;
     if (t >= hold.from) adapter.orbitBy((hold.bearing * dt) / 1000, (hold.pitch * dt) / 1000, null);
     raf(holdFrame);
@@ -596,12 +596,27 @@ export function attachNavigation(el, adapter, options = {}) {
 /** The view.ext.nav object over an attachNavigation controller (also used by the plan view). */
 export function navExt(nav, orbit) {
   const get = () => ({ mode: nav.mode(), touchpad: nav.prefs().touchpad, orbit });
+  const probes = new Set();
+  const noop = () => {};
   return {
     get,
     set(p = {}) {
       if (p.mode) nav.setMode(p.mode);
       if (p.touchpad) nav.setPrefs({ touchpad: p.touchpad });
+      for (const pr of probes) { pr.setMode(nav.mode()); pr.setPrefs(nav.prefs()); }
       return get();
+    },
+    /**
+     * Judge gestures over another element exactly as the map would (same mode and touchpad choice) without moving
+     * anything: Settings > Navigation's try box. Returns a function that detaches it.
+     */
+    probe(el, onFacts) {
+      const pr = attachNavigation(el, { panBy: noop, orbitBy: noop, zoomAt: noop, canOrbit: () => orbit }, { reducedMotion: () => true });
+      pr.setMode(nav.mode());
+      pr.setPrefs(nav.prefs());
+      const off = pr.onGesture(onFacts);
+      probes.add(pr);
+      return () => { off(); pr.destroy(); probes.delete(pr); };
     },
     lastGesture: () => nav.lastGesture(),
     onGesture: (fn) => nav.onGesture(fn),
