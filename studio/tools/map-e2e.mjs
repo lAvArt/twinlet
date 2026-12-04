@@ -8,7 +8,12 @@
 // across a reload, live theme changes through a style, label decluttering (no two ordinary labels overlap; alerts
 // and the selection always in full; hover discloses), the context hover summary, reduced motion, focus rings and
 // text contrast of the chrome in dark and light themes, the plan view without WebGL, and that nothing left the
-// origin. Prints PASS/FAIL lines; exit 0 only if every check passed.
+// origin. Navigation (studio/map/nav.js) is driven with synthetic input as Chromium delivers it: mouse drags with
+// each button and modifier in Pan and Orbit, Space held, a flick; wheel events with touchpad-sized fractional pixel
+// deltas, Ctrl pinch, a mouse notch, Shift/Alt scrolls; touch points (one finger, pinch, twist, two-finger tilt);
+// keys on the focused map; the orbit pad; Settings > Navigation's readout. Real hardware is not covered: a touchpad
+// on Wayland sends what Chromium makes of it, which the readout shows. Prints PASS/FAIL lines; exit 0 only if every
+// check passed.
 //
 //   node studio/tools/map-e2e.mjs --url http://127.0.0.1:N/ --out studio/test/out [--chromium chromium]
 
@@ -88,6 +93,43 @@ async function session(extra = []) {
   return b;
 }
 const cam = (b) => b.evaluate(`window.__twinlet.ctx.map.call('getCamera')`);
+// Navigation input (tenth pass): a mouse drag (it stands still before the release, so nothing glides), a
+// wheel event as Chromium sends it (CDP modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8), and touch points.
+const MOD = { alt: 1, ctrl: 2, shift: 8 };
+async function drag(b, from, dx, dy, { button = 'left', modifiers = 0, steps = 8 } = {}) {
+  const buttons = { left: 1, right: 2, middle: 4 }[button];
+  await b.mouse('mouseMoved', from.x, from.y, { modifiers });
+  await b.mouse('mousePressed', from.x, from.y, { button, buttons, clickCount: 1, modifiers });
+  for (let i = 1; i <= steps; i++) {
+    await b.mouse('mouseMoved', from.x + (dx * i) / steps, from.y + (dy * i) / steps, { button, buttons, modifiers });
+    await sleep(16);
+  }
+  await sleep(140);
+  await b.mouse('mouseReleased', from.x + dx, from.y + dy, { button, buttons: 0, clickCount: 1, modifiers });
+  await sleep(250);
+}
+const wheel = (b, at, dx, dy, modifiers = 0) => b.page('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: dx, deltaY: dy, modifiers });
+async function wheels(b, at, n, dx, dy, modifiers = 0) {
+  for (let i = 0; i < n; i++) { await wheel(b, at, dx, dy, modifiers); await sleep(16); }
+  await sleep(450); // the gesture is over (burst gap 200 ms) and the frame is drawn
+}
+/** Two fingers from a and b to a2 and b2 in `steps` moves (touch points, as a touch screen sends them). */
+async function twoFingers(b, [a, c], [a2, c2], steps = 10) {
+  const pt = (p, id) => ({ x: Math.round(p.x), y: Math.round(p.y), id, radiusX: 4, radiusY: 4, force: 1 });
+  await b.page('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(a, 1)] });
+  await b.page('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(a, 1), pt(c, 2)] });
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps;
+    const at = (p, q) => ({ x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f });
+    await b.page('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(at(a, a2), 1), pt(at(c, c2), 2)] });
+    await sleep(16);
+  }
+  await sleep(120);
+  await b.page('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+}
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+const moved = (c0, c1) => Math.abs(c1.lon - c0.lon) > 1e-5 || Math.abs(c1.lat - c0.lat) > 1e-5;
 const blur = (b) => b.evaluate(`document.activeElement && document.activeElement.blur()`);
 
 let code = 1;
@@ -298,6 +340,247 @@ try {
   await b.key('a', 'KeyA');
   await sleep(600);
   const fitCalls = await b.evaluate(`window.__twinlet.ctx.map.call('getCamera')`);
+
+  // ---- navigation: Pan | Orbit, drags, touchpad, touch, keys, the orbit pad (tenth pass) ----
+  {
+  const START = { lat: 54.9718, lon: -1.6150, zoom: 15.6, pitch: 40, bearing: 0 };
+  const reset = async (extra = {}) => {
+    await b.evaluate(`window.__twinlet.ctx.map.call('setCamera', { camera: ${JSON.stringify({ ...START, ...extra })}, animate: false })`);
+    await sleep(250);
+    return cam(b);
+  };
+  const mc = (expr) => b.evaluate(`window.__twinlet.ctx.mapChrome.${expr}`);
+  const mid = await b.evaluate(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: Math.round(r.x + r.width * 0.45), y: Math.round(r.y + r.height * 0.55) }; })()`);
+  await mc(`setNavMode('pan', false)`);
+  await blur(b);
+  const toolbarOrder = await b.evaluate(`[...document.querySelectorAll('.map-toolbar .mc-btn')].map((x) => x.id).join(' ')`);
+  check('the toolbar starts with Pan | Orbit and has the orbit pad beside compass, 2D/3D and fit',
+    /^map-nav-pan map-nav-orbit map-zoom-in map-zoom-out map-north map-tilt map-fit map-turn-left map-turn-right map-tilt-up map-tilt-down map-layers/.test(toolbarOrder), toolbarOrder);
+  const tips = await b.evaluate(`[document.getElementById('map-nav-pan').dataset.tip, document.getElementById('map-nav-orbit').dataset.tip, document.getElementById('map-turn-left').dataset.tip]`);
+  check('the mode tooltips name the shortcuts (O, Shift, Space; Shift+arrows on the pad)', tips[0].includes('Shift') && tips[0].includes('Space') && tips[0].endsWith('O') && tips[2].includes('Shift+'), JSON.stringify(tips));
+  let c0 = await reset();
+  await drag(b, mid, 160, 0);
+  let c1 = await cam(b);
+  check('Pan: a left-drag moves the map (no turn, no tilt)', moved(c0, c1) && near(c1.bearing, 0, 0.1) && near(c1.pitch, 40, 0.1), `${JSON.stringify(c0)} → ${JSON.stringify(c1)}`);
+  c0 = await reset();
+  await drag(b, mid, 80, -40, { modifiers: MOD.shift });
+  c1 = await cam(b);
+  check('Pan: Shift+drag turns and tilts instead', Math.abs(c1.bearing) > 20 && c1.pitch > 45 && !moved(c0, c1), JSON.stringify(c1));
+  for (const [name, opts] of [['right-drag', { button: 'right' }], ['Ctrl+drag', { modifiers: MOD.ctrl }], ['middle-drag', { button: 'middle' }]]) {
+    c0 = await reset();
+    await drag(b, mid, 80, -40, opts);
+    c1 = await cam(b);
+    check(`Pan: ${name} turns and tilts`, Math.abs(c1.bearing) > 20 && c1.pitch > 45, JSON.stringify(c1));
+  }
+  // Right-drag shows no context menu.
+  await b.evaluate(`(() => { window.__ctxMenus = []; document.addEventListener('contextmenu', (e) => window.__ctxMenus.push(e.defaultPrevented)); })()`);
+  await drag(b, mid, 40, 0, { button: 'right' });
+  await b.mouse('mousePressed', mid.x, mid.y, { button: 'right', buttons: 2, clickCount: 1 });
+  await b.mouse('mouseReleased', mid.x, mid.y, { button: 'right', buttons: 0, clickCount: 1 });
+  await sleep(150);
+  const menus = await b.evaluate(`window.__ctxMenus`);
+  check('no browser context menu over the map (right-drag and right-click)', menus.every((x) => x === true), JSON.stringify(menus));
+
+  // Orbit (the toolbar button): a plain drag turns and tilts; Shift+drag moves; cursor and pressed state follow.
+  await b.click('#map-nav-orbit');
+  await sleep(100);
+  const orbitUi = await b.evaluate(`({ pressed: document.getElementById('map-nav-orbit').getAttribute('aria-pressed'), pan: document.getElementById('map-nav-pan').getAttribute('aria-pressed'),
+    cls: !!document.querySelector('#map.tw-nav-orbit, #map .tw-nav-orbit'), cursor: getComputedStyle(document.querySelector('.tw-nav-orbit') || document.body).cursor })`);
+  check('the Orbit button is pressed, and the map shows the orbit cursor', orbitUi.pressed === 'true' && orbitUi.pan === 'false' && orbitUi.cls && orbitUi.cursor.includes('orbit-cursor.svg'), JSON.stringify(orbitUi));
+  c0 = await reset();
+  await drag(b, mid, 80, -40);
+  c1 = await cam(b);
+  check('Orbit: a left-drag turns (sideways) and tilts (up)', near(c1.bearing, 40, 4) && c1.pitch > 45 && !moved(c0, c1), JSON.stringify(c1));
+  c0 = await reset();
+  await drag(b, mid, 160, 0, { modifiers: MOD.shift });
+  c1 = await cam(b);
+  check('Orbit: Shift+drag moves instead', moved(c0, c1) && near(c1.bearing, 0, 0.1), JSON.stringify(c1));
+  await reset();
+  await drag(b, mid, 0, -500, { steps: 12 });
+  const high = (await cam(b)).pitch;
+  await drag(b, mid, 0, 600, { steps: 12 });
+  const flat = (await cam(b)).pitch;
+  await drag(b, mid, 900, 0, { steps: 12 });
+  const wrapped = (await cam(b)).bearing;
+  check('tilt stops at 70° and at flat; the bearing wraps', near(high, 70, 0.01) && near(flat, 0, 0.01) && wrapped > -180 && wrapped <= 180, `${high} / ${flat} / ${wrapped}`);
+  // O switches back; Space held swaps for the drag only.
+  await blur(b);
+  await b.key('o', 'KeyO');
+  await sleep(100);
+  check('O switches between Pan and Orbit', (await mc('navMode()')) === 'pan' && (await b.evaluate(`document.getElementById('map-nav-pan').getAttribute('aria-pressed')`)) === 'true');
+  c0 = await reset();
+  await b.page('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+  const heldUi = await b.evaluate(`({ held: document.querySelector('.mc-mode').classList.contains('held'), orbit: document.getElementById('map-nav-orbit').getAttribute('aria-pressed') })`);
+  await drag(b, mid, 80, -40);
+  await b.page('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  c1 = await cam(b);
+  const afterSpace = await mc('effectiveMode()');
+  check('holding Space in Pan turns and tilts for that drag, then Pan is back', heldUi.held && heldUi.orbit === 'true' && Math.abs(c1.bearing) > 20 && afterSpace === 'pan', `${JSON.stringify(heldUi)} ${JSON.stringify(c1)} → ${afterSpace}`);
+  // Inertia: a flick keeps gliding a little after the release; a drag that stopped does not.
+  await reset();
+  // The flick runs inside the page (pointer events 16 ms apart, the release right after the last move): over CDP a
+  // slow SwiftShader frame can hold the release back past the 60 ms that count as "stood still", and no glide is due.
+  await b.evaluate(`new Promise((done) => {
+    const el = document.getElementById('map');
+    const at = (type, x, buttons) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0, buttons, clientX: x, clientY: ${mid.y} }));
+    const wait = (ms) => { const t = performance.now() + ms; while (performance.now() < t) { /* a steady 60 Hz hand */ } };
+    at('pointerdown', ${mid.x}, 1);
+    for (let i = 1; i <= 6; i++) { wait(16); at('pointermove', ${mid.x} + i * 35, 1); }
+    at('pointerup', ${mid.x} + 6 * 35, 0);
+    done();
+  })`);
+  const g0 = await cam(b);
+  await sleep(600);
+  const g1 = await cam(b);
+  await sleep(2500);
+  const g2 = await cam(b);
+  await sleep(400);
+  const g3 = await cam(b);
+  check('a flick glides on after the release, and settles', Math.abs(g1.lon - g0.lon) > 1e-6 && g2.lon === g3.lon, `${g0.lon} → ${g1.lon} → ${g2.lon} = ${g3.lon}`);
+  // A drag that starts on a marker moves the map and does not select it; a click still selects.
+  await reset();
+  const FIND_MARKER = `() => { const m = document.getElementById('map').getBoundingClientRect();
+    for (const d of document.querySelectorAll('.tw-device .tw-mark')) { const r = d.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (x > m.x + 40 && x < m.right - 260 && y > m.y + 40 && y < m.bottom - 140 && d.contains(document.elementFromPoint(x, y))) return { x: Math.round(x), y: Math.round(y) }; }
+    return null; }`;
+  const marker = await b.evaluate(`(${FIND_MARKER})()`);
+  if (marker) {
+    await b.evaluate(`window.__twinlet.ctx.select(null)`);
+    const m0 = await cam(b);
+    await drag(b, marker, 120, 30);
+    const selDrag = (await b.evaluate(`window.__twinlet.store.state.selection`)) || (moved(m0, await cam(b)) ? null : 'did not move');
+    await reset();
+    await sleep(200);
+    const again = await b.evaluate(`(${FIND_MARKER})()`);
+    if (again) Object.assign(marker, again);
+    await b.mouse('mouseMoved', marker.x, marker.y);
+    await b.mouse('mousePressed', marker.x, marker.y, { button: 'left', buttons: 1, clickCount: 1 });
+    await b.mouse('mouseReleased', marker.x, marker.y, { button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(300);
+    const selClick = await b.evaluate(`window.__twinlet.store.state.selection`);
+    check('a drag that starts on a device moves the map without selecting it; a click still selects', !selDrag && selClick?.kind === 'device', `${JSON.stringify(selDrag)} / ${JSON.stringify(selClick)}`);
+    await b.evaluate(`window.__twinlet.ctx.select(null)`);
+    await sleep(400);
+  } else check('a drag that starts on a device moves the map without selecting it; a click still selects', false, 'no marker in view');
+
+  // Touchpad (wheel events as Chromium sends them): two-finger scroll moves, pinch (Ctrl) zooms, a wheel notch zooms.
+  c0 = await reset();
+  await wheels(b, mid, 12, 1.3, 4.5);
+  c1 = await cam(b);
+  let g = await b.evaluate(`window.__twinlet.ctx.map.ext.nav.lastGesture()`);
+  const padHint = await b.evaluate(`document.getElementById('map-firsthint-text').textContent`);
+  check('touchpad two-finger scroll (small fractional pixel deltas) moves the map, zoom kept', moved(c0, c1) && near(c1.zoom, c0.zoom, 0.001) && g.device === 'touchpad' && g.action === 'pan', `${JSON.stringify(c1)} ${JSON.stringify(g)}`);
+  check('the first-use hint speaks to a touchpad once one is seen', /two fingers/i.test(padHint), padHint);
+  c0 = await reset();
+  await wheels(b, mid, 10, 0, -5.5, MOD.ctrl);
+  c1 = await cam(b);
+  g = await b.evaluate(`window.__twinlet.ctx.map.ext.nav.lastGesture()`);
+  check('touchpad pinch (Ctrl+wheel, small deltas) zooms in', c1.zoom > c0.zoom + 0.3 && g.action === 'pinch', `${c0.zoom} → ${c1.zoom} ${JSON.stringify(g)}`);
+  c0 = await reset();
+  await wheels(b, mid, 1, 0, 100);
+  c1 = await cam(b);
+  g = await b.evaluate(`window.__twinlet.ctx.map.ext.nav.lastGesture()`);
+  check('a mouse wheel notch zooms out (it does not pan)', c1.zoom < c0.zoom - 0.2 && g.device === 'mouse' && g.action === 'zoom', `${c0.zoom} → ${c1.zoom} ${JSON.stringify(g)}`);
+  for (const [name, mod] of [['Shift', MOD.shift], ['Alt', MOD.alt]]) {
+    c0 = await reset();
+    await wheels(b, mid, 12, 4, -3.5, mod);
+    c1 = await cam(b);
+    check(`${name} + two-finger scroll turns and tilts`, (Math.abs(c1.bearing) > 2 || Math.abs(c1.pitch - 40) > 2) && near(c1.zoom, c0.zoom, 0.001), JSON.stringify(c1));
+  }
+  await mc(`setTouchpad('zoom')`);
+  c0 = await reset();
+  await wheels(b, mid, 12, 0, 4.5);
+  c1 = await cam(b);
+  await mc(`setTouchpad('pan')`);
+  check('with "Touchpad two-finger scroll: zooms" the same scroll zooms instead', c1.zoom < c0.zoom - 0.1, `${c0.zoom} → ${c1.zoom}`);
+
+  // Touch screen: one finger moves, two fingers pinch, twist and tilt.
+  c0 = await reset();
+  await b.page('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mid.x, y: mid.y, id: 1 }] });
+  for (let i = 1; i <= 8; i++) { await b.page('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: mid.x + i * 15, y: mid.y, id: 1 }] }); await sleep(16); }
+  await sleep(120);
+  await b.page('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+  c1 = await cam(b);
+  check('touch: one finger moves the map', moved(c0, c1) && near(c1.bearing, 0, 0.1), JSON.stringify(c1));
+  c0 = await reset();
+  await twoFingers(b, [{ x: mid.x - 40, y: mid.y }, { x: mid.x + 40, y: mid.y }], [{ x: mid.x - 140, y: mid.y }, { x: mid.x + 140, y: mid.y }]);
+  c1 = await cam(b);
+  check('touch: two fingers apart zoom in', c1.zoom > c0.zoom + 0.8, `${c0.zoom} → ${c1.zoom}`);
+  c0 = await reset();
+  const ang = (deg, r) => ({ x: mid.x + Math.cos((deg * Math.PI) / 180) * r, y: mid.y + Math.sin((deg * Math.PI) / 180) * r });
+  await twoFingers(b, [ang(180, 90), ang(0, 90)], [ang(220, 90), ang(40, 90)]);
+  c1 = await cam(b);
+  check('touch: twisting two fingers turns the map', Math.abs(c1.bearing) > 20, JSON.stringify(c1));
+  c0 = await reset();
+  await twoFingers(b, [{ x: mid.x - 60, y: mid.y + 60 }, { x: mid.x + 60, y: mid.y + 60 }], [{ x: mid.x - 60, y: mid.y - 40 }, { x: mid.x + 60, y: mid.y - 40 }]);
+  c1 = await cam(b);
+  check('touch: two fingers sliding up tilt the map (zoom kept)', c1.pitch > c0.pitch + 10 && near(c1.zoom, c0.zoom, 0.05), `${c0.pitch} → ${c1.pitch}, zoom ${c1.zoom}`);
+
+  // Keys on the focused map: arrows move, Shift+arrows turn and tilt, + zooms one step (not twice), Home fits all.
+  c0 = await reset();
+  await b.evaluate(`document.getElementById('map').focus()`);
+  await b.key('ArrowRight', 'ArrowRight');
+  await sleep(1500); // a step glides to its end (slow frames in SwiftShader)
+  c1 = await cam(b);
+  await b.key('ArrowRight', 'ArrowRight', { modifiers: MOD.shift });
+  await b.key('ArrowUp', 'ArrowUp', { modifiers: MOD.shift });
+  await sleep(1500);
+  const c2 = await cam(b);
+  await b.key('+', 'Equal');
+  await sleep(1000);
+  const c3 = await cam(b);
+  check('focused map: arrows move, Shift+arrows turn 15° and tilt 10°, + zooms one step',
+    moved(c0, c1) && near(c2.bearing, 15, 1) && near(c2.pitch, 50, 1) && near(c3.zoom, c2.zoom + 1, 0.05), `${JSON.stringify(c1)} ${JSON.stringify(c2)} zoom ${c3.zoom}`);
+  await b.key('Home', 'Home');
+  await sleep(1200);
+  const home = await cam(b);
+  check('focused map: Home shows everything (the same as A)', near(home.lat, fitCalls.lat, 0.003) && near(home.zoom, fitCalls.zoom, 0.3), `${JSON.stringify(home)} vs ${JSON.stringify(fitCalls)}`);
+
+  // The orbit pad: Enter on a button turns one step; holding a button keeps turning until it is let go.
+  c0 = await reset();
+  await b.evaluate(`document.getElementById('map-turn-left').focus()`);
+  await b.key('Enter', 'Enter');
+  await sleep(1500);
+  const stepped = (await cam(b)).bearing;
+  await b.evaluate(`document.getElementById('map-tilt-up').focus()`);
+  await b.key('Enter', 'Enter');
+  await sleep(1500);
+  const tilted = (await cam(b)).pitch;
+  await blur(b);
+  const tr = await b.box('#map-turn-right');
+  await reset();
+  await b.mouse('mouseMoved', tr.x, tr.y);
+  await b.mouse('mousePressed', tr.x, tr.y, { button: 'left', buttons: 1, clickCount: 1 });
+  await sleep(900);
+  await b.mouse('mouseReleased', tr.x, tr.y, { button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(400);
+  const held1 = (await cam(b)).bearing;
+  await sleep(400);
+  const held2 = (await cam(b)).bearing;
+  check('orbit pad: Enter turns 15° and tilts 10°; holding keeps turning and stops on release',
+    near(stepped, -15, 1) && near(tilted, 50, 1) && held1 > 30 && near(held1, held2, 0.6), `${stepped} / ${tilted} / ${held1} → ${held2}`);
+  await b.mouse('mouseMoved', 5, 5);
+
+  // Settings > Navigation: the choices and the last gesture seen, with a box to try one.
+  await reset();
+  await wheels(b, mid, 6, 0, 3.2);
+  await b.evaluate(`document.getElementById('btn-settings').click()`);
+  await sleep(500);
+  const diag0 = await b.evaluate(`document.getElementById('nav-diag')?.textContent || ''`);
+  const tryAt = await b.box('#nav-try');
+  await wheels(b, tryAt, 3, 0, -4, MOD.ctrl);
+  const diag1 = await b.evaluate(`document.getElementById('nav-diag')?.textContent || ''`);
+  await b.click('#set-nav-mode-orbit');
+  await sleep(100);
+  const fromSettings = await b.evaluate(`({ mode: window.__twinlet.ctx.mapChrome.navMode(), pressed: document.getElementById('map-nav-orbit').getAttribute('aria-pressed') })`);
+  await b.evaluate(`document.querySelector('dialog[open]')?.close()`);
+  check('Settings > Navigation shows the last gesture ("wheel pixel deltaY=3.2 ctrl=false → treated as touchpad pan")',
+    /^wheel pixel deltaY=3\.2 ctrl=false → treated as touchpad pan/.test(diag0), diag0);
+  check('... its try box judges a gesture without moving the map, and the drag mode can be chosen there',
+    /ctrl=true → treated as touchpad pinch zoom/.test(diag1) && fromSettings.mode === 'orbit' && fromSettings.pressed === 'true', `${diag1} ${JSON.stringify(fromSettings)}`);
+  await sleep(200);
+  }
   check('A fits all devices and contexts', Math.abs(fitCalls.lat - 54.974) < 0.01, JSON.stringify(fitCalls));
 
   // Layers: labels (3), contexts (2), buildings (1); remembered across a reload.
@@ -328,9 +611,11 @@ try {
   await b.page('Page.reload', {});
   await b.waitFor(`!!window.__twinlet && window.__twinlet.store.state.conn === 'open'`, 15000);
   await sleep(800);
-  const kept = await b.evaluate(`({ style: window.__twinlet.ctx.mapChrome.style(), layers: window.__twinlet.ctx.mapChrome.layers(), legend: !document.getElementById('map-legend').hidden, hint: document.querySelector('.map-firsthint').hidden })`);
+  const kept = await b.evaluate(`({ style: window.__twinlet.ctx.mapChrome.style(), layers: window.__twinlet.ctx.mapChrome.layers(), legend: !document.getElementById('map-legend').hidden, hint: document.querySelector('.map-firsthint').hidden,
+    nav: window.__twinlet.ctx.mapChrome.navMode(), navPressed: document.getElementById('map-nav-orbit').getAttribute('aria-pressed'), viewMode: window.__twinlet.ctx.map.ext.nav.get().mode })`);
   check('map style, layers, legend and the dismissed first-use hint are remembered across a reload', kept.style === 'neon' && !kept.layers.labels && !kept.layers.buildings && kept.legend && kept.hint, JSON.stringify(kept));
-  await b.evaluate(`(() => { localStorage.removeItem('twinlet.map'); })()`);
+  check('the Pan / Orbit choice is remembered across a reload (toolbar and view agree)', kept.nav === 'orbit' && kept.navPressed === 'true' && kept.viewMode === 'orbit', JSON.stringify(kept));
+  await b.evaluate(`(() => { localStorage.removeItem('twinlet.map'); localStorage.removeItem('twinlet.nav'); })()`);
 
   // ---- reduced motion, focus, contrast ----
   await b.page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -345,11 +630,12 @@ try {
   await sleep(500);
   const anim = await b.evaluate(`(() => { const r = document.querySelector('.tw-device.tw-triggered .tw-ring'); return r ? getComputedStyle(r).animationName : 'missing'; })()`);
   check('reduced motion: the alert halo does not animate (it stays as a still ring)', anim === 'none', anim);
-  check('the first-use hint shows on a fresh profile', firstHint);
-  await b.mouse('mousePressed', 700, 450, { button: 'left', clickCount: 1 });
-  await b.mouse('mouseReleased', 700, 450, { button: 'left', clickCount: 1 });
-  await sleep(200);
-  check('... and goes away once the map is used', await b.evaluate(`document.querySelector('.map-firsthint').hidden`));
+  const hintWords = await b.evaluate(`document.getElementById('map-firsthint-text').textContent`);
+  check('the first-use hint shows on a fresh profile, for a mouse in Pan', firstHint && /^Drag to move · Shift\+drag or right-drag to turn and tilt/.test(hintWords), hintWords);
+  await drag(b, { x: 700, y: 450 }, 60, 0);
+  const lingers = await b.evaluate(`!document.querySelector('.map-firsthint').hidden`);
+  const goes = await b.waitFor(`document.querySelector('.map-firsthint').hidden`, 6000);
+  check('... stays a few seconds once the map is used, then goes', lingers && goes);
   await b.page('Emulation.setEmulatedMedia', { features: [] });
 
   await b.evaluate(`document.getElementById('map-zoom-in').focus()`);
@@ -411,6 +697,25 @@ try {
   await s.click('#map-zoom-in');
   await sleep(200);
   const zoomed = await cam(s);
+  const planNav = await s.evaluate(`({ orbit: document.getElementById('map-nav-orbit').disabled, orbitTip: document.getElementById('map-nav-orbit').dataset.tip, pad: document.getElementById('map-turn-left').disabled, pan: document.getElementById('map-nav-pan').getAttribute('aria-pressed'), ext: window.__twinlet.ctx.map.ext.nav.get() })`);
+  check('plan view: Orbit and the orbit pad are disabled with "Only in the 3D map"; Pan stays', planNav.orbit && planNav.pad && planNav.orbitTip === 'Only in the 3D map' && planNav.pan === 'true' && planNav.ext.orbit === false, JSON.stringify(planNav));
+  const pmid = { x: 700, y: 450 };
+  let q0 = await cam(s);
+  await wheels(s, pmid, 12, 1.3, 4.5);
+  let q1 = await cam(s);
+  check('plan view: touchpad two-finger scroll moves the map, zoom kept', moved(q0, q1) && near(q1.zoom, q0.zoom, 0.001), `${JSON.stringify(q0)} → ${JSON.stringify(q1)}`);
+  q0 = q1;
+  await wheels(s, pmid, 10, 0, -5.5, MOD.ctrl);
+  q1 = await cam(s);
+  const pz = q1.zoom;
+  await wheels(s, pmid, 1, 0, 100);
+  const pz2 = (await cam(s)).zoom;
+  check('plan view: pinch zooms in and a wheel notch zooms out', pz > q0.zoom + 0.3 && pz2 < pz - 0.2, `${q0.zoom} → ${pz} → ${pz2}`);
+  q0 = await cam(s);
+  await drag(s, pmid, 100, 0, { modifiers: MOD.shift });
+  await drag(s, pmid, 100, 0, { button: 'right' });
+  q1 = await cam(s);
+  check('plan view: Shift+drag and right-drag move (there is no orbit), no turn', moved(q0, q1) && !(q1.bearing), JSON.stringify(q1));
   check('the plan view pans with a drag and zooms from the toolbar', Math.abs(after.lon - before.lon) > 1e-5 && Math.abs(zoomed.zoom - after.zoom - 1) < 0.01, `${underPlan}: ${JSON.stringify(before)} → ${JSON.stringify(after)} → zoom ${zoomed.zoom}`);
   await s.shot(join(out, 'map-05-plan-view.png'));
   const errs2 = s.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(String(e)));

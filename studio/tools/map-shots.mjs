@@ -126,6 +126,44 @@ try {
       console.log(await b.shot(file(`${theme}-empty`)));
     }
   }
+  // Navigation (tenth pass): the toolbar in Pan and in Orbit with the first-use hint, the Shortcuts sheet's "Moving
+  // around the map", and Settings > Navigation with a gesture in the readout; dark and light.
+  if (want('nav') && (await hasChrome(b))) {
+    for (const theme of ['dark', 'light']) {
+      await setTheme(b, theme);
+      await stage(b, { alerts: true, camera: CAM });
+      const bar = await b.evaluate(`(() => { const r = document.querySelector('.map-toolbar').getBoundingClientRect(); return { x: r.x - 330, y: r.y - 8, width: r.width + 338, height: r.height + 16 }; })()`);
+      const hintClip = await b.evaluate(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.x, y: r.y + r.height - 120, width: r.width, height: 120 }; })()`);
+      for (const mode of ['pan', 'orbit']) {
+        await b.evaluate(`(() => { const mc = window.__twinlet.ctx.mapChrome; mc.setNavMode(${JSON.stringify(mode)}, false); const h = document.querySelector('.map-firsthint'); h.hidden = false; })()`);
+        // a tooltip shows on the mode button that is pressed, as on hover
+        await b.evaluate(`document.getElementById('map-nav-${mode}').focus({ focusVisible: true })`);
+        await sleep(250);
+        console.log(await b.shot(file(`nav-${mode}-${theme}`), bar));
+        console.log(await b.shot(file(`nav-hint-${mode}-${theme}`), hintClip));
+        await b.evaluate(`document.activeElement.blur()`);
+      }
+      await b.evaluate(`window.__twinlet.ctx.mapChrome.setNavMode('pan', false)`);
+      await b.evaluate(`window.__twinlet.ctx.openShortcuts ? window.__twinlet.ctx.openShortcuts() : document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))`);
+      await sleep(300);
+      await b.evaluate(`document.querySelector('.moving')?.scrollIntoView({ block: 'start' })`);
+      await sleep(150);
+      const sheet = await b.evaluate(`(() => { const d = document.querySelector('dialog[open]'); if (!d) return null; const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+      if (sheet) console.log(await b.shot(file(`nav-shortcuts-${theme}`), sheet));
+      await b.evaluate(`document.querySelector('dialog[open]')?.close()`);
+      await b.evaluate(`window.__twinlet.ctx.openSettings ? window.__twinlet.ctx.openSettings() : document.getElementById('btn-settings')?.click()`);
+      await sleep(400);
+      await b.evaluate(`document.getElementById('set-nav')?.scrollIntoView({ block: 'start' })`);
+      const tryBox = await b.box('#nav-try');
+      if (tryBox) {
+        for (let i = 0; i < 4; i++) { await b.page('Input.dispatchMouseEvent', { type: 'mouseWheel', x: tryBox.x, y: tryBox.y, deltaX: 0, deltaY: 3.2 }); await sleep(16); }
+      }
+      await sleep(200);
+      const set = await b.evaluate(`(() => { const f = document.getElementById('set-nav'); if (!f) return null; const r = f.getBoundingClientRect(); return { x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 }; })()`);
+      if (set) console.log(await b.shot(file(`nav-settings-${theme}`), set));
+      await b.evaluate(`document.querySelector('dialog[open]')?.close()`);
+    }
+  }
   // Map styles: every preset the toolbar offers, dark and light.
   if (want('presets') && (await hasChrome(b))) {
     const presets = await b.evaluate(`window.__twinlet.ctx.mapChrome.presets()`);
