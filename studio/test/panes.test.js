@@ -126,3 +126,13 @@ test('a handle on the far side grows the other way; the keyboard and double-clic
   fire('keydown', { key: 'Enter' });
   assert.equal(state.toggles, 1);
 });
+
+test('an open inspector does not squeeze the rail below its default when there is room (1600 x 1000)', () => {
+  const r = resolve(readSizes(null), 1600, 1000, { inspOpen: true });
+  assert.equal(r.rail, 288);
+  assert.equal(r.insp, 352);
+  assert.ok(mapShare(1600, r, true, false) >= 0.6);
+  const small = resolve(readSizes(null), 1280, 720, { inspOpen: true });
+  assert.ok(small.rail >= 192 && small.insp >= 272, JSON.stringify(small));
+  assert.ok(small.drawer <= 720 * 0.6 - 40 - 32, 'the default drawer leaves the map 40 % of the height');
+});

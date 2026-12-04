@@ -39,7 +39,7 @@ export function defaults(vw, vh) {
   return {
     rail: Math.round(clampN(vw * 0.18, 256, 288)),
     insp: Math.round(clampN(vw * 0.22, 304, 368)),
-    drawer: Math.round(vh * 0.46),
+    drawer: Math.round(Math.min(vh * 0.46, vh * (1 - MAP_MIN) - TOP_H - STRIP_H)),
     ports: 280,
     live: 190,
   };
@@ -109,17 +109,19 @@ export function readSizes(raw) {
 }
 
 /**
- * The sizes to draw now: what was chosen for this layout mode (or the defaults), each clamped to today's limits,
- * the inspector first given way when the rail and the inspector would leave the map less than its share.
+ * The sizes to draw now: what was chosen for this layout mode (or the defaults), each clamped to today's limits.
+ * The rail goes first and leaves room for the smallest inspector when one is docked beside the map; the inspector
+ * then takes at most what keeps the map at MAP_MIN of the width. A floating inspector (narrow windows) covers the
+ * map instead of narrowing it, but is held to the same width so the map stays usable beside it.
  */
 export function resolve(saved, vw, vh, opts = {}) {
   const mode = layoutMode(vw);
   const def = defaults(vw, vh);
   const mine = (saved && saved[mode]) || {};
   const cols = (saved && saved.cols) || {};
-  const railW = opts.railMini ? RAIL_MINI : clampN(mine.rail ?? def.rail, PANE_LIMITS.rail.min, PANE_LIMITS.rail.max);
-  const railLim = limitsFor('rail', vw, vh, 0);
-  const rail = opts.railMini ? RAIL_MINI : Math.round(clampN(railW, railLim.min, Math.max(railLim.min, railLim.max - (opts.inspOpen ? PANE_LIMITS.insp.min : 0))));
+  const docked = mode === 'docked' && !!opts.inspOpen;
+  const railLim = limitsFor('rail', vw, vh, docked ? PANE_LIMITS.insp.min : 0);
+  const rail = opts.railMini ? RAIL_MINI : Math.round(clampN(mine.rail ?? def.rail, railLim.min, railLim.max));
   const inspLim = limitsFor('insp', vw, vh, rail);
   const insp = Math.round(clampN(mine.insp ?? def.insp, inspLim.min, inspLim.max));
   const drawerLim = limitsFor('drawer', vw, vh);

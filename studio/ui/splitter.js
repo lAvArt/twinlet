@@ -12,6 +12,7 @@
 //                                 -1: moving right/down makes it smaller (inspector, drawer)
 //     size(), limits(),           the panel's current size and {min, max, snap} now
 //     set(px | null, {commit}),   null = collapse; commit = the drag ended (remember it)
+//     collapsedSize               where a drag of a collapsed panel starts from (the rail's 48 px strip; else 0)
 //     reset(), toggle(),          double-click / Enter
 //     label, win, doc
 //   })
@@ -72,7 +73,7 @@ export function attachSplitter(el, o) {
     e.preventDefault();
     el.focus?.({ preventScroll: true });
     el.setPointerCapture?.(e.pointerId);
-    drag = { from: o.axis === 'y' ? e.clientY : e.clientX, start: o.size() ?? 0, last: undefined };
+    drag = { from: o.axis === 'y' ? e.clientY : e.clientX, start: o.size() ?? (o.collapsedSize || 0), last: undefined };
     el.classList.add('dragging');
     doc.body?.classList?.add('resizing');
     doc.body?.classList?.add(o.axis === 'y' ? 'resizing-y' : 'resizing-x');
