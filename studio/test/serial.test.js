@@ -304,6 +304,20 @@ test('Restart the board reopens with a reset pulse, through the approval path, a
   assert.equal(calls.some((c) => c.method === 'serial.open' && c.params.reset), false, 'never straight to the daemon');
 });
 
+test('a device\'s own Settings (speed, line ending, restart on open) are used when the monitor opens its port; a restart asks first', async () => {
+  const env = makeCtx({ 'serial.read': { lines: [], next_seq: 0 }, 'serial.open': { port: { ...ACM1, state: 'monitor' } } });
+  env.ctx.store.update(['devices'], (st) => st.devices.set('uno', { id: 'uno', name: 'Uno', transport: { type: 'serial', port: ACM1.port, baud: 57600 } }));
+  env.storage.set('twinlet.devices.prefs', JSON.stringify({ uno: { line_ending: 'crlf', auto_open: false, reset_on_open: true, timestamps: true } }));
+  env.ctx.store.notify('serial.ports_changed', { ports: [ACM0, USB0, ACM1] });
+  const serial = mountSerial(env.ctx);
+  const head = find(env.ctx.el('pane-serial'), (e) => e.dataset?.port === ACM1.port).all().find((e) => e.className === 'pc-head');
+  fire(head, 'keydown', { key: 'o' });
+  await tick();
+  assert.equal(serial.isOpen(ACM1.port) !== undefined, true);
+  assert.deepEqual(env.acts.find((c) => c.method === 'serial.open')?.params, { port: ACM1.port, baud: 57600, reset: true, line_ending: 'crlf' });
+  assert.equal(env.calls.some((c) => c.method === 'serial.open'), false, 'never straight to the daemon when it restarts the board');
+});
+
 // ---- the device list -------------------------------------------------------------------------------------------
 
 function sidebarCtx() {

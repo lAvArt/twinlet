@@ -280,8 +280,9 @@ and the drawer strip (serial monitor) stay, so a port can be watched while it is
 the rail header's **Manage** button (beside +) · the Workspace menu's *Manage devices…* · the palette's
 *Manage devices* · the key **D** · the inspector's ⋮ *Device settings…* (opens the manager on that device's Settings).
 **← Map**, Esc (when nothing is selected and no field is being typed in) or D again go back; the map, the rail
-and the inspector are left exactly as they were (they are made `inert` underneath, not rebuilt). The open view, its
-sort, filters, grouping, columns and the detail pane's width and tab are remembered in this browser.
+and the inspector are left exactly as they were (they are made `inert` underneath, not rebuilt). Its sort, filters,
+grouping, columns and the detail pane's width and tab are remembered in this browser; the manager itself always
+starts closed (the map is the studio's home). In the search box Esc first empties it, then leaves.
 
 ### 12.2 The manager at 1600 × 1000
 
@@ -305,12 +306,17 @@ sort, filters, grouping, columns and the detail pane's width and tab are remembe
 ├──────────────────────────────────────────────────────────────────────────┤ ║  pinned at the bottom)  │
 │ 1 selected · [Add to context ▾] [Tags…] [Connect] [Disconnect] [Export] [Remove…]          [Clear] │ ║                         │
 └──────────────────────────────────────────────────────────────────────────┴─┴─────────────────────────────┘
-  table 1fr (horizontal scroll inside the table only)                       8px  detail clamp(20rem, 28vw, 45rem)
+  table 1fr (horizontal scroll inside the table only)                       8px  detail clamp(26rem, 32vw, 45rem)
 ```
 
 At **1280 × 720** the Type and Last seen columns are hidden by default (the column chooser brings them back), the
 chips wrap to a second line only for Type/Context/Board, and the detail pane overlays the table's right edge (a
 raised panel, × closes) below 1100 px, like the inspector. Under 860 px the toolbar keeps ← Map, the search and +.
+
+
+Columns follow the width the table has, not the window: below 1000 px of table (the detail pane open on a 1280 px
+window) the default set is Status, Name, Board, Connection, Contexts; Columns ▾ can add the rest, and the table
+then scrolls sideways inside its own area. Under the manager the toasts sit above the Save bar and the bulk bar.
 
 ### 12.3 The table
 
@@ -400,7 +406,8 @@ is the last 20 events of this device (`event.list {device_id, limit: 20}`) and i
   localStorage, used by this studio), *next daemon update* (shown, disabled, listed in `10-requests-UI6.md`).
 - **Dirty state**: the header says "● n unsaved changes"; changed fields get the accent bar; Save is the one filled
   button and is enabled only when something changed and everything is valid; **Revert** puts the saved values back.
-  Leaving the device or the manager with unsaved changes asks "Save, Discard or Keep editing". Live updates of the
+  Leaving the device or the manager with unsaved changes asks "Discard changes" or "Keep editing" (Save stays in
+  the form, where the errors are shown). Errors show as you type, for the fields you changed only. Live updates of the
   device under the form never overwrite what is being typed (the base moves; the draft stays).
 - **Validation in plain words**, under the field: "A name is needed." · "Up to 60 characters." · "Tags: at most 16,
   each up to 24 characters, no commas." · "Report interval: at least 100 ms (0.1 s)." · "Baud rate: a whole number
@@ -409,7 +416,7 @@ is the last 20 events of this device (`event.list {device_id, limit: 20}`) and i
   from `crates/twinlet-serial/data/boards.json`, kept equal by a test; request D8 asks for `board.catalog`): family
   chips (ESP32 → chip chips S2 S3 C2 C3 C5 C6 C61 H2 P4; ESP8266; Arduino AVR; megaAVR; SAMD; RP2040; Renesas;
   nRF52), the port's candidates first with *likely* and why, and the ambiguity in words when several chips share the
-  USB id. Saving sets `device.update {board}` and, when the port is here, `serial.set_board` (remembered by the
+  USB id (then nothing is chosen and nothing is marked *likely*: the person picks the one on their desk). Saving sets `device.update {board}` and, when the port is here, `serial.set_board` (remembered by the
   adapter's serial number, so it follows the board).
 - **Baud rates**: 9600, 19200, 38400, 57600, 74880 (ESP8266 boot messages), **115200 (default)**, 230400, 460800,
   921600, 1500000, 2000000, then 300 … 4800, 14400, 28800, 76800, 128000, 250000, 256000, 500000, 1000000, then

@@ -16,6 +16,7 @@ import {
   lineMatches, logFileName, logText, markKey, markToggle, matchSegments, metricSeries, niceTicks, normaliseLayout, plotData,
   plotPoints, plotZoom, portShortName, portStatus, quickSends, shownText, statusBar, stepMatch, timeText, usbId, valuesAt, writeParams,
 } from '../lib/monitor.js';
+import { PREFS_KEY as DEVICE_PREFS_KEY, readPrefs as readDevicePrefs } from '../lib/devmgr.js';
 import { rerender } from '../lib/dom.js';
 import { ring, setPorts } from '../lib/store.js';
 import { BAUD_RATES, DEFAULT_BAUD } from '../lib/version.js';
@@ -375,9 +376,22 @@ export function mountSerial(ctx) {
     return prefs[adapterKey(p)]?.baud || own || p?.baud || DEFAULT_BAUD;
   }
 
+  /** The device's own serial choices from its Settings (kept in this browser until the daemon keeps them, D5). */
+  function devicePrefs(p) {
+    const dev = p?.device_id ? ctx.store.state.devices.get(p.device_id) : [...ctx.store.state.devices.values()].find((d) => d.transport?.type === 'serial' && d.transport.port === p?.port);
+    if (!dev) return null;
+    let all = {};
+    try { all = readDevicePrefs(ctx.win?.localStorage?.getItem(DEVICE_PREFS_KEY)); } catch { /* private window */ }
+    return all[dev.id] || null;
+  }
+
   async function open(port, { reset = false } = {}) {
     const p = ctx.store.state.ports.get(port);
     const baud = baudFor(p);
+    const own = devicePrefs(p);
+    // "Restart the board each time the port is opened" (off unless chosen); the line ending the device was set to.
+    if (own?.reset_on_open) reset = true;
+    if (own?.line_ending && ['lf', 'crlf', 'cr', 'none'].includes(own.line_ending)) view.ending = own.line_ending;
     try {
       // Restarting the board (DTR/RTS) goes through the approval path; reading alone does not need it.
       const params = { port, baud, reset, line_ending: view.ending };
