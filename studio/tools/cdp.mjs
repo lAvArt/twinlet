@@ -85,8 +85,9 @@ export async function launch({ chromium = 'chromium', width = 1440, height = 900
     }
     return false;
   };
-  const shot = async (file) => {
-    const { data } = await page('Page.captureScreenshot', { format: 'png' });
+  // `clip` (CSS pixels, optional): only that part of the page, e.g. the top bar.
+  const shot = async (file, clip) => {
+    const { data } = await page('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 }, captureBeyondViewport: false } : {}) });
     writeFileSync(file, Buffer.from(data, 'base64'));
     return file;
   };

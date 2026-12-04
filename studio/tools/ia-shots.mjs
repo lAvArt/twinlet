@@ -30,7 +30,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 const b = await launch({ chromium: args.chromium || 'chromium', width: 1600, height: 1000 });
 const ev = (x) => b.evaluate(x);
 const files = [];
-const shot = async (name) => { const f = join(out, `${tag}-ia-${name}.png`); await b.shot(f); files.push(f); console.log(f); };
+const shot = async (name, clip) => { const f = join(out, `${tag}-ia-${name}.png`); await b.shot(f, clip); files.push(f); console.log(f); };
 const size = async (w, h, scale = 1) => { await b.page('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false }); await sleep(450); };
 const has = (expr) => ev(`(() => { try { return !!(${expr}); } catch { return false; } })()`);
 const measure = () => ev(`(() => {
@@ -158,6 +158,107 @@ try {
       await sleep(300);
       await shot(`${theme}-rail-contexts`);
       await ev(`window.__twinlet.ctx.sidebar.setTab?.('devices')`);
+    }
+    // ---- connection chips, drag handles, the search magnifier (11-studio-ia.md § 9-10; studios that have them) ----
+    if (await has(`window.__twinlet.ctx.boards && window.__twinlet.ctx.panes`)) {
+      await select(null);
+      await closeAll();
+      // Each state from a pretend board injected into the store (the sandbox's real ports are put back afterwards).
+      const board = (state, opts = {}) => ev(`(() => {
+        const T = window.__twinlet; const now = Date.now(); const usb = { vid: '303a', pid: '1001', serial: 'IA' }; const P = '/dev/ttyACM7';
+        T.store.update(['devices', 'ports', 'serial:' + P], (st) => {
+          if (!st.iaKeep) st.iaKeep = { ports: new Map(st.ports), devices: new Map(st.devices) };
+          st.ports.clear(); st.devices.clear(); for (const [k, v] of st.iaKeep.devices) if (v.simulated) st.devices.set(k, v);
+          st.openedAt = new Map(); st.serial.delete(P);
+          const portState = { plugged: 'closed', connecting: 'monitor', online: 'device', silent: 'monitor', busy: 'external', denied: 'closed', printing: 'monitor' }[${JSON.stringify(state)}];
+          if (${JSON.stringify(state)} !== 'none') st.devices.set('bench-c6', { id: 'bench-c6', name: 'Bench board', kind: 'arduino', simulated: false, board: 'esp32:esp32:esp32c6', status: ${JSON.stringify(state)} === 'online' ? 'online' : 'offline', last_seen: now - 600000, transport: { type: 'serial', port: P, usb }, metrics: [], commands: [], created_at: 1 });
+          if (portState) st.ports.set(P, { port: P, access: ${JSON.stringify(state)} === 'denied' ? 'denied' : 'ok', state: portState, holder: ${JSON.stringify(state)} === 'busy' ? 'arduino-ide' : null, usb, native_usb: true, candidates: [{ fqbn: 'esp32:esp32:esp32c6', name: 'ESP32C6 Dev Module' }], baud: 115200, device_id: ${JSON.stringify(state)} === 'online' ? 'bench-c6' : null });
+          if (${JSON.stringify(state)} === 'silent') st.openedAt.set(P, now - 15000);
+          if (${JSON.stringify(state)} === 'connecting') st.openedAt.set(P, now);
+          if (${JSON.stringify(!!opts.many)}) for (const [i, s, n] of [[1, 'device', 'Greenhouse'], [2, 'closed', null]]) {
+            const p = '/dev/ttyUSB' + i; const u = { vid: '1a86', pid: '7523', serial: 'S' + i };
+            st.ports.set(p, { port: p, access: 'ok', state: s, usb: u, candidates: [{ fqbn: 'esp32:esp32:esp32', name: 'ESP32 Dev Module' }] });
+            if (n) st.devices.set('extra-' + i, { id: 'extra-' + i, name: n, kind: 'arduino', simulated: false, board: 'esp32:esp32:esp32s3', status: 'online', last_seen: now, transport: { type: 'serial', port: p, usb: u }, metrics: [], commands: [], created_at: 1 });
+          }
+        });
+        if (${JSON.stringify(state)} === 'printing') T.store.notify('serial.line', { port: P, lines: [{ seq: 1, ts: now - 1500, dir: 'rx', text: 'temp=21.4 hum=40' }] });
+        T.ctx.boards.render();
+      })()`);
+      const restore = () => ev(`(() => { const T = window.__twinlet; T.store.update(['devices', 'ports'], (st) => { if (!st.iaKeep) return; st.ports.clear(); st.devices.clear(); for (const [k, v] of st.iaKeep.ports) st.ports.set(k, v); for (const [k, v] of st.iaKeep.devices) st.devices.set(k, v); delete st.iaKeep; }); T.ctx.boards.render(); })()`);
+      const bar = { x: 0, y: 0, width: 1000, height: 40 };
+      for (const st of ['plugged', 'connecting', 'online', 'printing', 'silent', 'busy', 'denied', 'unplugged', 'none']) {
+        await board(st);
+        await sleep(1900); // past the chip's 1.6 s "just changed" ring
+        await shot(`${theme}-board-${st}`, bar);
+      }
+      await board('silent', { many: true });
+      await sleep(1900);
+      await shot(`${theme}-board-group`, bar);
+      await ev(`document.querySelector('#boards .bgroup').open = true`);
+      await sleep(250);
+      await shot(`${theme}-board-group-open`, { x: 0, y: 0, width: 1000, height: 260 });
+      await ev(`document.querySelector('#boards .bgroup').open = false`);
+      await board('silent');
+      await sleep(250);
+      await ev(`document.querySelector('#boards .bchip-menu').open = true`);
+      await sleep(250);
+      await shot(`${theme}-board-menu`, { x: 0, y: 0, width: 1000, height: 360 });
+      await closeAll();
+      await select({ kind: 'device', id: 'bench-c6' });
+      await shot(`${theme}-board-silent-inspector`);
+      await select(null);
+      await restore();
+      await sleep(300);
+      // The search magnifier: closed, hovered, focused from the keyboard.
+      const top = { x: 600, y: 0, width: 1000, height: 40 };
+      await shot(`${theme}-search-closed`, top);
+      const c = await b.box('#cmd-box');
+      await b.mouse('mouseMoved', c.x, c.y);
+      await sleep(400);
+      await shot(`${theme}-search-hover`, top);
+      await b.mouse('mouseMoved', 800, 500);
+      await ev(`document.getElementById('cmd-box').focus({ focusVisible: true })`);
+      await sleep(400);
+      await shot(`${theme}-search-focus`, top);
+      await ev(`document.activeElement.blur()`);
+      // Drag handles: hovered, and the panels after a drag (rail wider, inspector wider, drawer columns).
+      await select({ kind: 'device', id: 'bench-board' });
+      await ev(`window.__twinlet.ctx.panes.reset()`);
+      await sleep(300);
+      const sr = await b.box('#split-rail');
+      await b.mouse('mouseMoved', sr.x, sr.y);
+      await sleep(300);
+      await shot(`${theme}-resize-hover`);
+      const drag = async (sel, dx, dy = 0) => {
+        const p = await b.box(sel);
+        await b.mouse('mouseMoved', p.x, p.y);
+        await b.mouse('mousePressed', p.x, p.y, { button: 'left', buttons: 1, clickCount: 1 });
+        for (let i = 1; i <= 6; i++) { await b.mouse('mouseMoved', p.x + dx * i / 6, p.y + dy * i / 6, { button: 'left', buttons: 1 }); await sleep(20); }
+        await b.mouse('mouseReleased', p.x + dx, p.y + dy, { button: 'left', clickCount: 1 });
+        await sleep(300);
+      };
+      await drag('#split-rail', 100);
+      await drag('#split-insp', -160);
+      await ev(`window.__twinlet.ctx.drawer.open('serial')`);
+      await sleep(800);
+      await drag('.ports-grip', 80);
+      const m = await measure();
+      const z = await ev(`window.__twinlet.ctx.panes.sizes()`);
+      await shot(`${theme}-resize-dragged`);
+      check(`${theme}: the drags moved the rail, the inspector and the ports column; the map keeps ${m.mapShare} % of the window (width ≥ 40 %)`,
+        z.rail > 288 && z.insp > 352 && z.ports > 280 && m.stage && m.stage.w >= 0.4 * m.W - 1, JSON.stringify({ z, stage: m.stage, W: m.W }));
+      await ev(`window.__twinlet.ctx.drawer.close(); window.__twinlet.ctx.panes.reset()`);
+      await b.mouse('mouseMoved', 800, 500);
+      // The collapsed rail with a tooltip.
+      await ev(`window.__twinlet.ctx.layout.setRail(false)`);
+      await sleep(400);
+      const ri = await b.box('.rail-icon');
+      await b.mouse('mouseMoved', ri.x, ri.y);
+      await sleep(400);
+      await shot(`${theme}-rail-collapsed-tip`, { x: 0, y: 0, width: 420, height: 240 });
+      await b.mouse('mouseMoved', 800, 500);
+      await ev(`window.__twinlet.ctx.layout.setRail(true)`);
+      await sleep(300);
     }
     await size(1000, 700);
     await select({ kind: 'device', id: 'bench-board' });

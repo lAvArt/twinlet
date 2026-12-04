@@ -239,6 +239,43 @@ DPR 1.5 and 2 only), drag-and-drop of a device onto the Contexts tab in a real b
 (`webkitdirectory`) in the app window, opening a real exported workspace folder through the dialog against the real
 daemon (only path checks and mock-control), New empty workspace against a large workspace, RTL.
 
+## Eighth UI pass (2026-12-04): alignment, resizable panels, connected boards (`docs/design/11-studio-ia.md` § 9-11)
+
+Owner: "fix the UI alignment, elegance to a proper layout", "UI panels have to be resizable", "the connected device
+should show in the UI on top as it connects, with colour indicator", and the magnifier that opens into a search box.
+Merged `wip/connection-panes` (28c2292), then repaired and finished it.
+
+- **Grid** (`styles.css`, `index.html`): top bar, rail head and inspector head on one 40 px band; the mark in a fixed
+  112 px cell (48 px under 860 px); the collapsed rail is a labelled `<nav>` of 40 px buttons in a 48 px column with
+  superscript counts, an accent bar on the current list, tooltips beside the strip (`data-tip`, name and shortcut),
+  the + menu beside the strip; 16 px shared text edge in lists, heads and the drawer.
+- **Search magnifier**: `#cmd-box` in a fixed `.cmd-slot`; opens over the free space on hover/focus-visible from 900 px
+  (150 ms, none with reduced motion); click/tap/Ctrl+K open the palette as before. `/` stays the list filter's key.
+- **Panel sizes** (`lib/panes.js`, `ui/splitter.js`, `app.js`): rail, inspector, drawer, ports and live columns; 8 px
+  separators with keys, double-click reset, snap-collapse, the map ≥ 40 %, per mode (docked / floating under 1100 px)
+  in `twinlet.panes` (the old `twinlet.drawer` is migrated). Fixed from the WIP: the rail was squeezed to 208 px when
+  the inspector was open; a drag from the collapsed rail started at 0; `applySizes` could run before it was set up.
+- **Board chips** (`ui/connbar.js`, `lib/connection.js`, `lib/theme.js stateColours`): one chip per real board, 8 px
+  CSS shapes per state with the word beside them, theme-derived colours, a 1.6 s ring and one toast per board on a
+  change, Reconnect/Close through the serial pane, Restart… through `ctx.approvals.act('serial.open', {reset: true})`,
+  folded group from three boards, Plug in a board hint. The silent clock starts at the first time the port was seen
+  open (`openedAt`) until the contract has `opened_at` (`docs/design/10-requests-UI5.md`). The inspector's state word
+  is the connection word; the drawer strip says "nothing received yet" for a quiet port. The top bar now stacks above
+  the rail, so its menus are not cut.
+- **Plugin** (`lib/model.js`, `Service.qml`, `BarWidget.qml`, `panel/DevicesView.qml`): the same functions, parity
+  -tested; the bar adds the most urgent board's shape and a tooltip line; the Devices tab starts with a Boards block.
+- **Tests**: `test/connection.test.js`, `test/panes.test.js`, `test/connbar.test.js`, `test/layout8.test.js`; the e2e
+  driver's fifth pass (magnifier, drags, keys, persistence, floating mode, chips); `tools/ia-shots.mjs` takes the
+  after8 scenes (every board state, group, menu, silent inspector, search closed/hover/focus, resize hover/dragged,
+  collapsed rail tooltip). `cdp.mjs shot(file, clip)` takes a part of the page. The map contrast audit skips text at
+  font-size 0.
+- Screenshots: `docs/qa/out/ui/after8-ia-*`, `before8-ia-*` (the studio at d30f446), `after8-panel-*`.
+
+Not verified: the real app window on the owner's display (headless only, DPR 1, 1.5, 2); the chips against a real
+board changing state live (states were injected; the sandbox only listed the owner's board, never opened it);
+Reconnect / Restart… / Close against hardware; touch taps on the magnifier; the plugin in the live shell and its
+vertical bar.
+
 ## Stubbed or interim
 
 - Map: plan view only when WP4's module is absent; with `studio/map/` present the real 3D view loads.

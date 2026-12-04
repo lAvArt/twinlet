@@ -196,3 +196,72 @@ line, the values, the **primary actions** (same rule, `lib/model.js primaryActio
 commands, rules, details. The Devices tab gets the same **Devices | Contexts** switch with counts and the same filter
 chips (All, Online, Alerts, Real, Simulated; `chipMatches`, parity-tested). The header gets a **Workspace** menu whose
 entries open the studio.
+
+## 9 · Connected boards in the top bar (eighth pass, 2026-12-04)
+
+Owner: "the connected device should show in the UI on top as it connects, with colour indicator". One chip per real
+board (a USB port or a serial device) sits after the Workspace menu; simulators show only as "N simulated" when no
+real board is there, next to a dismissible **Plug in a board** hint. Three or more boards fold into "3 boards ●●●"
+with a popover. The state comes from data the studio already has: `serial.list_ports` (state, access, holder, USB
+ids), the device list, and the serial ring's markers and line times. `studio/lib/connection.js connectionState` is
+pure and unit-tested; the plugin has a copy in `lib/model.js`, kept equal by `tests/plugin/parity-test.mjs`.
+
+| State | Mark (shape) | Colour | When |
+| --- | --- | --- | --- |
+| plugged in | small dot | grey | USB present, port closed |
+| connecting | ring, breathing | amber | port just opened, nothing yet |
+| online | filled dot | green | the device's hello or recent device frames |
+| printing | half dot | amber | bytes arriving, not Twinlet frames |
+| silent | diamond | orange | port open or USB present, no answer for 10 s (or 5 challenges) |
+| restarting / uploading | dotted ring / ring, breathing | amber | reset or `sketch.flash` in progress |
+| busy / no access | square / struck ring | red | another program holds it / permission denied |
+| unplugged | hollow ring | grey | a board device whose port is gone |
+
+- Colours come from the theme (`lib/theme.js stateColours`): for each family the theme's own colour nearest that hue,
+  otherwise one made at that hue with the lightness of `bad`; each reaches 3:1 on the surface. The word is always
+  written beside the shape, so colour only confirms it. Pulses stop under `prefers-reduced-motion`.
+- On a change the chip lights for 1.6 s and a toast says it once per board ("Bench board connected (ESP32-C6,
+  /dev/ttyACM0)"); a newer toast for the same board replaces the old one.
+- Click opens the inspector. The caret menu has Open serial monitor, Reconnect (closes and opens the port through the
+  serial pane), Restart… (asks, then `serial.open` with `reset: true` through the approval path) and Close port.
+- Silent says why, in the menu, the inspector banner and the plugin: "Connected over USB but the board isn't
+  answering. It may be in the boot loader, running other firmware, or hung. Try its reset button, or Restart…"
+- The same state word is the inspector's state and the rail row's status; the bar widget adds the most urgent board's
+  shape, the panel's Devices tab starts with a Boards block.
+- Missing data (requests in `10-requests-UI5.md`): the port's open time (the studio counts from when it first saw the
+  port open), an "opened" and a "no answer" marker, and the device's hello state on `SerialPort`.
+
+## 10 · Panel sizes (eighth pass)
+
+The rail, the inspector, the drawer and the drawer's ports | log | live values columns are resizable
+(`lib/panes.js`, `ui/splitter.js`). Each handle is an 8 px separator (`role="separator"`, `aria-valuenow/min/max`)
+that highlights on hover and while dragged; double-click resets; on a focused handle the arrows move 16 px
+(Shift 64 px), Home and End go to the limits and Enter collapses or opens it.
+
+| Panel | Min – max (px) | Collapses under |
+| --- | --- | --- |
+| Rail | 192 – 480 | 136 (to the 48 px strip) |
+| Inspector | 272 – 640 | 200 (hidden; I shows it) |
+| Drawer | 120 – 60 % of the height | 72 (closes to the strip) |
+| Ports column | 180 – 520 | 120 |
+| Live values | 140 – 420 | 96 |
+
+The map always keeps 40 % of the window's width and height; the limits shrink with the window and with zoom. Maximise
+on the drawer is the one deliberate exception. Sizes are kept in `localStorage['twinlet.panes']` per layout mode:
+**docked**, and **floating** (under 1100 px, where the inspector overlays the map). The map's canvas follows its box
+(ResizeObserver).
+
+## 11 · Grid and the top bar (eighth pass)
+
+- A 4/8 px grid. The top bar, the rail head and the inspector head are one 40 px band (`--top-h`); the drawer strip is
+  32 px; controls 28 px, small ones 24 px. Lists, panel heads and the inspector share a 16 px left text edge.
+- The mark has a fixed 112 px cell (48 px mark column + the word) and never clips; under 860 px only the mark stays.
+- The collapsed rail is a 48 px column of 40 px buttons: collapse, the list icons (the current one marked with an
+  accent bar), then +. Counts are small superscripts at the top right, red when a device needs a look. Each button has a
+  tooltip beside the strip with its name and shortcut; the + menu opens beside the strip.
+- Search is a magnifier at the right of the top bar. On hover or keyboard focus (from 900 px wide) it opens over the
+  free space to its left into "Search or run a command… Ctrl K" in 150 ms (instant with reduced motion); its slot
+  never changes width, so the Workspace menu and the chips never move. A click, a tap or Ctrl+K opens the palette
+  unchanged; / stays the list filter's key (as before).
+- The studio draws no window frame. An accent border around the window is the window manager's (Hyprland's active
+  border), not the page.

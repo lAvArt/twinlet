@@ -51,3 +51,17 @@ test('every drag handle is an 8 px separator; the rail and inspector handles are
   assert.match(rule('.drawer-grip'), /height: 8px/);
   assert.match(rule('.col-grip'), /width: 8px/);
 });
+
+test('the connection colours come from the theme: green, amber, orange, red, grey, each 3:1 on the surface, amber ≠ orange', async () => {
+  const { normalizeTheme, stateColours, themeVars, contrast } = await import('../lib/theme.js');
+  const { fixtureThemes } = await import('../tools/omarchy-theme.mjs');
+  for (const input of [...Object.values(fixtureThemes()), {}, { background: '#ffffff', mode: 'light' }]) {
+    const th = normalizeTheme(input);
+    const c = stateColours(th);
+    for (const k of ['wait', 'ok', 'alert', 'bad']) assert.ok(contrast(c[k], th.surface) >= 3 - 1e-9, `${k} ${c[k]} on ${th.surface}`);
+    assert.notEqual(c.wait, c.alert, 'connecting and silent never share a colour');
+    assert.equal(c.idle, th.muted);
+    assert.equal(themeVars(th)['--st-alert'], c.alert);
+  }
+  assert.match(css, /\.bdot \{[^}]*width: 8px; height: 8px; font-size: 0/, 'the mark is a shape; the glyph is for copy and tests');
+});
