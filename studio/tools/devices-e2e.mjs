@@ -66,7 +66,7 @@ try {
   check('studio connects to the sandbox daemon', await b.waitFor(`window.__twinlet && window.__twinlet.store.state.conn === 'open' && [...window.__twinlet.store.state.devices.values()].some((d) => d.status === 'pending') && window.__twinlet.store.state.devices.has('bench-uno')`, 20000));
   // The pending board's id is the one the daemon gives it (from its hello); it gets "garden-esp" when approved.
   const pid = await ev(`[...window.__twinlet.store.state.devices.values()].find((d) => d.status === 'pending').id`);
-  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true }))`);
+  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true })); localStorage.setItem('twinlet.nav', JSON.stringify({ hintSeen: true }))`);
   await ev(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes.dark)} })`);
   await sleep(1200);
   const total = await ev(`window.__twinlet.store.state.devices.size`);

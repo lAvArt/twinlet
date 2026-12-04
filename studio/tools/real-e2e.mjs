@@ -37,7 +37,7 @@ const status = (dev, cmd) => ev(`document.querySelector('[data-fk="cmd-status:${
 try {
   await b.page('Page.navigate', { url: args.url });
   check('studio connects to the sandbox daemon', await b.waitFor(`window.__twinlet && window.__twinlet.store.state.conn === 'open' && window.__twinlet.store.state.devices.has('bench-board')`, 20000));
-  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true }))`);
+  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true })); localStorage.setItem('twinlet.nav', JSON.stringify({ hintSeen: true }))`);
   // Place the simulated device inside the context so it is an "inside" member; bench-board stays unplaced.
   cli('device', 'place', '--params', JSON.stringify({ device_id: 'desk-climate', position: { lat: 54.9784, lon: -1.6177, height_m: 1 } }));
   await ev(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9784, lon: -1.6177, zoom: 17.5 }, animate: false })`);
@@ -51,6 +51,8 @@ try {
   check('the map highlights the members of the selected context', lit, await ev(`JSON.stringify({ member: document.querySelectorAll('.tw-device.tw-member').length, dimmed: document.querySelectorAll('.tw-device.tw-dimmed').length })`));
   // The context's figures arrive after the selection and push the actions down: wait for the inspector to settle.
   await b.waitFor(`document.querySelectorAll('#inspector .tile').length > 0`, 4000);
+  // ... and for the inspector to have slid fully in (the body's columns ease; a busy SwiftShader frame can hold that up).
+  await b.waitFor(`(() => { const r = document.getElementById('members-add')?.getBoundingClientRect(); return !!r && r.width > 0 && r.right <= innerWidth; })()`, 5000);
   await sleep(400);
   await b.click('#members-add');
   await b.waitFor(`document.getElementById('dlg-pick')?.open`, 3000);

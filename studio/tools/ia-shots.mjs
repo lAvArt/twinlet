@@ -44,7 +44,7 @@ const measure = () => ev(`(() => {
 try {
   await b.page('Page.navigate', { url: args.url });
   check('studio connects to the sandbox daemon', await b.waitFor(`window.__twinlet && window.__twinlet.store.state.conn === 'open' && window.__twinlet.store.state.devices.has('bench-board') && window.__twinlet.store.state.contexts.size > 0`, 20000));
-  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true }))`);
+  await ev(`localStorage.setItem('twinlet.map', JSON.stringify({ style: 'theme', layers: { buildings: true, contexts: true, labels: true }, legend: false, hintSeen: true })); localStorage.setItem('twinlet.nav', JSON.stringify({ hintSeen: true }))`);
   await sleep(1500);
   const firstContext = await ev(`[...window.__twinlet.store.state.contexts.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)))[0].id`);
   const view = async () => { await ev(`window.__twinlet.ctx.map.call('setCamera', { camera: { lat: 54.9725, lon: -1.6150, zoom: 14.6, pitch: 45, bearing: -12 }, animate: false })`); await sleep(300); };
