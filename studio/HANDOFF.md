@@ -68,9 +68,9 @@ assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, libr
   area/model load failure banner with Try again, plan-view note, empty map card (Search a place → `map.search` →
   `map.fetch_area`; Load the demo → `workspace.import {path: "demo", mode: "merge"}` through the approval path;
   offline makes the demo the main action; a strip instead of a card when devices are already placed). Keys N T A
-  1 2 3 S G (Shortcuts sheet + mouse/touchpad note). `ctx.mapChrome` is exposed for tests and tools.
-- **Plan view** (`lib/map-stub.js`, no WebGL): same palette, markers, hatch and label declutter; drag to pan, wheel to
-  zoom (512-px tile zoom convention, like MapLibre); turn and tilt disabled in the toolbar.
+  1 2 3 S G O (Shortcuts sheet + "Moving around the map"). `ctx.mapChrome` is exposed for tests and tools.
+- **Plan view** (`lib/map-stub.js`, no WebGL): same palette, markers, hatch and label declutter; moves and zooms
+  through `studio/map/nav.js` like the 3D view (512-px tile zoom convention, like MapLibre); turn and tilt disabled.
 - **Not in the bridge** (requests M1–M6 in `docs/design/10-requests-UI2.md`): layer visibility and `project` are
   `view.ext` (feature-detected); no stale state or accuracy in `ViewDevice`, so no stale marker or accuracy halo;
   `cameraChanged` only on move end, so the compass catches up when a drag ends.
@@ -351,6 +351,32 @@ with nothing saying why.
   a choice (request S3 makes it a device field).
 
 Not verified: the real board (only pretend boards on pseudo-terminals, `tests/e2e/serial-auto-open.sh`).
+
+## Tenth UI pass (2026-12-04): moving around the map
+
+Owner: "the right click to orbit in viewport is tricky, and on touchpad it doesn't work".
+
+- `studio/map/nav.js` owns navigation for both views (MapLibre's drag, wheel, keyboard and touch handlers are off;
+  double-click zoom stays). Pure, unit-tested parts with the constants at the top (`studio/map/test/nav.test.mjs`):
+  drag action by button/modifier/mode, wheel classification (mouse notch vs touchpad by delta unit, size, fractions,
+  multiples of 120, sideways movement and 200 ms bursts; Ctrl + small step = Chromium's touchpad pinch), two-finger
+  touch (pinch/twist vs two-finger tilt), release velocity and glides, key steps. The DOM half moves the camera
+  through a per-frame adapter (`map/index.js`, `lib/map-stub.js`); pitch 0-70, bearing wraps; a studio camera move
+  (fit, fly-to, zoom buttons) ends a glide; a move by a person still cancels the refit on resize.
+- Toolbar: **Pan | Orbit** (O; Space held = the other for one drag; `twinlet.nav` in localStorage), orbit pad
+  (press = 15° / 10° step, hold = 75°/s / 40°/s, Enter = step). Cursors: grab / orbit (`map/orbit-cursor.svg`).
+  `touch-action: none` and `overscroll-behavior` on the map; no context menu over it.
+- Hint per input and mode, gone 4 s after first use. Shortcuts: "Moving around the map" (drawing + table).
+  Settings › Navigation: drag mode, "Touchpad two-finger scroll: pans | zooms", the last gesture seen (event fields
+  as the browser gave them and the verdict, `lib/mapstyle.js describeGesture`) and a try box (`ext.nav.probe`).
+- `view.ext.nav` (feature-detected, not in the bridge contract): get/set {mode, touchpad}, lastGesture, onGesture,
+  step, hold, stop, probe.
+- Checks: `studio/tools/map-e2e.mjs` drives every input with CDP (mouse buttons and modifiers, wheel deltas as a
+  touchpad and a mouse send them, Ctrl pinch, touch points, keys, the pad, Settings readout, plan view).
+  Screenshots: `studio/tools/map-shots.sh --tag after10 --only nav` → `docs/qa/out/ui/after10-map-nav-*.png`.
+
+Not verified: a real touchpad, mouse or touch screen on Wayland (synthetic events only). The readout in Settings ›
+Navigation is there for that: if a touchpad's scroll is taken for a mouse wheel, it says which rule decided.
 
 ## Stubbed or interim
 

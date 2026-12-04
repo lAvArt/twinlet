@@ -111,7 +111,10 @@ inspector (the map gets the room).
 
 **Map.** The largest area. Toolbar on the right with one icon set (16 px, 1.5 stroke) and a tooltip naming each
 button and its key; Legend moves to a labelled **Legend** button at the bottom left that opens a popover (closed by
-default, remembered); scale bar beside it; first-use hint once.
+default, remembered); scale bar beside it; first-use hint once. Tenth pass: the toolbar column starts with
+**Pan | Orbit** (what a drag does) and has a 2 × 2 orbit pad (turn, tilt) under compass, 2D/3D and fit; the hint
+speaks to the input seen (mouse, touchpad, touch) and goes a few seconds after first use; Settings › Navigation
+holds the drag mode, what a touchpad's two-finger scroll does and a readout of the last gesture.
 
 **Bottom drawer.** Collapsed to a 32 px strip: the tabs **Serial · Sketch · Events** and the active port's state in
 words ("● ttyACM0 open · 115200 · last line 2 s ago", or "No board open"); a tab or ▴ opens it at the height it had.
