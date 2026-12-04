@@ -12,7 +12,10 @@ use common::*;
 use serde_json::{Value, json};
 use twinlet_proto::{ApiError, CallCtx, CancellationToken, Env, ErrorCode, JobSink, LinkHub, PortLease, Service};
 use twinlet_serial::bridge::{BridgeSession, parse_kv};
-use twinlet_serial::{ArduinoMatch, Catalog, SerialService};
+use twinlet_serial::{
+    ArduinoMatch, AutoTarget, Catalog, NO_ANSWER, PState, ProbeSchedule, SerialService, auto_open_setting,
+    auto_retry_delay, probe_delay,
+};
 
 const T: Duration = Duration::from_secs(10);
 
@@ -302,7 +305,8 @@ async fn pty_open_read_cursor_dropped_write_no_reset_and_non_utf8() {
     let v = call(&svc, &hub, "serial.open", json!({"port": port, "adopt": false}))
         .await
         .unwrap();
-    assert_eq!(v["seq"], 1);
+    // Line 1 is the ring's marker of this run; the board's first line will be 2.
+    assert_eq!(v["seq"], 2);
     assert_eq!(v["port"]["state"], "monitor");
     assert_eq!(v["port"]["baud"], 115200);
     assert_eq!(svc.resets(&port), 0, "opening must not reset the board");
@@ -332,14 +336,18 @@ async fn pty_open_read_cursor_dropped_write_no_reset_and_non_utf8() {
     let r = call(&svc, &hub, "serial.read", json!({"port": port, "since_seq": 0}))
         .await
         .unwrap();
-    assert_eq!(texts(&r), vec!["line one", "line two", "temp=\\xFF21"]);
-    assert_eq!(r["next_seq"], 3);
+    assert_eq!(
+        texts(&r),
+        vec!["opened at 115200 baud", "line one", "line two", "temp=\\xFF21"]
+    );
+    assert_eq!(r["lines"][0]["dir"], "info");
+    assert_eq!(r["next_seq"], 4);
     assert_eq!(r["dropped"], 0);
     assert_eq!(r["state"], "monitor");
     // A prompt without newline shows after 200 ms of silence.
     board.print("> ");
     assert!(ring_has(&svc, &port, "> ").await);
-    // Wrap the 5-line ring: lines 1..=3 are lost for a reader at seq 0.
+    // Wrap the 5-line ring: lines 1..=4 are lost for a reader at seq 0.
     for i in 0..4 {
         board.print(&format!("x{i}\n"));
     }
@@ -352,8 +360,8 @@ async fn pty_open_read_cursor_dropped_write_no_reset_and_non_utf8() {
     )
     .await
     .unwrap();
-    assert_eq!(r["dropped"], 3);
-    assert_eq!(r["lines"][0]["seq"], 4);
+    assert_eq!(r["dropped"], 4);
+    assert_eq!(r["lines"][0]["seq"], 5);
     // Write: data plus the line ending reaches the board.
     let w = call(&svc, &hub, "serial.write", json!({"port": port, "data": "LED 1"}))
         .await
@@ -1000,4 +1008,281 @@ async fn notifications_are_contract_shaped() {
         saw_ports |= method == "serial.ports_changed";
     }
     assert!(saw_line && saw_ports);
+}
+
+// ---- automatic opening, deliberate closes, back-off, the challenge schedule -----------------------------------
+
+const ESP_SERIAL: &str = "AA:BB:CC:DD:EE:FF";
+
+fn esp_target(id: &str, bridge: Option<twinlet_proto::model::Bridge>) -> AutoTarget {
+    AutoTarget {
+        device_id: id.into(),
+        name: "Bench board".into(),
+        port: "/dev/ttyACM9".into(),
+        usb: Some(twinlet_proto::model::UsbId {
+            vid: "303a".into(),
+            pid: "1001".into(),
+            serial: Some(ESP_SERIAL.into()),
+            by_id: None,
+        }),
+        baud: None,
+        bridge,
+    }
+}
+
+fn targets(list: Vec<AutoTarget>) -> twinlet_serial::AutoTargets {
+    Arc::new(move || list.clone())
+}
+
+fn port_state(svc: &SerialService, port: &str) -> Option<PState> {
+    svc.entry(port).map(|e| e.lock().state)
+}
+
+#[test]
+fn auto_open_setting_and_retry_delays() {
+    assert!(auto_open_setting(None, true));
+    assert!(!auto_open_setting(None, false));
+    for off in ["0", "false", "OFF", "no"] {
+        assert!(!auto_open_setting(Some(off), true), "{off}");
+    }
+    assert!(auto_open_setting(Some("1"), false), "the variable wins over the file");
+    assert!(auto_open_setting(Some(""), true));
+    let d: Vec<u64> = (1..=8).map(|n| auto_retry_delay(n).as_secs()).collect();
+    assert_eq!(d, vec![2, 4, 8, 16, 32, 60, 60, 60]);
+}
+
+#[test]
+fn challenge_schedule_backs_off_after_ten_tries() {
+    let gaps: Vec<u64> = (1..=12).map(|n| probe_delay(n).as_secs()).collect();
+    assert_eq!(gaps, vec![2, 2, 2, 2, 10, 10, 10, 10, 10, 60, 60, 60]);
+    // Tries 1-5 fall in the protocol's first 10 s; the 10th comes about a minute after opening.
+    let mut at = Vec::new();
+    let mut t = 0;
+    for n in 1..=10 {
+        at.push(t);
+        t += probe_delay(n).as_secs();
+    }
+    assert_eq!(at, vec![0, 2, 4, 6, 8, 18, 28, 38, 48, 58]);
+    let text = ProbeSchedule::STANDARD.no_answer_text();
+    assert!(text.starts_with(NO_ANSWER), "{text}");
+    assert!(text.contains("after 10 tries") && text.contains("every minute") && text.contains("reset button"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_registered_board_is_opened_when_plugged_in_without_reset_and_comes_online() {
+    let sys = FakeSys::new();
+    let mut board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let (svc, _h) = service(&sys, Arc::new(RecordingRunner::default()));
+    svc.set_auto_targets(targets(vec![esp_target("bench-board", None)]));
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    // Nothing plugged in: nothing happens.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(*hub.attaches.lock().unwrap(), 0);
+    // Plugged in (under another node name than the record's): opened by itself.
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    assert!(ring_has(&svc, &port, "opened automatically at 115200 baud").await);
+    assert_eq!(port_state(&svc, &port), Some(PState::Open));
+    let mut s = hub.session(1, T).await;
+    assert_eq!(s.meta.kind, twinlet_proto::TransportKind::Serial);
+    let ch = r#"{"t":"challenge","v":1,"nonce":"000102030405060708090a0b0c0d0e0f"}"#;
+    s.to_device.send(ch.into()).await.unwrap();
+    assert_eq!(board.read_line(T).await.as_deref(), Some(ch));
+    let hello =
+        r#"{"t":"hello","v":1,"uid":"esp32-c6-bench","id":"bench-board","fw":{"name":"cue-light","ver":"0.1.0"}}"#;
+    board.print(&format!("{hello}\n"));
+    let got = tokio::time::timeout(T, s.from_device.recv()).await.unwrap().unwrap();
+    assert_eq!(got, hello);
+    assert!(
+        until(T, || svc.ports().ports[0].state
+            == twinlet_proto::model::SerialPortState::Device)
+        .await
+    );
+    assert_eq!(svc.resets(&port), 0, "opening by itself must never reset the board");
+    // Opened once, not again on every poll.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(*hub.attaches.lock().unwrap(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bridge_board_is_reopened_with_its_bridge() {
+    let sys = FakeSys::new();
+    let board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let (svc, _h) = service(&sys, Arc::new(RecordingRunner::default()));
+    svc.set_auto_targets(targets(vec![esp_target(
+        "printer",
+        Some(bridge(json!({"format": "kv"}))),
+    )]));
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    let s = hub.session(1, T).await;
+    assert_eq!(s.meta.kind, twinlet_proto::TransportKind::Bridge);
+    assert!(ring_has(&svc, &port, "opened automatically").await);
+    assert!(
+        until(T, || svc
+            .entry(&port)
+            .is_some_and(|e| e.lock().mode == twinlet_serial::Mode::Bridge))
+        .await
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_a_person_closed_stays_closed_until_they_open_it() {
+    let sys = FakeSys::new();
+    let board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let home = tempfile::tempdir().unwrap();
+    let env = Arc::new(Env::for_test(home.path()));
+    let svc = SerialService::with_options(env.clone(), options(&sys, Arc::new(RecordingRunner::default())));
+    svc.set_auto_targets(targets(vec![esp_target("bench-board", None)]));
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    assert!(until(T, || port_state(&svc, &port) == Some(PState::Open)).await);
+    // A person closes it: remembered, also across a restart of the service.
+    call(&svc, &hub, "serial.close", json!({"port": port})).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(port_state(&svc, &port), Some(PState::Closed));
+    assert!(svc.closed_by_person(&port));
+    let again = SerialService::with_options(env.clone(), options(&sys, Arc::new(RecordingRunner::default())));
+    assert_eq!(
+        again.serial_state().closed.into_iter().collect::<Vec<_>>(),
+        vec![format!("303a:1001:{ESP_SERIAL}")]
+    );
+    drop(again);
+    // Unplugged and plugged in again: still closed.
+    sys.remove("ttyACM0", "3-1");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(port_state(&svc, &port), Some(PState::Closed));
+    // The person opens it: forgotten. A close Twinlet makes for itself (not a person's) is not remembered.
+    call(&svc, &hub, "serial.open", json!({"port": port})).await.unwrap();
+    assert!(!svc.closed_by_person(&port));
+    svc.close(twinlet_proto::api::SerialCloseParams { port: port.clone() })
+        .await
+        .unwrap();
+    assert!(ring_has(&svc, &port, "opened automatically").await);
+    assert!(until(T, || port_state(&svc, &port) == Some(PState::Open)).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_opening_backs_off_while_the_port_is_refused_and_recovers() {
+    use std::os::unix::fs::PermissionsExt;
+    let sys = FakeSys::new();
+    let board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let (svc, _h) = service(&sys, Arc::new(RecordingRunner::default()));
+    svc.set_auto_targets(targets(vec![esp_target("bench-board", None)]));
+    let before = std::fs::metadata(&board.slave_path).unwrap().permissions();
+    std::fs::set_permissions(&board.slave_path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    assert!(until(T, || svc.auto_attempts(&port).0 == 1).await);
+    let (_, err) = svc.auto_attempts(&port);
+    assert!(err.unwrap_or_default().contains("ttyACM0"));
+    // Polled every 100 ms, but the next try waits 2 s.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(svc.auto_attempts(&port).0, 1);
+    assert!(until(Duration::from_secs(4), || svc.auto_attempts(&port).0 == 2).await);
+    // Access is fixed (the rule arrives): opened on the next try, the failures are forgotten.
+    std::fs::set_permissions(&board.slave_path, before).unwrap();
+    assert!(until(Duration::from_secs(8), || port_state(&svc, &port) == Some(PState::Open)).await);
+    assert_eq!(svc.auto_attempts(&port).0, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_opening_can_be_turned_off() {
+    let sys = FakeSys::new();
+    let board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let home = tempfile::tempdir().unwrap();
+    let env = Arc::new(Env::for_test(home.path()));
+    let svc = SerialService::with_options(env.clone(), options(&sys, Arc::new(RecordingRunner::default())));
+    svc.set_auto_open(false);
+    svc.set_auto_targets(targets(vec![esp_target("bench-board", None)]));
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(port_state(&svc, &port).is_none_or(|s| s == PState::Closed));
+    assert_eq!(*hub.attaches.lock().unwrap(), 0);
+    let file: Value =
+        serde_json::from_slice(&std::fs::read(env.paths.config_dir.join("serial-state.json")).unwrap()).unwrap();
+    assert_eq!(file["auto_open"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_remembered_board_choice_is_opened_too() {
+    let sys = FakeSys::new();
+    let board = Board::new();
+    let hub = Arc::new(FakeHub::default());
+    let (svc, _h) = service(&sys, Arc::new(RecordingRunner::default()));
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    call(
+        &svc,
+        &hub,
+        "serial.set_board",
+        json!({"port": port, "fqbn": "esp32:esp32:esp32c6"}),
+    )
+    .await
+    .unwrap();
+    svc.start(&ctx(hub.clone())).await.unwrap();
+    assert!(ring_has(&svc, &port, "opened automatically").await);
+}
+
+fn fast_probe() -> ProbeSchedule {
+    ProbeSchedule {
+        fast: Duration::from_millis(40),
+        fast_tries: 5,
+        mid: Duration::from_millis(80),
+        mid_until: 10,
+        slow: Duration::from_secs(3),
+        quiet: Duration::from_millis(400),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_board_gets_ten_challenges_then_a_slow_probe_and_a_reset_wakes_it() {
+    let sys = FakeSys::new();
+    let mut board = Board::new();
+    let port = sys.add(&esp_spec("ttyACM0", ESP_SERIAL, "3-1"), &board.slave_path);
+    let hub = Arc::new(FakeHub::default());
+    let mut opts = options(&sys, Arc::new(RecordingRunner::default()));
+    opts.probe = fast_probe();
+    let (svc, _h) = service_with(&sys, opts);
+    call(&svc, &hub, "serial.open", json!({"port": port})).await.unwrap();
+    let mut s = hub.session(1, T).await;
+    let ch = r#"{"t":"challenge","v":1,"nonce":"0f0102030405060708090a0b0c0d0e0f"}"#;
+    // The hub sends one challenge; the broker repeats it.
+    s.to_device.send(ch.into()).await.unwrap();
+    for i in 0..10 {
+        assert_eq!(board.read_line(T).await.as_deref(), Some(ch), "try {}", i + 1);
+    }
+    assert!(ring_has(&svc, &port, NO_ANSWER).await);
+    // What went to the board, from the ring (a pty read with nothing to read can block the test's thread).
+    let count = |pred: &dyn Fn(&str) -> bool| {
+        svc.entry(&port)
+            .unwrap()
+            .lock()
+            .ring
+            .iter()
+            .filter(|l| pred(&l.text))
+            .count()
+    };
+    // Slowed down: nothing for a while.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(count(&|t| t == ch), 10, "ten tries, no doubles");
+    assert_eq!(count(&|t| t.starts_with(NO_ANSWER)), 1, "the note is written once");
+    // The board restarts (its reset button) and prints: asked again at once, fast.
+    board.print("ESP-ROM:esp32c6-20220919\n");
+    assert!(until(Duration::from_millis(500), || count(&|t| t == ch) >= 12).await);
+    // A hello stops the probe.
+    board.print(
+        "{\"t\":\"hello\",\"v\":1,\"uid\":\"esp32-c6-bench\",\"fw\":{\"name\":\"cue-light\",\"ver\":\"0.1.0\"}}\n",
+    );
+    assert!(tokio::time::timeout(T, s.from_device.recv()).await.unwrap().is_some());
+    let after_hello = count(&|t| t == ch);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(count(&|t| t == ch), after_hello, "no challenge after the hello");
+    drop(board);
 }

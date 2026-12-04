@@ -460,6 +460,49 @@ async fn serial_trusted_unknown_uid_is_auto_registered() {
 }
 
 #[tokio::test]
+async fn serial_sessions_get_one_challenge_and_registered_boards_become_auto_open_targets() {
+    let t = start("", |_| {}).await;
+    let mut end = t.daemon.hub().attach(serial_meta(TransportKind::Serial, None));
+    let c: Value = serde_json::from_str(&end.from_host.recv().await.unwrap()).unwrap();
+    assert_eq!(c["t"], "challenge");
+    // The port broker repeats the challenge on serial; the hub never does (the board would get doubles).
+    assert!(
+        tokio::time::timeout(Duration::from_millis(2500), end.from_host.recv())
+            .await
+            .is_err(),
+        "the hub repeated the challenge"
+    );
+    end.to_host
+        .send(
+            r#"{"t":"hello","v":1,"uid":"esp32-c6-bench","id":"bench-board","fw":{"name":"cue-light","ver":"0.1.0"}}"#
+                .into(),
+        )
+        .await
+        .unwrap();
+    let w: Value = serde_json::from_str(&end.from_host.recv().await.unwrap()).unwrap();
+    assert_eq!(w["state"], "approved");
+    // A simulator is never a target; the serial board is, with its adapter's identity.
+    t.cli()
+        .await
+        .call(
+            "sim.create",
+            json!({"preset": "climate", "id": "sim-c", "start": false}),
+        )
+        .await
+        .unwrap();
+    let targets = twinlet_daemon::serial_auto_targets(&t.daemon.core);
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert_eq!(targets[0].device_id, "bench-board");
+    assert_eq!(targets[0].port, "/dev/ttyFAKE0");
+    assert_eq!(targets[0].baud, Some(115_200));
+    assert_eq!(
+        targets[0].usb.as_ref().and_then(|u| u.by_id.as_deref()),
+        Some("usb-1a86_USB_Serial-if00-port0")
+    );
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
 async fn bridge_client_yields_a_device_with_bridge() {
     let t = start("", |_| {}).await;
     let bridge = Bridge {

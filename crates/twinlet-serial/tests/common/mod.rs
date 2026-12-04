@@ -290,6 +290,7 @@ pub fn options(sys: &FakeSys, runner: Arc<dyn CommandRunner>) -> Options {
         adopt_wait: Duration::from_millis(1500),
         ring_lines: 5000,
         banner_wait: Duration::from_millis(500),
+        probe: twinlet_serial::ProbeSchedule::STANDARD,
     }
 }
 

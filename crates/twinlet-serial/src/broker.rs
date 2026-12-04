@@ -30,10 +30,80 @@ use crate::tty::{OpenError, Tty};
 
 /// How often the serial-line notifications of one port are flushed (at most 20 per second).
 const BATCH: Duration = Duration::from_millis(50);
-/// Handshake repetition: every 2 s for the first 10 s, then every 30 s (`02-protocols.md` § Serial transport).
-const CHALLENGE_FAST: Duration = Duration::from_secs(2);
-const CHALLENGE_FAST_FOR: Duration = Duration::from_secs(10);
-const CHALLENGE_SLOW: Duration = Duration::from_secs(30);
+/// How the broker repeats the protocol's `challenge` on a serial port until a `hello` arrives. The broker is the
+/// only one that repeats on serial (the hub sends one challenge per session), so the board never gets doubles.
+///
+/// Tries 1–5 come every `fast` (2 s: the protocol's first 10 s), tries 6–10 every `mid` (10 s), then one every
+/// `slow` (60 s) for as long as the port stays open. After the 10th unanswered try one Info line beginning
+/// [`NO_ANSWER`] says so. A board that wakes up (prints after `quiet` of silence, e.g. after its reset button) gets
+/// the fast tries again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProbeSchedule {
+    /// Gap after each of the first `fast_tries` tries.
+    pub fast: Duration,
+    /// How many tries are fast.
+    pub fast_tries: u32,
+    /// Gap after the following tries up to `mid_until`.
+    pub mid: Duration,
+    /// The try after which the probe slows down for good (and the "no answer" line is written).
+    pub mid_until: u32,
+    /// Gap once slowed down.
+    pub slow: Duration,
+    /// Received silence after which a printed line counts as the board waking up.
+    pub quiet: Duration,
+}
+
+impl ProbeSchedule {
+    /// Production values.
+    pub const STANDARD: ProbeSchedule = ProbeSchedule {
+        fast: Duration::from_secs(2),
+        fast_tries: 5,
+        mid: Duration::from_secs(10),
+        mid_until: 10,
+        slow: Duration::from_secs(60),
+        quiet: Duration::from_secs(10),
+    };
+
+    /// The gap before the next try, after `sent` tries (1-based).
+    pub fn delay_after(&self, sent: u32) -> Duration {
+        if sent < self.fast_tries {
+            self.fast
+        } else if sent < self.mid_until {
+            self.mid
+        } else {
+            self.slow
+        }
+    }
+
+    /// The Info line written once after the last mid-phase try.
+    pub fn no_answer_text(&self) -> String {
+        let every = match self.slow.as_secs() {
+            60 => "every minute".to_string(),
+            s if s >= 120 && s % 60 == 0 => format!("every {} minutes", s / 60),
+            s if s >= 1 => format!("every {s} s"),
+            _ => format!("every {} ms", self.slow.as_millis()),
+        };
+        format!(
+            "{NO_ANSWER} after {} tries; still listening and asking again {every}. Connected over USB but the board \
+             isn't answering: it may be in its boot loader, running other firmware, or hung. Try its reset button.",
+            self.mid_until
+        )
+    }
+}
+
+impl Default for ProbeSchedule {
+    fn default() -> Self {
+        ProbeSchedule::STANDARD
+    }
+}
+
+/// [`ProbeSchedule::STANDARD`]'s gap after `sent` tries.
+pub fn probe_delay(sent: u32) -> Duration {
+    ProbeSchedule::STANDARD.delay_after(sent)
+}
+
+/// How the "no answer" Info line begins (the studio and the panel key on it).
+pub const NO_ANSWER: &str = "no answer from the board";
 
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> i64 {
@@ -264,15 +334,14 @@ pub struct Ctx {
     pub away_poll: Duration,
     /// Called on any state change (ports_changed).
     pub on_change: Arc<dyn Fn() + Send + Sync>,
+    /// Challenge repetition.
+    pub probe: ProbeSchedule,
 }
 
 enum Session {
     Tlp {
         end: LinkEnd,
         last_challenge: Option<String>,
-        /// Challenges the hub sent in this session. From the second one on the hub repeats by itself (the daemon
-        /// does), so the broker stops repeating and the board does not get each challenge twice.
-        host_challenges: u32,
     },
     Bridge {
         end: LinkEnd,
@@ -302,29 +371,60 @@ async fn read_tty(t: &Option<Tty>, buf: &mut [u8]) -> std::io::Result<usize> {
     }
 }
 
-#[derive(Default)]
+/// The challenge timer of one port.
 struct Schedule {
-    started: Option<Instant>,
+    probe: ProbeSchedule,
     next: Option<Instant>,
+    /// Challenges written in this run.
+    sent: u32,
+    /// The "no answer" line was written in this run.
+    noted: bool,
 }
 
 impl Schedule {
+    fn new(probe: ProbeSchedule) -> Schedule {
+        Schedule {
+            probe,
+            next: None,
+            sent: 0,
+            noted: false,
+        }
+    }
+    /// A fresh run: the first try comes from the hub (or this timer after `fast`).
     fn start(&mut self, now: Instant) {
-        self.started = Some(now);
-        self.next = Some(now + CHALLENGE_FAST);
+        self.sent = 0;
+        self.noted = false;
+        self.next = Some(now + self.probe.fast);
     }
     fn stop(&mut self) {
-        self.started = None;
+        self.sent = 0;
+        self.noted = false;
         self.next = None;
     }
+    fn running(&self) -> bool {
+        self.next.is_some()
+    }
+    /// A challenge was written. Returns true when it was the last mid-phase try (write the "no answer" line).
+    fn sent_one(&mut self, now: Instant) -> bool {
+        self.sent += 1;
+        self.next = Some(now + self.probe.delay_after(self.sent));
+        if self.sent >= self.probe.mid_until && !self.noted {
+            self.noted = true;
+            return true;
+        }
+        false
+    }
+    /// The board woke up: fast tries again, the next one shortly.
+    fn rearm(&mut self, now: Instant) {
+        self.sent = 0;
+        self.noted = false;
+        self.next = Some(now + self.probe.fast / 2);
+    }
+    /// Time for the timer's action? (The action sets the next time; by default look again after `fast`.)
     fn due(&mut self, now: Instant) -> bool {
-        match (self.next, self.started) {
-            (Some(n), Some(s)) if n <= now => {
-                self.next = Some(if now.duration_since(s) < CHALLENGE_FAST_FOR {
-                    now + CHALLENGE_FAST
-                } else {
-                    now + CHALLENGE_SLOW
-                });
+        match self.next {
+            Some(n) if n <= now => {
+                self.next = Some(now + self.probe.fast);
                 true
             }
             _ => false,
@@ -352,13 +452,15 @@ pub fn open_tty(root: &SysRoot, path: &str, baud: u32) -> Result<Tty, ApiError> 
 
 /// The actor of one port. Runs until the port is closed for good.
 pub async fn run(ctx: Arc<Ctx>, shared: Arc<PortShared>, tty: Tty, mut rx: mpsc::UnboundedReceiver<Cmd>) {
+    let probe = ctx.probe;
     let mut a = Actor {
         ctx,
         shared,
         tty: Some(tty),
         splitter: LineSplitter::new(),
         session: None,
-        sched: Schedule::default(),
+        sched: Schedule::new(probe),
+        last_rx: None,
         batch: Vec::new(),
         batch_due: None,
         parked: None,
@@ -443,6 +545,8 @@ struct Actor {
     batch_due: Option<Instant>,
     /// A bridge whose hub session ended; re-attached on the next schedule tick (never in a tight loop).
     parked: Option<Box<BridgeSession>>,
+    /// When the last line arrived (since the port was opened or came back).
+    last_rx: Option<Instant>,
 }
 
 impl Actor {
@@ -469,7 +573,6 @@ impl Actor {
         self.session = Some(Session::Tlp {
             end,
             last_challenge: None,
-            host_challenges: 0,
         });
         {
             let mut d = self.shared.lock();
@@ -582,6 +685,20 @@ impl Actor {
 
     async fn on_rx_line(&mut self, text: String) {
         let ts = now_ms();
+        let now = Instant::now();
+        let woke = self
+            .last_rx
+            .is_none_or(|t| now.duration_since(t) >= self.ctx.probe.quiet);
+        self.last_rx = Some(now);
+        if woke
+            && matches!(self.session, Some(Session::Tlp { .. }))
+            && self.sched.running()
+            && self.sched.sent >= self.ctx.probe.fast_tries
+            && self.shared.lock().hello.is_none()
+        {
+            // The board printed after a silence (its reset button, a restart): ask again soon and fast.
+            self.sched.rearm(now);
+        }
         self.push_line(SerialLineDir::Rx, text.clone());
         let banner = {
             let cat = self.ctx.catalog.read().unwrap_or_else(|e| e.into_inner()).clone();
@@ -654,15 +771,12 @@ impl Actor {
 
     async fn on_host(&mut self, line: String) {
         match &mut self.session {
-            Some(Session::Tlp {
-                last_challenge,
-                host_challenges,
-                ..
-            }) => {
+            Some(Session::Tlp { last_challenge, .. }) => {
+                let mut challenge = false;
                 match tlp::decode_line(&line) {
                     Ok(Message::Challenge(_)) => {
                         *last_challenge = Some(line.clone());
-                        *host_challenges += 1;
+                        challenge = true;
                     }
                     Ok(Message::Welcome(w)) => {
                         let mut d = self.shared.lock();
@@ -674,6 +788,9 @@ impl Actor {
                 let mut bytes = line.clone().into_bytes();
                 bytes.push(b'\n');
                 let _ = self.write_port(&bytes, line).await;
+                if challenge && self.shared.lock().hello.is_none() {
+                    self.challenge_sent();
+                }
             }
             Some(Session::Bridge { bs, .. }) => {
                 let (to_host, to_port) = bs.on_host_line(&line);
@@ -718,6 +835,15 @@ impl Actor {
         }
     }
 
+    /// Count a challenge written to the board; write the "no answer" line once when the probe slows down.
+    fn challenge_sent(&mut self) {
+        if self.sched.sent_one(Instant::now()) {
+            let text = self.ctx.probe.no_answer_text();
+            self.info(&text);
+            (self.ctx.on_change)();
+        }
+    }
+
     async fn on_timer(&mut self) {
         let now = Instant::now();
         if let Some(raw) = self.splitter.flush_idle(now) {
@@ -730,14 +856,15 @@ impl Actor {
             match &self.session {
                 Some(Session::Tlp {
                     last_challenge: Some(c),
-                    host_challenges,
                     ..
-                }) if *host_challenges < 2 => {
+                }) => {
                     let c = c.clone();
                     let mut bytes = c.clone().into_bytes();
                     bytes.push(b'\n');
                     let _ = self.write_port(&bytes, c).await;
+                    self.challenge_sent();
                 }
+                // The hub has not sent its challenge yet: look again shortly (`due` set the next time).
                 Some(Session::Tlp { .. }) => {}
                 Some(Session::Bridge { .. }) => self.sched.stop(),
                 None if self.parked.is_some() => {
@@ -752,7 +879,6 @@ impl Actor {
                         self.session = Some(Session::Tlp {
                             end,
                             last_challenge: None,
-                            host_challenges: 0,
                         });
                         self.shared.lock().mode = Mode::Tlp;
                     } else {
@@ -812,6 +938,9 @@ impl Actor {
                         let mut bytes = c.clone().into_bytes();
                         bytes.push(b'\n');
                         let _ = self.write_port(&bytes, c).await;
+                        if self.shared.lock().hello.is_none() {
+                            self.challenge_sent();
+                        }
                     }
                     Some(Session::Tlp { .. }) => {}
                     _ => {
@@ -928,6 +1057,7 @@ impl Actor {
                                 moved
                             };
                             self.tty = Some(t);
+                            self.last_rx = None;
                             let marker = match (after_upload, moved) {
                                 (true, false) => "reopened".to_string(),
                                 (true, true) => format!("reopened as {}", p.path),

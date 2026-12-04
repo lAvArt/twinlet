@@ -314,6 +314,12 @@ pub async fn main(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Registered boards are opened by the broker as soon as their adapter is present (now, and whenever it is
+    // plugged in), unless a person closed them.
+    let weak = Arc::downgrade(&daemon.core);
+    serial.set_auto_targets(Arc::new(move || {
+        weak.upgrade().map(|c| serial_auto_targets(&c)).unwrap_or_default()
+    }));
     tracing::info!(
         "twinlet daemon {} running (devices on port {})",
         twinlet_proto::VERSION,
@@ -333,6 +339,28 @@ pub async fn main(args: Vec<String>) -> ExitCode {
     tracing::info!("stopping");
     daemon.shutdown().await;
     ExitCode::SUCCESS
+}
+
+/// The registered, approved, real boards with a serial transport: what the port broker opens by itself when
+/// their adapter is plugged in.
+pub fn serial_auto_targets(core: &Core) -> Vec<twinlet_serial::AutoTarget> {
+    core.store
+        .device_list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| !d.simulated && d.approved)
+        .filter_map(|d| match d.transport {
+            Transport::Serial(t) => Some(twinlet_serial::AutoTarget {
+                device_id: d.id,
+                name: d.name,
+                port: t.port,
+                usb: t.usb,
+                baud: t.baud.and_then(|b| u32::try_from(b).ok()),
+                bridge: d.bridge,
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `twinlet daemon --stop`: SIGTERM to the pid in the lock file, if that daemon holds the lock.

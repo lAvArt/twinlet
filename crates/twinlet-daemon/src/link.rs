@@ -381,9 +381,10 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
     if !wire.send(&challenge).await {
         return;
     }
+    // Serial: one challenge per session; the port broker repeats it on its own schedule (it knows when the board
+    // prints, restarts or comes back) and the session has no hello deadline.
     let serial = matches!(meta.kind, TransportKind::Serial);
     let started = Instant::now();
-    let mut repeat = tokio::time::interval_at(Instant::now() + Duration::from_secs(2), Duration::from_secs(2));
     let mut bad = BadLines::default();
 
     // Phase 1: wait for hello.
@@ -406,13 +407,6 @@ async fn run_session(core: Arc<Core>, meta: TransportMeta, mut rx: mpsc::Receive
                             return;
                         }
                     }
-                }
-            }
-            _ = repeat.tick(), if serial => {
-                // Serial: repeat every 2 s for 10 s, then every 30 s, until a hello arrives.
-                let due = started.elapsed() < Duration::from_secs(10) || started.elapsed().as_secs() % 30 < 2;
-                if due && !wire.send(&challenge).await {
-                    return;
                 }
             }
             _ = tokio::time::sleep_until(deadline), if !serial => {

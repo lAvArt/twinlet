@@ -25,25 +25,26 @@ pub mod ring;
 pub mod sysfs;
 pub mod tty;
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use twinlet_proto::api::{
     Notification, SERIAL_SERVICE_METHODS, SerialAdoptParams, SerialAdoptResult, SerialAdoptResultMode,
-    SerialCloseParams, SerialCloseResult, SerialOpenParams, SerialOpenParamsLineEnding, SerialOpenResult,
-    SerialPortsChangedNotification, SerialPortsParams, SerialPortsResult, SerialPortsResultAccess, SerialReadParams,
-    SerialReadResult, SerialReadResultState, SerialRequestAccessDone, SerialRequestAccessDoneAccess,
+    SerialCloseParams, SerialCloseResult, SerialLineNotification, SerialOpenParams, SerialOpenParamsLineEnding,
+    SerialOpenResult, SerialPortsChangedNotification, SerialPortsParams, SerialPortsResult, SerialPortsResultAccess,
+    SerialReadParams, SerialReadResult, SerialReadResultState, SerialRequestAccessDone, SerialRequestAccessDoneAccess,
     SerialRequestAccessParams, SerialRequestAccessParamsMethod, SerialSetBoardParams, SerialSetBoardResult,
     SerialWriteDone, SerialWriteParams, method,
 };
 use twinlet_proto::model::{
-    CommandDecl, Device, DeviceKind, DeviceStatus, Firmware, MetricDecl, MetricKind, SerialPort, SerialPortAccess,
-    SerialPortCandidatesItem, SerialPortState, Transport, TransportSerial,
+    Bridge, CommandDecl, Device, DeviceKind, DeviceStatus, Firmware, MetricDecl, MetricKind, SerialLineDir, SerialPort,
+    SerialPortAccess, SerialPortCandidatesItem, SerialPortState, Transport, TransportSerial, UsbId,
 };
 use twinlet_proto::service::{NOTIFICATION_CAPACITY, typed};
 use twinlet_proto::{
@@ -52,7 +53,7 @@ use twinlet_proto::{
 };
 
 pub use access::{CommandRunner, SystemRunner};
-pub use broker::{LineEnding, Mode, PState, PortShared};
+pub use broker::{LineEnding, Mode, NO_ANSWER, PState, PortShared, ProbeSchedule, probe_delay};
 pub use catalog::{ArduinoMatch, Candidate, Catalog, CatalogInfo};
 pub use sysfs::{Identity, RawPort, SysRoot};
 
@@ -84,6 +85,8 @@ pub struct Options {
     pub ring_lines: usize,
     /// How long `board_identify` with `probe: reset` listens for a ROM banner.
     pub banner_wait: Duration,
+    /// How the protocol's challenge is repeated on a port until the board answers.
+    pub probe: ProbeSchedule,
 }
 
 impl Options {
@@ -99,8 +102,99 @@ impl Options {
             adopt_wait: Duration::from_secs(3),
             ring_lines: p["ring_lines"].as_u64().unwrap_or(5000) as usize,
             banner_wait: Duration::from_secs(4),
+            probe: ProbeSchedule::STANDARD,
         }
     }
+}
+
+/// A registered board the broker opens by itself when its adapter is plugged in (`02-protocols.md`: the serial
+/// transport is opened "when a registered serial device's adapter is plugged in"). The daemon lists them from its
+/// registry ([`SerialService::set_auto_targets`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AutoTarget {
+    /// The device's id.
+    pub device_id: String,
+    /// Its name.
+    pub name: String,
+    /// The port it was last seen on.
+    pub port: String,
+    /// The adapter's USB identity, when known.
+    pub usb: Option<UsbId>,
+    /// Speed (default when absent).
+    pub baud: Option<u32>,
+    /// A board that only prints: the bridge it was adopted with.
+    pub bridge: Option<Bridge>,
+}
+
+impl AutoTarget {
+    /// Is `raw` this board's adapter? With a USB serial number: same vendor, product and serial; else the same
+    /// by-id name; else (no USB identity on record) the same node path.
+    pub fn matches(&self, raw: &RawPort) -> bool {
+        match (&self.usb, &raw.usb) {
+            (Some(t), Some(r)) if t.serial.is_some() => t.vid == r.vid && t.pid == r.pid && t.serial == r.serial,
+            (Some(t), Some(r)) if t.by_id.is_some() => t.by_id == r.by_id,
+            (Some(t), _) if t.serial.is_some() || t.by_id.is_some() => false,
+            _ => raw.path == self.port,
+        }
+    }
+}
+
+/// Lists the boards to open automatically (the daemon's registry).
+pub type AutoTargets = Arc<dyn Fn() -> Vec<AutoTarget> + Send + Sync>;
+
+/// `<config>/serial-state.json`: whether boards are opened automatically, and the adapters a person closed.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SerialState {
+    /// Open registered boards (and boards with a remembered choice) when they are plugged in.
+    #[serde(default = "yes")]
+    pub auto_open: bool,
+    /// Adapter keys a person closed deliberately: not opened again until a person opens them.
+    #[serde(default)]
+    pub closed: BTreeSet<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for SerialState {
+    fn default() -> Self {
+        SerialState {
+            auto_open: true,
+            closed: BTreeSet::new(),
+        }
+    }
+}
+
+/// The auto-open setting: `TWINLET_SERIAL_AUTO_OPEN` wins when set (`0`, `false`, `off`, `no` = off; anything else
+/// = on), else the state file's `auto_open`.
+pub fn auto_open_setting(env: Option<&str>, file: bool) -> bool {
+    match env.map(|v| v.trim().to_ascii_lowercase()) {
+        Some(v) if !v.is_empty() => !matches!(v.as_str(), "0" | "false" | "off" | "no"),
+        _ => file,
+    }
+}
+
+/// Failed automatic opens of one adapter.
+#[derive(Debug, Clone)]
+struct Backoff {
+    attempts: u32,
+    next: Instant,
+    last_error: String,
+}
+
+/// Gap before the next automatic try after `attempts` failures: 2, 4, 8, 16, 32, then 60 s.
+pub fn auto_retry_delay(attempts: u32) -> Duration {
+    Duration::from_secs(2u64.saturating_pow(attempts.min(6)).min(60))
+}
+
+/// Who opens a port (the ring's marker says which).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// A person or an agent (`serial.open`, `serial.adopt`), or Twinlet on their behalf (identify, flashing).
+    Asked,
+    /// The broker, because a registered board was plugged in.
+    Auto,
 }
 
 /// The default baud (`serial.default_baud`).
@@ -122,6 +216,10 @@ pub struct SerialService {
     poller: AtomicBool,
     last_emitted: Mutex<Option<Value>>,
     me: Mutex<Weak<SerialService>>,
+    targets: Mutex<Option<AutoTargets>>,
+    state: Mutex<SerialState>,
+    backoff: Mutex<HashMap<String, Backoff>>,
+    opening: Mutex<HashSet<String>>,
 }
 
 static REGISTRY: Mutex<Vec<(usize, Weak<SerialService>)>> = Mutex::new(Vec::new());
@@ -159,6 +257,11 @@ pub struct Identification {
     pub evidence: Vec<String>,
 }
 
+/// The key auto-open state (back-off, a person's close) is kept under: the board key, else the node path.
+fn auto_key(raw: &RawPort) -> String {
+    board_key(raw).unwrap_or_else(|| raw.path.clone())
+}
+
 /// The key a board choice is kept under: vid:pid plus the USB serial number, or the physical USB position
 /// when the adapter has no serial number. `None` for a tty without a USB ancestor.
 fn board_key(raw: &RawPort) -> Option<String> {
@@ -179,6 +282,10 @@ impl SerialService {
     pub fn with_options(env: Arc<Env>, opts: Options) -> Arc<SerialService> {
         let (cat, info) = Catalog::load(&env.paths);
         let (tx, _) = broadcast::channel(NOTIFICATION_CAPACITY);
+        let state = std::fs::read(env.paths.config_dir.join("serial-state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let s = Arc::new(SerialService {
             env,
             opts,
@@ -190,6 +297,10 @@ impl SerialService {
             poller: AtomicBool::new(false),
             last_emitted: Mutex::new(None),
             me: Mutex::new(Weak::new()),
+            targets: Mutex::new(None),
+            state: Mutex::new(state),
+            backoff: Mutex::new(HashMap::new()),
+            opening: Mutex::new(HashSet::new()),
         });
         *s.me.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&s);
         let addr = Arc::as_ptr(&s) as *const () as usize;
@@ -249,6 +360,7 @@ impl SerialService {
                     s.emit_ports_changed();
                 }
             }),
+            probe: self.opts.probe,
         })
     }
 
@@ -492,6 +604,7 @@ impl SerialService {
                 tokio::time::sleep(poll).await;
                 let Some(s) = weak.upgrade() else { break };
                 s.poll_once();
+                s.auto_scan();
             }
         });
     }
@@ -523,6 +636,10 @@ impl SerialService {
 
     /// `serial.open`.
     pub async fn open(&self, p: SerialOpenParams) -> Result<SerialOpenResult, ApiError> {
+        self.open_how(p, How::Asked).await
+    }
+
+    async fn open_how(&self, p: SerialOpenParams, how: How) -> Result<SerialOpenResult, ApiError> {
         let path = self.resolve(&p.port);
         let baud = p.baud.unwrap_or(default_baud() as i64);
         if !(300..=4_000_000).contains(&baud) {
@@ -616,6 +733,14 @@ impl SerialService {
             d.welcomed = false;
             d.device_id = None;
         }
+        // The ring's marker of a new run (the studio and the panel start their connection state here).
+        self.push_info(
+            &shared,
+            &match how {
+                How::Asked => format!("opened at {baud} baud"),
+                How::Auto => format!("opened automatically at {baud} baud"),
+            },
+        );
         let seq = shared.lock().ring.next_seq();
         let (tx, rx) = mpsc::unbounded_channel();
         *shared.cmd.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
@@ -631,6 +756,227 @@ impl SerialService {
             port: self.describe(&raw, false),
             seq,
         })
+    }
+
+    /// Push an Info line into a port's ring and tell subscribers (outside the actor).
+    fn push_info(&self, e: &Arc<PortShared>, text: &str) {
+        let (line, port) = {
+            let mut d = e.lock();
+            (
+                d.ring.push(SerialLineDir::Info, text.to_string(), now_ms()),
+                d.path.clone(),
+            )
+        };
+        e.seq.send_replace(line.seq);
+        let _ = self.tx.send(Notification::SerialLine(SerialLineNotification {
+            port,
+            lines: vec![line],
+        }));
+    }
+
+    /// The boards to open by themselves when plugged in (the daemon's registry). Ports with a remembered board
+    /// choice (`serial.set_board`) are opened too.
+    pub fn set_auto_targets(&self, f: AutoTargets) {
+        *self.targets.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn state_path(&self) -> PathBuf {
+        self.env.paths.config_dir.join("serial-state.json")
+    }
+
+    /// The persisted auto-open state.
+    pub fn serial_state(&self) -> SerialState {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn save_state(&self, st: &SerialState) {
+        let path = self.state_path();
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if let Err(e) = std::fs::write(&tmp, serde_json::to_vec_pretty(st).unwrap_or_default())
+            .and_then(|_| std::fs::rename(&tmp, &path))
+        {
+            tracing::warn!("serial: cannot save {}: {e}", path.display());
+        }
+    }
+
+    fn edit_state(&self, f: impl FnOnce(&mut SerialState) -> bool) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if f(&mut st) {
+            let copy = st.clone();
+            drop(st);
+            self.save_state(&copy);
+        }
+    }
+
+    /// Turn automatic opening on or off (kept in `serial-state.json`; `TWINLET_SERIAL_AUTO_OPEN` still wins).
+    pub fn set_auto_open(&self, on: bool) {
+        self.edit_state(|s| std::mem::replace(&mut s.auto_open, on) != on);
+    }
+
+    /// Does the broker open registered boards by itself?
+    pub fn auto_open_enabled(&self) -> bool {
+        let file = self.state.lock().unwrap_or_else(|e| e.into_inner()).auto_open;
+        auto_open_setting(std::env::var("TWINLET_SERIAL_AUTO_OPEN").ok().as_deref(), file)
+    }
+
+    /// The adapter key of a port as a caller names it (present now, or known to the broker).
+    fn key_of_port(&self, port: &str) -> Option<String> {
+        let path = self.resolve(port);
+        sysfs::enumerate(&self.opts.root)
+            .into_iter()
+            .find(|r| r.path == path)
+            .or_else(|| self.entry(&path).and_then(|e| e.lock().raw.clone()))
+            .map(|r| auto_key(&r))
+    }
+
+    /// A person (or agent) closed the port: do not open it again by ourselves.
+    fn mark_closed(&self, port: &str, closed: bool) {
+        if let Some(k) = self.key_of_port(port) {
+            self.edit_state(|s| {
+                if closed {
+                    s.closed.insert(k)
+                } else {
+                    s.closed.remove(&k)
+                }
+            });
+        }
+    }
+
+    /// Was this port closed deliberately?
+    pub fn closed_by_person(&self, port: &str) -> bool {
+        self.key_of_port(port)
+            .is_some_and(|k| self.state.lock().unwrap_or_else(|e| e.into_inner()).closed.contains(&k))
+    }
+
+    /// Failed automatic opens of a port so far and the last error (0 and `None` when none).
+    pub fn auto_attempts(&self, port: &str) -> (u32, Option<String>) {
+        self.key_of_port(port)
+            .and_then(|k| self.backoff.lock().unwrap_or_else(|e| e.into_inner()).get(&k).cloned())
+            .map(|b| (b.attempts, Some(b.last_error)))
+            .unwrap_or((0, None))
+    }
+
+    /// One pass of automatic opening (the poller runs it every second): every present port whose adapter belongs
+    /// to a registered board (or has a remembered board choice) and that is not open, not closed by a person and
+    /// not waiting after a failure is opened quietly (never reset), as a protocol session or with its bridge.
+    pub fn auto_scan(&self) {
+        let targets_fn = self.targets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let raws = sysfs::enumerate(&self.opts.root);
+        {
+            let present: HashSet<String> = raws.iter().map(auto_key).collect();
+            self.backoff
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|k, _| present.contains(k));
+        }
+        if !self.auto_open_enabled() || raws.is_empty() {
+            return;
+        }
+        let targets = targets_fn.map(|f| f()).unwrap_or_default();
+        let choices = self.board_choices();
+        if targets.is_empty() && choices.is_empty() {
+            return;
+        }
+        let Some(me) = self.arc() else { return };
+        let closed = self.serial_state().closed;
+        for raw in raws {
+            let key = auto_key(&raw);
+            let target = targets.iter().find(|t| t.matches(&raw)).cloned();
+            let chosen = board_key(&raw).is_some_and(|k| choices.contains_key(&k));
+            if (target.is_none() && !chosen) || closed.contains(&key) {
+                continue;
+            }
+            if let Some(e) = self.entry_for(&raw)
+                && (e.has_actor() || e.lock().state != PState::Closed)
+            {
+                continue;
+            }
+            if self
+                .backoff
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&key)
+                .is_some_and(|b| Instant::now() < b.next)
+            {
+                continue;
+            }
+            if !self
+                .opening
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key.clone())
+            {
+                continue;
+            }
+            let me = me.clone();
+            tokio::spawn(async move {
+                let r = me.auto_open_one(&raw, target).await;
+                me.opening.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+                let mut b = me.backoff.lock().unwrap_or_else(|e| e.into_inner());
+                match r {
+                    Ok(()) => {
+                        b.remove(&key);
+                    }
+                    Err(e) => {
+                        let attempts = b.get(&key).map_or(0, |x| x.attempts) + 1;
+                        let wait = auto_retry_delay(attempts);
+                        tracing::info!(
+                            "serial: could not open {} by itself ({}); trying again in {} s",
+                            raw.path,
+                            e.message(),
+                            wait.as_secs()
+                        );
+                        b.insert(
+                            key,
+                            Backoff {
+                                attempts,
+                                next: Instant::now() + wait,
+                                last_error: e.message().to_string(),
+                            },
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    async fn auto_open_one(&self, raw: &RawPort, target: Option<AutoTarget>) -> Result<(), ApiError> {
+        match target {
+            Some(AutoTarget {
+                device_id,
+                name,
+                bridge: Some(b),
+                ..
+            }) => self
+                .adopt_how(
+                    SerialAdoptParams {
+                        port: raw.path.clone(),
+                        id: Some(device_id),
+                        name: Some(name),
+                        bridge: Some(b),
+                        board: None,
+                    },
+                    How::Auto,
+                )
+                .await
+                .map(|_| ()),
+            t => self
+                .open_how(
+                    SerialOpenParams {
+                        port: raw.path.clone(),
+                        baud: t.and_then(|t| t.baud).map(i64::from),
+                        adopt: Some(true),
+                        reset: Some(false),
+                        ..Default::default()
+                    },
+                    How::Auto,
+                )
+                .await
+                .map(|_| ()),
+        }
     }
 
     /// `serial.close`.
@@ -726,16 +1072,23 @@ impl SerialService {
 
     /// `serial.adopt`.
     pub async fn adopt(&self, p: SerialAdoptParams) -> Result<SerialAdoptResult, ApiError> {
+        self.adopt_how(p, How::Asked).await
+    }
+
+    async fn adopt_how(&self, p: SerialAdoptParams, how: How) -> Result<SerialAdoptResult, ApiError> {
         let path = self.resolve(&p.port);
         let need_open = self
             .entry(&path)
             .is_none_or(|e| e.lock().state == PState::Closed || !e.has_actor());
         if need_open {
-            self.open(SerialOpenParams {
-                port: path.clone(),
-                adopt: Some(p.bridge.is_none()),
-                ..Default::default()
-            })
+            self.open_how(
+                SerialOpenParams {
+                    port: path.clone(),
+                    adopt: Some(p.bridge.is_none()),
+                    ..Default::default()
+                },
+                how,
+            )
             .await?;
         }
         let e = self
@@ -1247,14 +1600,44 @@ impl Service for SerialService {
             "serial.ports" => {
                 typed::<method::SerialPorts, _, _>(params, |_: SerialPortsParams| async { Ok(self.ports()) }).await
             }
-            "serial.open" => typed::<method::SerialOpen, _, _>(params, |p| self.open(p)).await,
-            "serial.close" => typed::<method::SerialClose, _, _>(params, |p| self.close(p)).await,
+            "serial.open" => {
+                typed::<method::SerialOpen, _, _>(params, |p: SerialOpenParams| async move {
+                    let port = p.port.clone();
+                    let r = self.open(p).await;
+                    if r.is_ok() {
+                        self.mark_closed(&port, false);
+                    }
+                    r
+                })
+                .await
+            }
+            "serial.close" => {
+                typed::<method::SerialClose, _, _>(params, |p: SerialCloseParams| async move {
+                    let port = p.port.clone();
+                    let r = self.close(p).await;
+                    if r.is_ok() {
+                        self.mark_closed(&port, true);
+                    }
+                    r
+                })
+                .await
+            }
             "serial.read" => typed::<method::SerialRead, _, _>(params, |p| self.read(p)).await,
             "serial.write" => {
                 typed::<method::SerialWrite, _, _>(params, |p| async { self.write(p).await.map(Approvable::Done) })
                     .await
             }
-            "serial.adopt" => typed::<method::SerialAdopt, _, _>(params, |p| self.adopt(p)).await,
+            "serial.adopt" => {
+                typed::<method::SerialAdopt, _, _>(params, |p: SerialAdoptParams| async move {
+                    let port = p.port.clone();
+                    let r = self.adopt(p).await;
+                    if r.is_ok() {
+                        self.mark_closed(&port, false);
+                    }
+                    r
+                })
+                .await
+            }
             "serial.set_board" => typed::<method::SerialSetBoard, _, _>(params, |p| async { self.set_board(p) }).await,
             "serial.request_access" => {
                 typed::<method::SerialRequestAccess, _, _>(params, |p| async {
