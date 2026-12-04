@@ -20,6 +20,7 @@ const require = createRequire(import.meta.url);
 const P = require('../../lib/model.js');
 const S = await import('../../studio/lib/monitor.js');
 const SM = await import('../../studio/lib/models.js');
+const SD = await import('../../studio/lib/devsummary.js');
 const scenes = JSON.parse(readFileSync(new URL('../fixtures/ui/scenes.json', import.meta.url)));
 const NOW = 1796140900000;
 
@@ -255,6 +256,30 @@ both('connectionChanges', SC2.connectionChanges, P.connectionChanges, [
   [[e('a', 'connecting')], [e('a', 'online')]], [[e('a', 'unplugged')], [e('a', 'connecting')]], [[e('a', 'connecting')], [e('a', 'silent')]],
   [[e('a', 'online')], [e('a', 'unplugged')]], [[e('a', 'unplugged')], [e('a', 'unplugged')]], [[null, e('a', 'online')], [e('a', 'printing')]],
 ]);
+
+// ---- the device manager's facts (studio/lib/devsummary.js), shown by the panel's Devices tab ----
+const dmDevices = [
+  ...scenes.devices,
+  { id: 'uno', name: 'Uno', kind: 'arduino', board: 'arduino:avr:uno', transport: { type: 'serial', port: '/dev/ttyACM9', baud: 9600 }, interval_ms: 250, bridge: { format: 'kv' } },
+  { id: 'gone', name: 'Gone', kind: 'arduino', transport: { type: 'serial', port: '/dev/ttyUSB5' }, interval_ms: 90000 },
+  { id: 'pi', kind: 'linux', transport: { type: 'ssh', target: 'pi@garden.local' }, interval_ms: 5400000 },
+  { id: 'lan2', name: 'Late', status: 'pending', transport: { type: 'tcp', peer: '192.168.1.40:5000' }, board: 'esp8266:esp8266:nodemcuv2', last_seen: NOW - 1000 },
+  { id: 'lan3', status: 'pending', transport: { type: 'tcp' }, last_seen: NOW - 5000 },
+  { id: 'lan4', status: 'pending' },
+  { id: 'odd', kind: 'other', board: 'rp2040:rp2040:rpipico', transport: { type: 'weird' } },
+  null, {},
+];
+same('device facts: families, baud lists and limits', () => {
+  for (const k of ['FAMILY_IDS', 'COMMON_BAUD_RATES', 'OTHER_BAUD_RATES', 'DEFAULT_BAUD_RATE', 'MIN_BAUD', 'MAX_BAUD']) assert.deepStrictEqual(P[k], SD[k], k);
+});
+both('familyOf', SD.familyOf, P.familyOf, ['esp32:esp32:esp32c6', 'arduino:esp32:nano_nora', 'esp8266:esp8266:generic', 'arduino:avr:uno', 'arduino:megaavr:nona4809', 'arduino:samd:mkr1000', 'rp2040:rp2040:rpipico', 'arduino:mbed_rp2040:pico', 'arduino:renesas_uno:minima', 'arduino:mbed_nano:nano33ble', 'foo:bar:baz', '', null, 7].map((x) => [x]));
+both('deviceFamily', SD.deviceFamily, P.deviceFamily, dmDevices.map((d) => [d]));
+both('validBaud', SD.validBaud, P.validBaud, [115200, 300, 299, 4000000, 4000001, 9600.5, '9600', null, NaN].map((x) => [x]));
+both('intervalText', SD.intervalText, P.intervalText, [250, 1000, 1500, 5000, 59999, 60000, 90000, 3600000, 5400000, 0, -1, null, '5'].map((x) => [x]));
+both('boardLabel', SD.boardLabel, P.boardLabel, ['esp32:esp32:esp32c6', 'esp32:esp32:esp32', 'arduino:avr:uno', '', null].map((x) => [x]));
+both('connectionOf', SD.connectionOf, P.connectionOf, dmDevices.flatMap((d) => [[d, ports], [d, []], [d, null]]));
+both('settingsSummary', SD.settingsSummary, P.settingsSummary, dmDevices.flatMap((d) => [[d, ports], [d, [{ port: '/dev/ttyACM9' }]], [d, [{ port: '/dev/ttyACM9', away: true }]]]));
+both('pendingQueue', SD.pendingQueue, P.pendingQueue, [[dmDevices, []], [dmDevices, ['lan2']], [dmDevices, { lan3: true }], [dmDevices, null], [null, null]]);
 
 console.log(`parity-test: ${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

@@ -349,5 +349,16 @@
   "workspace.newSketch": "New sketch…",
   "workspace.openSketch": "Open sketch from disk…",
   "workspace.opensStudio": "Each opens the studio, where you choose the folder or the file.",
-  "shortcuts.list": "L: switch between Devices and Contexts"
+  "shortcuts.list": "L: switch between Devices and Contexts",
+
+  "dev.pending": "%1 waiting for approval: approve them in the studio's Devices view (D).",
+  "dev.sum.usb": "USB %1",
+  "dev.sum.missing": "USB %1 (not plugged in)",
+  "dev.sum.baud": "%1 baud",
+  "dev.sum.lan": "LAN %1",
+  "dev.sum.ssh": "SSH %1",
+  "dev.sum.sim": "Simulator%1",
+  "dev.sum.board": "%1",
+  "dev.sum.every": "every %1",
+  "dev.sum.protocol": "reads %1 lines"
 }

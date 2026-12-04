@@ -714,4 +714,15 @@ test("boards: the service keeps them, the bar and the Devices tab draw them with
   assert.ok(!/serial\.(open|close|write|request_access)|resetPort|openPort|closePort|sendSerial/.test(dv.slice(dv.indexOf("// ---- Boards"), dv.indexOf("function edgeColor"))), "board rows never touch the hardware")
 })
 
+test("device facts: the panel says a board's settings in one line and how many wait for approval", () => {
+  const parts = M.settingsSummary({ transport: { type: "serial", port: "/dev/ttyACM0", baud: 9600 }, board: "esp32:esp32:esp32c6", interval_ms: 5000 }, [{ port: "/dev/ttyACM0" }])
+  assert.deepStrictEqual(parts.map((p) => p.k), ["usb", "baud", "board", "every"])
+  assert.deepStrictEqual(parts.map((p) => p.v), ["ttyACM0", 9600, "ESP32-C6", "5 s"])
+  assert.strictEqual(M.settingsSummary({ transport: { type: "serial", port: "/dev/ttyACM0" } }, [])[0].k, "missing")
+  assert.deepStrictEqual(M.pendingQueue([{ id: "b", status: "pending", last_seen: 2 }, { id: "a", status: "pending", last_seen: 1 }, { id: "c", status: "online" }], []).map((p) => p.id), ["a", "b"])
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, "../../i18n/en.json"), "utf8"))
+  for (const k of ["usb", "missing", "baud", "lan", "ssh", "sim", "board", "every", "protocol"]) assert.ok(en["dev.sum." + k], "dev.sum." + k)
+  assert.ok(en["dev.pending"])
+})
+
 console.log("\nmodel-test: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ", 0 failed"))

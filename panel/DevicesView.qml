@@ -172,6 +172,17 @@ Column {
     onTriggered: root.pulsePhase = !root.pulsePhase
   }
 
+  // The device's settings in one line (port and baud, LAN address, SSH target, board, report interval): the same
+  // parts as the studio's device manager (lib/model.js settingsSummary, parity-tested with studio/lib/devsummary.js).
+  function settingsLine(id) {
+    if (!root.host || !root.service) return ""
+    var d = null
+    for (var i = 0; i < root.service.devices.length; i++) if (root.service.devices[i] && root.service.devices[i].id === id) { d = root.service.devices[i]; break }
+    var parts = Model.settingsSummary(d, root.service.ports)
+    return parts.map(function(p) { return root.host.t("dev.sum." + p.k).arg(p.v) }).join("  ·  ")
+  }
+  readonly property int pendingCount: root.service ? Model.pendingQueue(root.service.devices, []).length : 0
+
   function edgeColor(row) {
     if (!root.host || !row.attention.flag) return "transparent"
     if (row.attention.reasons[0] === "rule") return root.host.urgent
@@ -501,6 +512,19 @@ Column {
     }
   }
 
+  // ---- Waiting for approval (LAN boards without a key): approved in the studio's Devices view ----
+  PlainText {
+    width: parent.width
+    visible: root.onDevices && root.pendingCount > 0
+    wrapMode: Text.Wrap
+    text: root.host ? root.host.t("dev.pending").arg(root.host.num(root.pendingCount)) : ""
+    color: root.host ? root.host.accent : "white"
+    font.family: root.host ? root.host.uiFont : Style.font.family
+    font.pixelSize: Style.font.bodySmall
+    Accessible.role: Accessible.StaticText
+    Accessible.name: text
+  }
+
   // ---- Devices ----
   Repeater {
     model: deviceKeys
@@ -654,6 +678,15 @@ Column {
         anchors.rightMargin: Style.space(8)
         spacing: Style.space(4)
 
+        PlainText {
+          width: parent.width
+          visible: row.expanded && text !== ""
+          wrapMode: Text.Wrap
+          text: row.expanded ? root.settingsLine(row.modelData.id) : ""
+          color: root.host.dim
+          font.family: root.host.uiFont
+          font.pixelSize: Style.font.caption
+        }
         PlainText {
           width: parent.width
           visible: row.modelData.attention.flag
