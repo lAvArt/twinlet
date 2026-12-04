@@ -1378,3 +1378,7 @@ body.mgr-open :is(.rail, .stage, .inspector) { visibility: hidden; }
 @media (max-width: 700px) { .wz-kinds { grid-template-columns: 1fr; } .wz-stepper span:not(.n) { display: none; } }
 /* Under the manager the toasts sit above the detail pane's Save bar and the bulk bar, never on them. */
 body.mgr-open .toasts { bottom: calc(var(--drawer-h) + var(--strip-h) + 4.25rem); }
+/* The rail head's Manage button only where both list tabs keep their words (from a 300 px rail); narrower, Manage
+   devices is the + menu's second item (and D, the palette and the Workspace menu as always). */
+.rail { container-type: inline-size; container-name: rail; }
+@container rail (max-width: 299px) { body:not(.rail-mini) .rail-manage { display: none; } }

@@ -576,7 +576,7 @@ async function main() {
   paintDrawerStatus();
   // The rail's + menu and the top bar's search box.
   function paintAddMenu() {
-    ctx.rerender(ctx.el('rail-add-items'), () => ['device.add', 'sim.new', 'device.real', 'context.draw', 'context.building'].map((id) => {
+    ctx.rerender(ctx.el('rail-add-items'), () => ['device.add', 'devices.manage', 'sim.new', 'device.real', 'context.draw', 'context.building'].map((id) => {
       const a = ctx.actions.list().find((x) => x.id === id);
       return ctx.h('button', { type: 'button', role: 'menuitem', dataset: { fk: `add:${id}` }, onclick: () => { ctx.el('rail-add').removeAttribute('open'); ctx.actions.run(id); } },
         icon(ctx.s, a.icon), ctx.h('span', { text: a.label }), a.key ? ctx.h('kbd', { text: a.key }) : null);

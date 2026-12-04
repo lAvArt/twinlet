@@ -81,14 +81,17 @@ try {
     check('the map, the rail and the inspector are inert under it', await ev(`['sidebar', 'stage', 'inspector'].every((id) => document.getElementById(id).inert)`));
     await b.key('Escape', 'Escape');
     check('Esc goes back to the map', await b.waitFor(`!document.body.classList.contains('mgr-open')`, 2000));
-    await b.click('#rail-manage');
+    // The rail head's own button shows from a 300 px rail; narrower it is the + menu's "Manage devices".
+    const wide = await ev(`document.getElementById('rail-manage').getBoundingClientRect().width > 0`);
+    if (wide) await b.click('#rail-manage');
+    else { await b.click('#rail-add > summary'); await b.click(S('add:devices.manage')); }
     const byRail = await b.waitFor(`document.body.classList.contains('mgr-open')`, 2000);
     await ev(`window.__twinlet.ctx.devmgr.hide()`);
     await b.click('#ws-menu > summary');
     await b.click(S('ws:devices'));
     const byMenu = await b.waitFor(`document.body.classList.contains('mgr-open')`, 2000);
     const inPalette = await ev(`window.__twinlet.ctx.actions.list().some((a) => a.id === 'devices.manage' && a.key === 'D')`);
-    check('the rail button, the Workspace menu and the palette open it too', byRail && byMenu && inPalette);
+    check('the rail head (Manage, or + ▸ Manage devices on a narrow rail), the Workspace menu and the palette open it too', byRail && byMenu && inPalette, wide ? 'rail button' : '+ menu');
 
     // ---- search, chips, sort ----
     await typeInto(`#devmgr ${S('mgr-search')}`, 'Desk');

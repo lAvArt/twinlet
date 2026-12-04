@@ -19,10 +19,11 @@
 ## Commands that pass
 
 ```
-node --test studio/test/ studio/map/test/     # 159 + 37 tests
-studio/test/e2e.sh                            # 79 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
-studio/tools/real-e2e.sh [--tag after4]       # 18 checks: the studio against a sandbox daemon + a pretend cue-light board
-studio/tools/ia-shots.sh [--tag after4] [--studio DIR]  # whole-window layout at 5 sizes x 2 themes + feature scenes, 15 checks
+node --test studio/test/*.test.js studio/map/test/*.test.mjs   # 273 tests (node 24 refuses folder arguments)
+studio/test/e2e.sh                            # 99 checks (e2e-driver.mjs + map-e2e.mjs), screenshots in studio/test/out/
+studio/tools/devices-e2e.sh [--only checks|shots]  # 35 checks: device manager vs a sandbox daemon + pretend board, after9 shots
+studio/tools/real-e2e.sh [--tag after4]       # 20 checks: the studio against a sandbox daemon + a pretend cue-light board
+studio/tools/ia-shots.sh [--tag after4] [--studio DIR]  # whole-window layout at 5 sizes x 2 themes + feature scenes, 17 checks
 studio/tools/ui-shots.sh [--tag before|after] # Serial, sketch, device list, inspector, About, dark/light, into docs/qa/out/ui/
 studio/tools/map-shots.sh [--tag T]           # map scenes, styles, plan view, frame rate, into docs/qa/out/ui/
 assets/brand/tools/check-logo.sh              # SVG vs PNG at 16/48/256 px, librsvg and Chromium
@@ -276,6 +277,65 @@ board changing state live (states were injected; the sandbox only listed the own
 Reconnect / Restart… / Close against hardware; touch taps on the magnifier; the plugin in the live shell and its
 vertical bar.
 
+## Ninth UI pass (2026-12-04): device management (`docs/design/11-studio-ia.md` § 12, requests D1-D12)
+
+Owner: "have a proper device management system" and "options for device settings, type, models, serial port Baud
+rate etc".
+
+- **Devices view** (`ui/devmgr.js`, logic in `lib/devmgr.js`, `lib/devsummary.js`): full width over the rail, map and
+  inspector (made `inert`, left as they were); opened by D, the rail head's Manage button, Workspace ▸ *Manage
+  devices…*, the palette and the inspector's ⋮ *Device settings…*; ← Map / Esc / D close it. Grid (`role="grid"`,
+  keyed rows, virtual above 200 rows): sortable columns, search, status and origin chips, Type / Context / Board
+  menus, grouping (context, type, connection), column chooser; columns follow the table's own width. ↑ ↓ Home End
+  PgUp PgDn, Space checks, Shift+click ranges, Ctrl+A, Enter/→ into the detail. Bulk bar: add to / take out of a
+  context, Tags…, Connect / Disconnect (USB opens and closes for reading only, simulators start and stop), Export,
+  Remove… (Delete or Keep history, through the approval path). **Pending** band: Approve… (name, then
+  `device.approve` through `approvals.act`) and *Not now* (this browser; a real Reject is D6).
+- **Detail pane**: the inspector's tabs (`inspector.deviceTab`) plus **Settings** and **History** (`event.list` and
+  `device.logs`, 20 each); its width is a `lib/panes.js` pane (`detail`), with a splitter. ⋮: show / place on the
+  map, open in the monitor, Duplicate, Export / Import settings (JSON, no keys), Forget (keeps history), Remove.
+- **Settings** (`ui/devsettings.js`): draft per device, Save / Revert, "n unsaved changes", accent bar on changed
+  fields, plain-word errors as you type, the leave dialog (Discard / Keep editing), and under each label what applying
+  needs. Groups General / Serial connection / LAN / SSH / Simulator. Board model through the picker
+  (`ui/boardpick.js`, 473 boards in `catalogue/boards.json`, families and chips, likely first; nothing preselected
+  when several chips share the USB id).
+- **Add a device** (`ui/addwizard.js`): How it connects (USB with likely board and access + Allow access, Simulator
+  presets, LAN with pairing explained and the LAN setting's state, Raspberry Pi with an SSH check) · Name · Check.
+  USB uses `serial.adopt` (reads; the protocol's hello only; firmware untouched).
+- **Monitor**: opens a device's port at its own baud rate, with its line ending, and with a restart only when the
+  device's "Restart on open" is on; every restart (also the card's Restart) now goes through `approvals.act`.
+- **Plugin**: `lib/model.js` has the same device facts (parity-tested); the Devices tab shows "n waiting for
+  approval" and a settings line in an unfolded row. Read only.
+
+| Setting | Applied for real | How |
+| --- | --- | --- |
+| name, board, tags, notes, report interval | yes | `device.update` (interval also sent to an online device) |
+| board for the port | yes, when plugged in | `serial.set_board` |
+| port, baud rate, SSH target | yes | `device.update {transport}`; the monitor uses the baud at once (reopens an open port) |
+| contexts, height | yes | `context.assign/unassign`, `device.place` |
+| simulator interval, signals, start/stop, inject | yes | `sim.update`, `sim.start/stop`, `sim.inject` |
+| approve, forget/remove, duplicate | yes | `device.approve` / `device.remove` / `sim.remove` through approvals; `device.add` / `sim.create` |
+| line ending, restart on open, timestamps | this browser | `twinlet.devices.prefs`; used by this studio's monitor (D5) |
+| open when plugged in | stored only | nothing opens a port by itself (D4) |
+| type after creation, protocol, data bits / parity / stop / flow, encoding, Re-pair, Reject | disabled | D1, D2, D3, D7, D6 |
+
+- **Tests**: `test/devmgr.test.js`, `test/boards.test.js` (logic), `test/devmgr-ui.test.js` (the views on the test
+  DOM; also every dynamic i18n key), `tests/plugin/parity-test.mjs` (device facts). `tools/devices-e2e.sh`: the real
+  daemon in a sandbox with loopback authentication on, a pretend board that waits under Pending
+  (`fake-device.mjs --id garden-esp`), a USB device on a port that does not exist, a stub `ssh` (answers for
+  `pi@bench-pi` only); 35 checks and the after9 screenshots (`docs/qa/out/ui/after9-devices-*`: settings at 1280x720,
+  1600x1000 and 2560x1600@150 % in dark and light; simulator, SSH, history, grouped + bulk, wizard USB and LAN,
+  board picker). The fake DOM gained `append` and an always-present `disabled` (as in a browser).
+- Found through the screenshots: the detail's tab bar shrank to 1 px (flex child of a scroller), toasts covered Save,
+  the table grew past its area, the pending band moved the table into an `auto` row, a board was preselected for an
+  ambiguous USB id.
+
+Not verified: the manager against a real board (USB ports in the pictures are injected into the store; the sandbox
+daemon lists the owner's port but nothing opens it); Connect/Disconnect and baud reopen on hardware; a real LAN
+board's approval over Wi-Fi (the pretend board connects over loopback); a real Raspberry Pi (stub ssh); 200+ rows in
+a real browser (virtualisation is unit-tested); the file picker for Import (headless runs cannot choose a file;
+`importSettings` is unit-tested); screen readers.
+
 ## Stubbed or interim
 
 - Map: plan view only when WP4's module is absent; with `studio/map/` present the real 3D view loads.
@@ -295,7 +355,8 @@ vertical bar.
 - Links (`externalLink`) call `system.open_url` while connected and fall back to `target=_blank` when disconnected
   or on error. Both studio links are in `urls.open_allowed` (unit-tested).
 - Board per port: `serial.set_board {port, fqbn}` (null forgets); `SerialPort.board` is shown as the choice.
-  `device.update` still follows when the port is a device. The baud rate stays in localStorage.
+  `device.update` still follows when the port is a device. The monitor's own baud choice stays in localStorage; a
+  device's baud rate (Settings) is kept by the daemon in its transport.
 - `?view=` (studio.open): `about` opens About on load, `serial`/`sketch`/`events` open that drawer; `device`/
   `context` are selected after the first snapshot. The daemon only adds `view` when it starts a new window: a studio
   that is already open does not hear about it.
