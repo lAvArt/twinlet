@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DEFAULT_NAV_PREFS, INERTIA, KEYS, ORBIT_DEG_PER_PX, PITCH_MAX, WHEEL, attachNavigation, clampPitch, classifyTwoFinger, classifyWheel,
-  createWheelState, dragAction, dragReason, glides, impulseFor, inertiaStep, keyIntent, otherMode, readNavPrefs, releaseVelocity,
+  INERTIA, KEYS, ORBIT_DEG_PER_PX, PITCH_MAX, WHEEL, attachNavigation, clampPitch, classifyTwoFinger, classifyWheel,
+  createWheelState, dragAction, dragReason, glides, impulseFor, inertiaStep, keyIntent, otherMode, releaseVelocity,
   twoFingerChange, twoFingerStart, wheelIntent, wheelPixels, wrapBearing,
 } from '../nav.js';
 
@@ -27,13 +27,6 @@ test('modes, bearing wrap and the pitch clamp', () => {
   assert.equal(clampPitch(-4), 0);
   assert.equal(clampPitch(85), PITCH_MAX);
   assert.equal(PITCH_MAX, 70);
-});
-
-test('preferences: defaults, junk and the two choices', () => {
-  assert.deepEqual(readNavPrefs(''), { ...DEFAULT_NAV_PREFS });
-  assert.deepEqual(readNavPrefs('{nope'), readNavPrefs(''));
-  assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'orbit', touchpad: 'zoom', hintSeen: true })), { mode: 'orbit', touchpad: 'zoom', hintSeen: true });
-  assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'spin', touchpad: 'fly', hintSeen: 'yes' })), { ...DEFAULT_NAV_PREFS });
 });
 
 test('a drag: the mode decides, Shift swaps, right/middle/Ctrl always turn, no orbit in the plan view', () => {
@@ -75,7 +68,8 @@ test('a touchpad: small or fractional pixels, a sideways component, a fast strea
   // A swipe that speeds up to whole 60 px steps stays a touchpad pan (it began small, 16 ms apart).
   const swipe = run([{ deltaY: 2.5 }, { deltaY: 9.1 }, { deltaY: 31.4 }, { deltaY: 60 }, { deltaY: 100 }]);
   assert.ok(swipe.every((v) => v.device === 'touchpad'), JSON.stringify(swipe));
-  assert.equal(swipe[4].reason, 'same_gesture');
+  assert.equal(swipe[4].reason, 'fraction', 'the gesture keeps its first reason');
+  assert.equal(swipe[4].sameGesture, true);
   // After a pause, a new gesture is judged afresh.
   const state = createWheelState();
   run([{ deltaY: 3.3 }], 16, state, 1000);

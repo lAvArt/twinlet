@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { PRESETS, metresPerPixel, needleRotation, nextPreset, presetTheme, readPrefs, scaleBar, tiltCamera, vivid } from '../lib/mapstyle.js';
+import { DEFAULT_NAV_PREFS, PRESETS, metresPerPixel, needleRotation, nextPreset, presetTheme, readNavPrefs, readPrefs, scaleBar, tiltCamera, vivid } from '../lib/mapstyle.js';
 import { contrast, normalizeTheme } from '../lib/theme.js';
 import { mapPalette } from '../map/style.js';
 
@@ -98,4 +98,11 @@ test('compass needle and tilt', () => {
   assert.equal(needleRotation(undefined), 0);
   assert.deepEqual(tiltCamera({ lat: 1, lon: 2, zoom: 15, pitch: 0 }), { lat: 1, lon: 2, zoom: 15, pitch: 55 });
   assert.equal(tiltCamera({ lat: 1, lon: 2, pitch: 50 }).pitch, 0);
+});
+
+test('navigation preferences: defaults, junk and the two choices', () => {
+  assert.deepEqual(readNavPrefs(''), { ...DEFAULT_NAV_PREFS });
+  assert.deepEqual(readNavPrefs('{nope'), readNavPrefs(''));
+  assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'orbit', touchpad: 'zoom', hintSeen: true })), { mode: 'orbit', touchpad: 'zoom', hintSeen: true });
+  assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'spin', touchpad: 'fly', hintSeen: 'yes' })), { ...DEFAULT_NAV_PREFS });
 });

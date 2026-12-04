@@ -268,6 +268,14 @@ body.rail-mini .rail [data-tip]:hover::after, body.rail-mini .rail [data-tip]:fo
 .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; }
 .map { position: absolute; inset: 0; outline: none; }
 .map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Navigation (studio/map/nav.js): the pointer shows what a drag does; touch, wheel and swipes never reach the page
+   (no scrolling, no pinch-zoom of the page, no back swipe), and a right-drag shows no menu. */
+html, body { overscroll-behavior: none; }
+.map { touch-action: none; overscroll-behavior: contain; user-select: none; -webkit-user-select: none; }
+.map.tw-nav-pan, .map.tw-nav-pan .maplibregl-canvas-container.maplibregl-interactive { cursor: grab; }
+.map.tw-nav-orbit, .map.tw-nav-orbit .maplibregl-canvas-container.maplibregl-interactive { cursor: url("map/orbit-cursor.svg") 12 12, all-scroll; }
+.map.tw-nav-dragging-pan, .map.tw-nav-dragging-pan .maplibregl-canvas-container.maplibregl-interactive, .map.tw-nav-dragging-pan * { cursor: grabbing !important; }
+.map.tw-nav-dragging-orbit, .map.tw-nav-dragging-orbit .maplibregl-canvas-container.maplibregl-interactive, .map.tw-nav-dragging-orbit * { cursor: url("map/orbit-cursor.svg") 12 12, all-scroll !important; }
 .map-hint { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); background: var(--surface); border: 1px solid var(--line); padding: 4px 12px; border-radius: var(--radius-p); font-size: var(--fs-sm); pointer-events: none; box-shadow: var(--shadow); z-index: 6; }
 .map-hint:empty { display: none; }
 
@@ -569,7 +577,7 @@ body.drawer-closed #drawer-max { display: none; }
 /* ---- plan view (no WebGL) ---- */
 /* Plan view (no WebGL): the same marker language as the 3D map, drawn in SVG. Its colours come from the map theme
    it is given (lib/map-stub.js sets --pv-* on the svg); the studio tokens are the fallbacks. */
-.map-stub { width: 100%; height: 100%; display: block; font-family: var(--font); cursor: grab; touch-action: none; }
+.map-stub { width: 100%; height: 100%; display: block; font-family: var(--font); cursor: inherit; touch-action: none; }
 .map-stub.dragging { cursor: grabbing; }
 .map-stub .ground { fill: var(--pv-ground, var(--bg)); }
 .map-stub .vignette { pointer-events: none; }

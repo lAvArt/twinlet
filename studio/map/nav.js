@@ -22,8 +22,6 @@
 // ---- constants ---------------------------------------------------------------------------------------------------
 export const NAV_MODES = Object.freeze(['pan', 'orbit']);
 export const TOUCHPAD_SCROLL = Object.freeze(['pan', 'zoom']);
-export const NAV_PREFS_KEY = 'twinlet.nav';
-export const DEFAULT_NAV_PREFS = Object.freeze({ mode: 'pan', touchpad: 'pan', hintSeen: false });
 
 export const PITCH_MIN = 0;
 export const PITCH_MAX = 70;
@@ -80,17 +78,6 @@ export function wrapBearing(b) {
 
 export const clampPitch = (p) => Math.max(PITCH_MIN, Math.min(PITCH_MAX, Number(p) || 0));
 
-/** Navigation preferences from localStorage text (anything unknown falls back to the defaults). */
-export function readNavPrefs(text) {
-  let raw = {};
-  try { raw = JSON.parse(text || '{}') || {}; } catch { raw = {}; }
-  return {
-    mode: isNavMode(raw.mode) ? raw.mode : DEFAULT_NAV_PREFS.mode,
-    touchpad: TOUCHPAD_SCROLL.includes(raw.touchpad) ? raw.touchpad : DEFAULT_NAV_PREFS.touchpad,
-    hintSeen: raw.hintSeen === true,
-  };
-}
-
 /**
  * What a press-and-drag does. Right, middle and Ctrl (or Meta) always turn and tilt; otherwise the mode decides and
  * Shift swaps it. Without orbit (the plan view) everything moves.
@@ -138,9 +125,9 @@ export function createWheelState() {
  * Mouse wheel or touchpad? Browsers do not say, so it is judged from the event: line or page steps are a mouse;
  * Ctrl with a small or fractional step is a touchpad pinch (Chromium sends pinches that way); a sideways component
  * without Shift, fractional pixels or small steps are a touchpad; a whole step of 50 px or more (or wheelDeltaY in
- * multiples of 120) is a wheel notch. Events less than 200 ms apart are one gesture and keep its verdict, so a
- * touchpad swipe that speeds up does not turn into a zoom halfway.
- * @returns {{device: 'mouse'|'touchpad', pinch: boolean, ctrl: boolean, dx: number, dy: number, reason: string}}
+ * multiples of 120) is a wheel notch. Events less than 200 ms apart are one gesture and keep its verdict (and its
+ * reason), so a touchpad swipe that speeds up does not turn into a zoom halfway.
+ * @returns {{device: 'mouse'|'touchpad', pinch: boolean, ctrl: boolean, dx: number, dy: number, reason: string, sameGesture: boolean}}
  */
 export function classifyWheel(state, ev, now) {
   const { dx, dy } = wheelPixels(ev);
@@ -156,16 +143,17 @@ export function classifyWheel(state, ev, now) {
     const notch = looksLikeNotch(ev, dx, dy);
     device = notch ? 'mouse' : 'touchpad';
     reason = notch ? 'ctrl_notch' : 'pinch';
-  } else if (b.device) { device = b.device; reason = 'same_gesture'; }
+  } else if (b.device) { device = b.device; reason = b.reason; }
   else if (dx !== 0 && !ev.shiftKey && !ev.altKey) { device = 'touchpad'; reason = 'sideways'; }
   else if (looksLikeNotch(ev, dx, dy)) { device = 'mouse'; reason = 'notch'; }
   else if ((fractional(dy) || fractional(dx)) && size < WHEEL.notchMinPx) { device = 'touchpad'; reason = 'fraction'; }
   else if (size < WHEEL.smallPx) { device = 'touchpad'; reason = 'small'; }
   else if (state.last) { device = state.last; reason = 'as_before'; }
   else { device = size >= WHEEL.notchMinPx ? 'mouse' : 'touchpad'; reason = 'size'; }
+  const same = !ev.ctrlKey && !!b.device;
   if (!ev.ctrlKey && !b.device) { b.device = device; b.reason = reason; }
   state.last = device;
-  return { device, pinch: !!ev.ctrlKey && device === 'touchpad', ctrl: !!ev.ctrlKey, dx, dy, reason };
+  return { device, pinch: !!ev.ctrlKey && device === 'touchpad', ctrl: !!ev.ctrlKey, dx, dy, reason, sameGesture: same };
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -602,5 +590,23 @@ export function attachNavigation(el, adapter, options = {}) {
       glide = null;
       hold = null;
     },
+  };
+}
+
+/** The view.ext.nav object over an attachNavigation controller (also used by the plan view). */
+export function navExt(nav, orbit) {
+  const get = () => ({ mode: nav.mode(), touchpad: nav.prefs().touchpad, orbit });
+  return {
+    get,
+    set(p = {}) {
+      if (p.mode) nav.setMode(p.mode);
+      if (p.touchpad) nav.setPrefs({ touchpad: p.touchpad });
+      return get();
+    },
+    lastGesture: () => nav.lastGesture(),
+    onGesture: (fn) => nav.onGesture(fn),
+    step: (s) => nav.step(s),
+    hold: (s) => nav.hold(s),
+    stop: () => nav.stop(),
   };
 }

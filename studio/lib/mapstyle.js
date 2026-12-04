@@ -140,6 +140,21 @@ export function readPrefs(text) {
   };
 }
 
+/** Map navigation (studio/map/nav.js): the Pan / Orbit mode, what a touchpad's two-finger scroll does, the hint. */
+export const NAV_PREFS_KEY = 'twinlet.nav';
+export const DEFAULT_NAV_PREFS = Object.freeze({ mode: 'pan', touchpad: 'pan', hintSeen: false });
+
+/** Navigation preferences from localStorage text (anything unknown falls back to the defaults). */
+export function readNavPrefs(text) {
+  let raw = {};
+  try { raw = JSON.parse(text || '{}') || {}; } catch { raw = {}; }
+  return {
+    mode: raw.mode === 'orbit' ? 'orbit' : 'pan',
+    touchpad: raw.touchpad === 'zoom' ? 'zoom' : 'pan',
+    hintSeen: raw.hintSeen === true,
+  };
+}
+
 /** Metres per CSS pixel at the centre of a Web Mercator view (512-px tiles, MapLibre's convention). */
 export function metresPerPixel(lat, zoom) {
   return (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);

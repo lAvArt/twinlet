@@ -24,6 +24,7 @@ import { contextPoints, fitView, modelBounds, outerFootprint, pointsBounds, stem
 import { parseMtl, parseObj } from './obj.js';
 import { clusterScreen, detailSet, fanOffsets, samePosition } from './cluster.js';
 import { validateCall } from './validate.js';
+import { PITCH_MAX, attachNavigation, clampPitch, navExt, wrapBearing } from './nav.js';
 
 /** Version of this module, reported in the `ready` event. */
 export const VERSION = '0.2.0';
@@ -111,6 +112,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   // Layer visibility (not in the bridge yet: docs/design/10-requests-UI2.md; exposed as view.ext.setLayers).
   const layers = { buildings: true, contexts: true };
   let hovered = null; // device id under the pointer
+  let navBusy = false; // a person is dragging, scrolling or the camera is gliding (nav.js)
   const stats = { layouts: 0, totalMs: 0, last: null };
   const listeners = new Map();
   const pending = new Set();
@@ -154,8 +156,17 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     center: [0, 20],
     zoom: 1,
     pitch: 0,
-    maxPitch: 80,
+    maxPitch: PITCH_MAX,
     attributionControl: false,
+    // Navigation is nav.js's (Pan / Orbit modes, touchpad detection, touch, keys): MapLibre's own handlers are off,
+    // except the double-click zoom.
+    dragPan: false,
+    dragRotate: false,
+    scrollZoom: false,
+    boxZoom: false,
+    keyboard: false,
+    touchZoomRotate: false,
+    touchPitch: false,
     fadeDuration: 0,
     // Never ask for the discrete GPU (hybrid laptops; see docs/design/01-architecture.md § GPU).
     canvasContextAttributes: { antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power' },
@@ -628,7 +639,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
 
   map.on('move', scheduleLayout);
-  map.on('moveend', () => { if (devices.length > DENSE_MIN) scheduleLod(); });
+  map.on('moveend', () => { if (devices.length > DENSE_MIN && !navBusy) scheduleLod(); });
   map.on('resize', () => { obstacleCache = null; scheduleLayout(); if (devices.length > DENSE_MIN) scheduleLod(); });
   if (typeof ResizeObserver === 'function' && element.parentElement) new ResizeObserver(() => { obstacleCache = null; scheduleLayout(); }).observe(element.parentElement);
 
@@ -676,7 +687,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     requestAnimationFrame(() => {
       const pt = hoverQueued;
       hoverQueued = null;
-      if (mode.mode !== 'navigate' || map.isMoving()) return showTooltip(null);
+      if (mode.mode !== 'navigate' || map.isMoving() || navBusy) return showTooltip(null);
       const dot = dotAtPoint(pt);
       if (dot) return showDeviceTooltip(dot, pt);
       showTooltip(contextAtPoint(pt), pt);
@@ -858,7 +869,15 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     });
   }
 
-  map.on('moveend', () => emit('cameraChanged', camera()));
+  // cameraChanged on move end; while a person drags, scrolls or glides, about seven times a second (the compass
+  // follows) and once more when everything comes to rest.
+  let lastCameraEmit = 0;
+  map.on('moveend', () => {
+    const now = performance.now();
+    if (navBusy && now - lastCameraEmit < 150) return;
+    lastCameraEmit = now;
+    emit('cameraChanged', camera());
+  });
 
   // A fit is often asked for together with a layout change (selecting opens the inspector, which
   // narrows the map; the rail collapses): while the map's box keeps changing after a fit, and nobody has moved the
@@ -883,6 +902,74 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
   }
   map.on('zoom', updateStems);
   map.on('pitch', updateStems);
+
+  // ---- navigation (nav.js) ------------------------------------------------------------------------------------
+  // Pan / Orbit modes, mouse wheel vs touchpad, pinch, touch, keys and glides are nav.js's; it moves the camera
+  // through this adapter. Input is gathered and applied once per frame: turn and tilt, a zoom around a point, a pan.
+  const navPending = { dx: 0, dy: 0, bearing: 0, pitch: 0, zoom: 0, at: null, ev: null, queued: false };
+  function navQueue(ev) {
+    lastFit = null; // the person moved the map: a later resize no longer re-frames it
+    if (ev) navPending.ev = ev;
+    if (navPending.queued) return;
+    navPending.queued = true;
+    requestAnimationFrame(navFlush);
+  }
+  function navFlush() {
+    const p = navPending;
+    p.queued = false;
+    const data = p.ev ? { originalEvent: p.ev } : undefined;
+    p.ev = null;
+    if (p.bearing || p.pitch) {
+      const next = { bearing: wrapBearing(map.getBearing() + p.bearing), pitch: clampPitch(map.getPitch() + p.pitch) };
+      p.bearing = 0;
+      p.pitch = 0;
+      map.jumpTo(next, data);
+    }
+    if (p.zoom) {
+      const z = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + p.zoom));
+      const at = p.at;
+      p.zoom = 0;
+      p.at = null;
+      // Zoom around the pointer: the ground under it stays under it (a point in the sky zooms around the middle).
+      const ll = at ? map.unproject([at.x, at.y]) : null;
+      map.jumpTo({ zoom: z }, data);
+      if (ll) {
+        const q = map.project(ll);
+        const sx = q.x - at.x;
+        const sy = q.y - at.y;
+        if (Number.isFinite(sx) && Number.isFinite(sy) && Math.abs(sx) + Math.abs(sy) < 2 * (root.clientWidth + root.clientHeight)) { p.dx += sx; p.dy += sy; }
+      }
+    }
+    if (p.dx || p.dy) {
+      const c = map.project(map.getCenter());
+      const next = map.unproject([c.x + p.dx, c.y + p.dy]);
+      p.dx = 0;
+      p.dy = 0;
+      map.jumpTo({ center: next }, data);
+    }
+  }
+  const nav = attachNavigation(element, {
+    panBy(dx, dy, ev) { navPending.dx += dx; navPending.dy += dy; navQueue(ev); },
+    orbitBy(b, p, ev) { navPending.bearing += b; navPending.pitch += p; navQueue(ev); },
+    zoomAt(dz, x, y, ev) { navPending.zoom += dz; navPending.at = { x, y }; navQueue(ev); },
+    canOrbit: () => true,
+    begin() { navBusy = true; showTooltip(null); },
+    end() {
+      navBusy = false;
+      // After the last queued frame: the camera at rest, then the level of detail for it.
+      requestAnimationFrame(() => {
+        if (navBusy) return;
+        emit('cameraChanged', camera());
+        if (devices.length > DENSE_MIN) scheduleLod();
+      });
+    },
+  }, {
+    reducedMotion: () => !!options.reduced_motion,
+    ignore: (t) => !!t?.closest?.('input, textarea, select'),
+    onHome: () => { handlers.fit({ all: true }).catch(() => {}); },
+  });
+  // One tab stop for the map: the host element (it takes the keys); MapLibre's canvas is not another one.
+  map.getCanvas().setAttribute('tabindex', '-1');
 
   /**
    * Members of a context, as far as the view knows: the bridge's ViewContext has no member list, so they are the
@@ -1281,6 +1368,7 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     /** Tear down (not part of the bridge; for hosts that unmount the view). */
     destroy() {
       window.removeEventListener('keydown', onKey, true);
+      nav.destroy();
       map.remove();
       root.remove();
     },
@@ -1318,6 +1406,11 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
         for (const entry of markers.values()) renderDevice(entry, entry.device);
         return { on: !!highlight, count: highlight ? highlight.size : 0 };
       },
+      /**
+       * Navigation (studio/map/nav.js): the Pan / Orbit mode and the touchpad choice the studio keeps, the last
+       * gesture seen (for Settings > Navigation), smooth steps and press-and-hold turns (the orbit pad).
+       */
+      nav: navExt(nav, true),
     },
   };
   setTimeout(() => emit('ready', { version: VERSION, webgl: renderer }), 0);

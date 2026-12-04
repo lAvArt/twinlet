@@ -4,8 +4,9 @@
 // The plan view: every call and event of contracts/viewer/bridge.json on a flat SVG plan. It is the fallback when
 // WebGL 2 is unavailable (or the 3D module failed to start), so it speaks the same visual language as the 3D map:
 // the same palette derived from the Theme it is given (studio/map/style.js), the same marker shapes per state, a
-// hatch over triggered contexts, the same label decluttering (studio/map/labels.js), drag to pan and wheel to zoom.
-// It draws only what it is given, plus the OpenStreetMap credit whenever an area is shown. It has no buildings.
+// hatch over triggered contexts, the same label decluttering (studio/map/labels.js), and the same navigation
+// (studio/map/nav.js: drag, touchpad scroll and arrows pan; mouse wheel, pinch and +/- zoom) without turning or
+// tilting. It draws only what it is given, plus the OpenStreetMap credit whenever an area is shown. It has no buildings.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const M_PER_DEG = 111320;
@@ -17,6 +18,8 @@ try { styleLib = await import('../map/style.js'); } catch { styleLib = null; }
 try { labelLib = await import('../map/labels.js'); } catch { labelLib = null; }
 let geoLib = null;
 try { geoLib = await import('../map/geometry.js'); } catch { geoLib = null; }
+let navLib = null;
+try { navLib = await import('../map/nav.js'); } catch { navLib = null; }
 
 const textWidth = (text, px = 11, mono = false) => Math.ceil(String(text).length * px * (mono ? 0.62 : 0.56));
 
@@ -303,38 +306,75 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     emit('modeChanged', { mode });
   }
 
-  // Drag to pan, wheel to zoom (the plan view's whole navigation). A drag never counts as a click.
-  let drag = null;
-  let dragged = false;
-  svg.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0 || state.mode !== 'navigate') return;
-    drag = { x: ev.clientX, y: ev.clientY, cam: { ...state.camera } };
-    dragged = false;
-  });
-  svg.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    const dx = ev.clientX - drag.x;
-    const dy = ev.clientY - drag.y;
-    if (!dragged && Math.hypot(dx, dy) < 4) return;
-    if (!dragged) { dragged = true; svg.setPointerCapture?.(ev.pointerId); svg.classList?.add('dragging'); }
-    const k = scale();
-    state.camera = { ...drag.cam, lon: drag.cam.lon - dx / (k * M_PER_DEG * Math.cos((drag.cam.lat * Math.PI) / 180)), lat: drag.cam.lat + dy / (k * M_PER_DEG) };
-    draw();
-  });
-  const endDrag = () => {
-    if (drag && dragged) emit('cameraChanged', { ...state.camera });
-    drag = null;
-    svg.classList?.remove('dragging');
+  // Navigation: studio/map/nav.js (the same as the 3D view, without turning and tilting). Without it, the plan view's
+  // own drag to pan and wheel to zoom. A drag never counts as a click.
+  const degLon = (k) => k * M_PER_DEG * Math.cos((state.camera.lat * Math.PI) / 180);
+  let navQueued = false;
+  const redraw = () => {
+    if (navQueued) return;
+    navQueued = true;
+    (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(f, 16))(() => { navQueued = false; draw(); });
   };
-  svg.addEventListener('pointerup', endDrag);
-  svg.addEventListener('pointercancel', endDrag);
-  svg.addEventListener('wheel', (ev) => {
-    ev.preventDefault?.();
-    const z = Math.max(2, Math.min(20, (state.camera.zoom ?? 15) - Math.sign(ev.deltaY) * 0.5));
-    state.camera = { ...state.camera, zoom: z };
-    draw();
-    emit('cameraChanged', { ...state.camera });
-  }, { passive: false });
+  let nav = null;
+  let dragged = false;
+  if (navLib) {
+    nav = navLib.attachNavigation(element, {
+      panBy(dx, dy) {
+        const k = scale();
+        state.camera = { ...state.camera, lon: state.camera.lon + dx / degLon(k), lat: state.camera.lat - dy / (k * M_PER_DEG) };
+        redraw();
+      },
+      orbitBy() { /* no turning or tilting in the plan view */ },
+      zoomAt(dz, x, y) {
+        const { w, h } = size();
+        const k0 = scale();
+        const lon = state.camera.lon + (x - w / 2) / degLon(k0);
+        const lat = state.camera.lat - (y - h / 2) / (k0 * M_PER_DEG);
+        state.camera = { ...state.camera, zoom: Math.max(2, Math.min(20, (state.camera.zoom ?? 15) + dz)) };
+        const k = scale();
+        state.camera = { ...state.camera, lon: lon - (x - w / 2) / degLon(k), lat: lat + (y - h / 2) / (k * M_PER_DEG) };
+        redraw();
+      },
+      canOrbit: () => false,
+      begin() {},
+      end() { emit('cameraChanged', { ...state.camera }); },
+    }, {
+      reducedMotion: () => !!state.options.reduced_motion || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      ignore: (t) => !!t?.closest?.('input, textarea, select'),
+      onHome: () => calls.fit({}),
+    });
+  } else {
+    let drag = null;
+    svg.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || state.mode !== 'navigate') return;
+      drag = { x: ev.clientX, y: ev.clientY, cam: { ...state.camera } };
+      dragged = false;
+    });
+    svg.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      const dx = ev.clientX - drag.x;
+      const dy = ev.clientY - drag.y;
+      if (!dragged && Math.hypot(dx, dy) < 4) return;
+      if (!dragged) { dragged = true; svg.setPointerCapture?.(ev.pointerId); svg.classList?.add('dragging'); }
+      const k = scale();
+      state.camera = { ...drag.cam, lon: drag.cam.lon - dx / (k * M_PER_DEG * Math.cos((drag.cam.lat * Math.PI) / 180)), lat: drag.cam.lat + dy / (k * M_PER_DEG) };
+      draw();
+    });
+    const endDrag = () => {
+      if (drag && dragged) emit('cameraChanged', { ...state.camera });
+      drag = null;
+      svg.classList?.remove('dragging');
+    };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+    svg.addEventListener('wheel', (ev) => {
+      ev.preventDefault?.();
+      const z = Math.max(2, Math.min(20, (state.camera.zoom ?? 15) - Math.sign(ev.deltaY) * 0.5));
+      state.camera = { ...state.camera, zoom: z };
+      draw();
+      emit('cameraChanged', { ...state.camera });
+    }, { passive: false });
+  }
 
   svg.addEventListener('click', (ev) => {
     if (dragged) { dragged = false; return; }
@@ -439,6 +479,8 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
       stats: () => null,
       /** The members of the selected context (no dimming in the plan view; `fit` frames them with the context). */
       setHighlight(ids) { state.highlight = Array.isArray(ids) ? new Set(ids) : null; return { on: !!state.highlight, count: state.highlight ? state.highlight.size : 0 }; },
+      /** Navigation as in the 3D view (studio/map/nav.js), without orbit. */
+      ...(nav ? { nav: navLib.navExt(nav, false) } : {}),
     },
   };
 }
