@@ -12,6 +12,7 @@
 
 import { throttle } from '../lib/kinds.js';
 import { rerender } from '../lib/dom.js';
+import { deviceConnection } from '../lib/connection.js';
 import { ago, buildRule, deviceAttention, formatValue, slug, sparkline, statusOf, STATUS_SHAPES, transportBadge } from '../lib/models.js';
 import { closeX, showDialog } from './common.js';
 import { createCommands } from './commands.js';
@@ -218,9 +219,12 @@ export function mountInspector(ctx) {
     const tr = device.transport || {};
     const badge = transportBadge(device);
     const seen = status === 'offline' ? t('device.last_seen', ago(device.last_seen, now, t)) : device.last_seen ? ago(device.last_seen, now, t) : t('device.never_seen');
+    // A real board's connection (11-studio-ia.md § 9): the same shape and word as its top-bar chip.
+    const conn = deviceConnection(st, device, now);
     const out = [];
+    const ruleMark = attention.reasons[0] === 'rule';
     out.push(h('div', { class: 'insp-head', dataset: { key: 'head' } },
-      h('span', { class: ['shape', `status-${status}`, attention.reasons[0] === 'rule' && 'bad'], 'aria-hidden': 'true', text: attention.reasons[0] === 'rule' ? '▲' : STATUS_SHAPES[status] }),
+      h('span', { class: ['shape', `status-${status}`, ruleMark && 'bad', !ruleMark && conn && 'conn', !ruleMark && conn && `tone-${conn.tone}`, !ruleMark && conn?.pulse && 'pulse'], 'aria-hidden': 'true', text: ruleMark ? '▲' : conn ? conn.glyph : STATUS_SHAPES[status] }),
       h('h2', { id: 'insp-title', tabindex: '-1', text: device.name || device.id }),
       kebab('device', [
         { id: 'rename', label: t('insp.rename'), icon: 'edit', onclick: () => rename(device) },
@@ -232,7 +236,20 @@ export function mountInspector(ctx) {
       closeBtn()));
     out.push(h('div', { class: 'insp-sub', dataset: { key: 'sub' } },
       h('span', { class: ['state', `status-${status}`], text: t(`status.${status}`) }), h('span', { 'aria-hidden': 'true', text: '·' }), h('span', { text: seen }),
+      conn && conn.state !== 'online' && conn.state !== 'offline' ? h('span', { class: ['conn-word', `tone-${conn.tone}`], dataset: { key: 'conn' }, text: t(`board.state.${conn.state}`) }) : null,
       badge ? h('span', { class: 'badge', title: connectionWords(device), text: t(`side.badge.${badge}`) }) : null));
+    // When the board is there but not answering (or cannot be reached), say why and offer the next step.
+    if (conn && ['silent', 'printing', 'busy', 'denied', 'plugged', 'unplugged', 'restarting'].includes(conn.state)) {
+      const a = ctx.boards?.act;
+      const btn = (key, fn) => h('button', { type: 'button', class: 'small', dataset: { fk: `conn:${key}` }, text: t(`board.menu.${key}`), onclick: () => fn(conn) });
+      out.push(h('div', { class: ['conn-banner', `tone-${conn.tone}`], role: conn.state === 'silent' ? 'alert' : 'status', dataset: { key: 'conn-banner' } },
+        h('span', { text: t(`board.why.${conn.state}`, device.name || device.id, conn.portName || conn.port) }),
+        a ? h('span', { class: 'acts' },
+          conn.state === 'plugged' ? btn('connect', a.reconnect) : null,
+          conn.state === 'silent' || conn.state === 'printing' ? btn('monitor', a.monitor) : null,
+          conn.state === 'silent' ? btn('restart', a.restart) : null,
+          conn.state === 'silent' ? btn('reconnect', a.reconnect) : null) : null));
+    }
     if (attention.flag) {
       const r = attention.reasons[0];
       out.push(h('p', { class: ['insp-banner', r], role: r === 'rule' ? 'alert' : 'status', dataset: { key: 'banner' } },
@@ -435,9 +452,14 @@ export function mountInspector(ctx) {
       render();
       return;
     }
-    if (changes.some((x) => ['devices', 'rules', 'contexts', 'members', 'lang'].includes(x))) render();
+    if (changes.some((x) => ['devices', 'rules', 'contexts', 'members', 'lang', 'ports'].includes(x))) render();
     else if (changes.some((x) => ['telemetry', 'summaries'].includes(x))) renderSoon();
+    // A real board's own serial lines move its connection state (connecting → online or silent).
+    else if (sel?.kind === 'device' && changes.some((x) => typeof x === 'string' && x.startsWith('serial:'))) renderSoon();
   });
+  // Time alone moves a board from connecting to silent: look again every few seconds while a real one is shown.
+  const tick = setInterval(() => { const sel = ctx.store.state.selection; if (sel?.kind === 'device' && !ctx.store.state.devices.get(sel.id)?.simulated) render(); }, 3000);
+  tick?.unref?.();
   render();
   const api = {
     render, setTab, newRule,

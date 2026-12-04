@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Copyright (c) 2026 Twinise and LAS Leicester Ltd · SPDX-License-Identifier: MIT -->
-<!-- Layout: docs/design/11-studio-ia.md (top bar, one-list rail, map, task inspector, drawer strip). -->
+<!-- Layout: docs/design/11-studio-ia.md (top bar with the board chips, one-list rail, map, task inspector, drawer strip;
+     the panels' drag handles are #split-rail, #split-insp, #drawer-grip and the drawer's own columns). -->
 <html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
@@ -20,6 +21,7 @@
       <summary class="ws-btn" data-fk="menu:workspace" aria-haspopup="menu"><span class="ws-label sr-only" data-i18n="ws.label">Workspace</span><span id="ws-name" class="ws-name">My workspace</span></summary>
       <div id="ws-items" class="menu-body" role="menu"></div>
     </details>
+    <div id="boards" class="boards" role="group" aria-label="Boards" data-i18n-label="board.group_label"></div>
     <span id="demo-chip" class="chip demo" hidden></span>
     <span id="conn" class="conn" role="status"></span>
     <span id="jobs" class="jobs" role="status" aria-live="polite"></span>
@@ -74,6 +76,7 @@
     </div>
   </aside>
 
+  <div id="split-rail" class="splitter split-x" aria-label="List width" data-i18n-label="layout.resize_rail"></div>
   <main id="stage" class="stage" aria-label="Map">
     <div id="map" class="map" tabindex="0" aria-describedby="map-hint"></div>
     <div id="map-hint" class="map-hint" role="status" aria-live="polite"></div>
@@ -81,6 +84,7 @@
   </main>
 
   <aside id="inspector" class="inspector" aria-label="Inspector" aria-live="off" tabindex="-1" data-map-cover></aside>
+  <div id="split-insp" class="splitter split-x" aria-label="Inspector width" data-i18n-label="layout.resize_inspector"></div>
 
   <section id="drawer" class="drawer" aria-label="Drawer">
     <div id="drawer-grip" class="drawer-grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Drawer height" data-i18n-label="drawer.resize"></div>
