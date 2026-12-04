@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::fcntl::{FcntlArg, FdFlag, OFlag, fcntl};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
@@ -146,6 +146,11 @@ pub struct Board {
 impl Board {
     pub fn new() -> Board {
         let pty = nix::pty::openpty(None, None).unwrap();
+        // openpty does not set close-on-exec: without it a child another test spawns (the `sleep` that holds a
+        // port in the busy tests) inherits this board's fds and shows up as the holder of this test's port.
+        for fd in [&pty.master, &pty.slave] {
+            fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).unwrap();
+        }
         let slave_path = nix::unistd::ttyname(&pty.slave).unwrap();
         // Raw on the slave so nothing is echoed or translated before the broker configures it.
         let mut t = nix::sys::termios::tcgetattr(&pty.slave).unwrap();
