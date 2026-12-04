@@ -303,7 +303,7 @@ export function mountMapChrome(ctx) {
   const spaceTarget = (el) => !el || el === ctx.doc.body || el === mapEl || !!mapEl?.contains(el);
   ctx.doc.addEventListener('keydown', (ev) => {
     if (ev.key !== ' ' || ev.ctrlKey || ev.altKey || ev.metaKey || !canOrbit) return;
-    if (!spaceTarget(ev.target) || ctx.doc.querySelector('dialog[open]') || ctx.devmgr?.isOpen?.()) return;
+    if (!spaceTarget(ev.target) || ctx.doc.querySelector('dialog[open]') || ctx.devmgr?.state?.().open) return;
     ev.preventDefault();
     if (spaceHeld) return;
     spaceHeld = true;
