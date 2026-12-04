@@ -155,6 +155,31 @@ export function readNavPrefs(text) {
   };
 }
 
+/** The words a gesture's facts (studio/map/nav.js gestureFacts) can carry: each has an `nav.dev_`/`act_`/`why_` key. */
+export const GESTURE_WORDS = Object.freeze({
+  device: ['mouse', 'touchpad', 'touch', 'pen', 'keyboard'],
+  action: ['pan', 'orbit', 'zoom', 'pinch', 'tilt', 'zoomrotate', 'none'],
+  reason: ['lines', 'pinch', 'ctrl_notch', 'sideways', 'notch', 'fraction', 'small', 'as_before', 'size', 'right_button', 'middle_button', 'ctrl', 'shift', 'mode', 'no_orbit', 'two_fingers'],
+});
+
+/**
+ * One line for Settings > Navigation: what the browser reported (event field names as they are, so a person can
+ * compare with another machine) and what Twinlet took it for, e.g. "wheel pixel deltaY=3.2 ctrl=false -> treated
+ * as touchpad pan (fractional pixels)".
+ */
+export function describeGesture(t, g) {
+  if (!g) return t('nav.diag_none');
+  const n = (v) => (Number.isInteger(v) ? String(v) : Number(v).toFixed(1));
+  const mods = `${g.shift ? ' shift=true' : ''}${g.alt ? ' alt=true' : ''}`;
+  let seen;
+  if (g.source === 'wheel') seen = `wheel ${g.unit} deltaY=${n(g.dy)}${g.dx ? ` deltaX=${n(g.dx)}` : ''} ctrl=${g.ctrl}${mods}`;
+  else if (g.source === 'key') seen = `key${mods}`;
+  else if (g.source === 'touch') seen = `touch${g.action === 'tilt' || g.action === 'zoomrotate' ? ' ×2' : ''}`;
+  else seen = `pointer ${g.pointer || 'mouse'} button=${g.button ?? 0}${g.ctrl ? ' ctrl=true' : ''}${mods}`;
+  const word = (kind, v) => (GESTURE_WORDS[kind].includes(v) ? t(`nav.${kind === 'device' ? 'dev' : kind === 'action' ? 'act' : 'why'}_${v}`) : String(v ?? ''));
+  return t('nav.diag', seen, word('device', g.device), word('action', g.action), word('reason', g.reason || 'mode'));
+}
+
 /** Metres per CSS pixel at the centre of a Web Mercator view (512-px tiles, MapLibre's convention). */
 export function metresPerPixel(lat, zoom) {
   return (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);

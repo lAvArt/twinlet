@@ -48,3 +48,13 @@ test('fourth pass: the palette, the rail and the inspector (11-studio-ia.md)', (
   assert.equal(actionFor({ key: 'i' }), 'inspector');
   assert.equal(actionFor({ key: 'i' }, { typing: true }), null);
 });
+
+test('tenth pass: O switches Pan and Orbit; the focused map keeps its own keys (listed, not global)', async () => {
+  const { KEYMAP } = await import('../lib/keys.js');
+  assert.equal(actionFor({ key: 'o' }), 'nav-mode');
+  assert.equal(actionFor({ key: 'O' }), 'nav-mode');
+  assert.equal(actionFor({ key: 'o' }, { typing: true }), null);
+  assert.equal(actionFor({ key: 'Home' }), null, 'Home belongs to the focused map');
+  assert.equal(actionFor({ key: ' ' }), null, 'Space is held on the map, not a studio action');
+  for (const a of ['nav-mode', 'nav-hold', 'map-move', 'map-orbit', 'map-home']) assert.ok(KEYMAP.some((k) => k.action === a), a);
+});

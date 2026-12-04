@@ -3,6 +3,8 @@
 
 // The studio's keyboard map (05-ux.md § Studio keys). `actionFor` is pure: event-like object in, action name out.
 // `Q` is deliberately unbound: it belongs to Hyprland's close binding, and this is a browser window.
+// Space (held), the arrows, Shift+arrows and Home on the focused map are handled by the map itself (studio/map/nav.js,
+// ui/mapchrome.js); they are listed here for the Shortcuts sheet only.
 
 export const KEYMAP = [
   { keys: 'Ctrl+K', action: 'palette', label: 'keys.palette' },
@@ -16,6 +18,11 @@ export const KEYMAP = [
   { keys: 'F', action: 'fly', label: 'keys.fly' },
   { keys: '0', action: 'home', label: 'keys.home' },
   { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
+  { keys: 'O', action: 'nav-mode', label: 'keys.nav_mode' },
+  { keys: 'Space', action: 'nav-hold', label: 'keys.nav_space' },
+  { keys: '← → ↑ ↓', action: 'map-move', label: 'keys.map_arrows' },
+  { keys: 'Shift+← → ↑ ↓', action: 'map-orbit', label: 'keys.map_orbit' },
+  { keys: 'Home', action: 'map-home', label: 'keys.map_home' },
   { keys: 'R', action: 'rotate', label: 'keys.rotate' },
   { keys: 'N', action: 'north', label: 'keys.north' },
   { keys: 'T', action: 'tilt', label: 'keys.tilt' },
@@ -44,7 +51,7 @@ export const KEYMAP = [
 const PLAIN = {
   '?': 'shortcuts', '/': 'filter', f: 'fly', 0: 'home', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out',
   r: 'rotate', p: 'place', '[': 'lower', ']': 'raise', c: 'context', b: 'building', m: 'model',
-  n: 'north', t: 'tilt', a: 'fit-all', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', h: 'heat',
+  n: 'north', t: 'tilt', a: 'fit-all', o: 'nav-mode', 1: 'layer:buildings', 2: 'layer:contexts', 3: 'layer:labels', s: 'map-style', g: 'legend', h: 'heat',
   '\\': 'rail', i: 'inspector', d: 'devices', l: 'drawer:serial', e: 'drawer:sketch', v: 'drawer:events', ArrowUp: 'up', ArrowDown: 'down',
 };
 

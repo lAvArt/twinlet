@@ -6,6 +6,7 @@
 import { dataFolderFrom, diagnosticsText, userFromPath } from '../lib/diagnostics.js';
 import { rerender } from '../lib/dom.js';
 import { KEYMAP } from '../lib/keys.js';
+import { describeGesture } from '../lib/mapstyle.js';
 import { BRAND, COPYRIGHT, DEMO, DISCLOSURE_HEAD, DISCLOSURE_ROWS, DISCLOSURE_TAIL, EXTRA_PARTY, LICENCE, LIMITS, LINKS, THIRD_PARTY, TRADEMARK } from '../lib/notices.js';
 import { AGENT_COMMAND, CONTRACTS_VERSION, OSM_COPYRIGHT, STUDIO_VERSION, TWINISE_CTA } from '../lib/version.js';
 import { closeX, copyText, externalLink, showDialog } from './common.js';
@@ -183,11 +184,71 @@ export function mountDialogs(ctx) {
     shortcuts.appendChild(h('div', {},
       h('h2', { id: 'shortcuts-title', text: t('keys.title') }),
       h('div', { class: 'shortcuts-grid' }, KEYMAP.flatMap((k) => [h('kbd', { text: k.keys }), h('span', { text: t(k.label) })])),
-      h('p', { class: 'hint', text: t('keys.mouse_note') }),
+      movingSection(),
       h('p', { class: 'hint', text: t('keys.q_note') }),
       h('div', { class: 'actions' }, closeButton(ctx, shortcuts))));
     shortcuts.firstChild.insertBefore(h('div', { class: 'dlg-head' }, shortcuts.querySelector('[id="shortcuts-title"]'), closeX(ctx, shortcuts)), shortcuts.firstChild.firstChild);
     showDialog(ctx, shortcuts);
+  }
+
+  /** "Moving around the map": a small drawing of what an Orbit drag does, and mouse / touchpad / touch side by side. */
+  function movingSection() {
+    const { s } = ctx;
+    const row = (name, m, p, tc) => h('tr', {}, h('th', { scope: 'row', text: t(`keys.row_${name}`) }), h('td', { text: t(m) }), h('td', { text: t(p) }), h('td', { text: t(tc) }));
+    const diagram = s('svg', { viewBox: '0 0 236 84', width: 236, height: 84, role: 'img', 'aria-label': t('keys.diagram_label'), class: 'moving-diagram' },
+      s('path', { d: 'M14 64h92L88 42H32z', class: 'md-ground' }),
+      s('path', { d: 'M50 56V36l10-5 10 5v20l-10 5z', class: 'md-block' }),
+      s('path', { d: 'M50 36l10 5 10-5M60 41v20', class: 'md-block' }),
+      s('path', { d: 'M18 68c10 12 78 12 88 0', class: 'md-arrow' }),
+      s('path', { d: 'M100 69 106 68v6', class: 'md-arrow' }),
+      s('path', { d: 'M116 66c9-13 9-34 0-48', class: 'md-arrow' }),
+      s('path', { d: 'M111 21l5-4 3 6', class: 'md-arrow' }),
+      s('text', { x: 132, y: 36, class: 'md-text' }, `↔ ${t('keys.diagram_turn')}`),
+      s('text', { x: 132, y: 56, class: 'md-text' }, `↕ ${t('keys.diagram_tilt')}`));
+    return h('section', { class: 'moving', 'aria-labelledby': 'moving-title' },
+      h('h3', { id: 'moving-title', text: t('keys.moving') }),
+      diagram,
+      h('table', { class: 'moving-table' },
+        h('thead', {}, h('tr', {}, h('td'), h('th', { scope: 'col', text: t('keys.col_mouse') }), h('th', { scope: 'col', text: t('keys.col_touchpad') }), h('th', { scope: 'col', text: t('keys.col_touch') }))),
+        h('tbody', {},
+          row('move', 'keys.mouse_move', 'keys.pad_move', 'keys.touch_move'),
+          row('turn', 'keys.mouse_turn', 'keys.pad_turn', 'keys.touch_turn'),
+          row('zoom', 'keys.mouse_zoom', 'keys.pad_zoom', 'keys.touch_zoom'))),
+      h('p', { class: 'hint', text: t('keys.moving_note') }));
+  }
+
+  /**
+   * Settings > Navigation: the Pan / Orbit choice and what a touchpad's two-finger scroll does (both kept by the map
+   * chrome, the same as its toolbar), and a readout of the last gesture with a box to try one, so a person can see
+   * what Twinlet made of their touchpad or mouse.
+   */
+  function navigationFieldset(dlg) {
+    const mc = ctx.mapChrome;
+    const navApi = ctx.map?.ext?.nav;
+    if (!mc) return null;
+    // name: the radio group (and id prefix); words: the catalogue prefix of each choice's label.
+    const radios = (name, words, values, current, label, disabled, pick) => h('div', { role: 'radiogroup', 'aria-label': label },
+      values.map((v) => {
+        const input = h('input', { type: 'radio', name, id: `${name}-${v}`, value: v, checked: v === current, disabled: !!disabled(v) });
+        input.addEventListener('change', () => { if (input.checked) pick(v); });
+        return h('label', { class: 'field-row', for: `${name}-${v}` }, input, h('span', { text: t(`${words}_${v}`) }));
+      }));
+    const readout = h('output', { id: 'nav-diag', class: 'nav-diag', 'aria-live': 'polite' });
+    const paint = (g) => { readout.textContent = describeGesture(t, g); };
+    paint(navApi?.lastGesture?.() || null);
+    const tryBox = h('div', { id: 'nav-try', class: 'nav-try', tabindex: '0', 'aria-describedby': 'nav-diag' }, t('settings.nav_try'));
+    const off = navApi?.onGesture?.(paint);
+    const detach = navApi?.probe?.(tryBox, paint);
+    dlg.addEventListener('close', () => { off?.(); detach?.(); }, { once: true });
+    return h('fieldset', { id: 'set-nav' }, h('legend', { text: t('settings.nav') }),
+      h('p', { class: 'field-label', text: t('settings.nav_mode') }),
+      radios('set-nav-mode', 'settings.nav_mode', ['pan', 'orbit'], mc.navMode(), t('settings.nav_mode'), (v) => v === 'orbit' && !mc.canOrbit(), (v) => mc.setNavMode(v)),
+      mc.canOrbit() ? null : h('p', { class: 'hint', text: t('settings.nav_plan') }),
+      h('p', { class: 'field-label', text: t('settings.nav_touchpad') }),
+      radios('set-nav-touchpad', 'settings.nav_touchpad', ['pan', 'zoom'], mc.touchpad(), t('settings.nav_touchpad'), () => false, (v) => mc.setTouchpad(v)),
+      h('p', { class: 'hint', text: t('settings.nav_touchpad_hint') }),
+      h('div', { class: 'nav-seen' }, h('span', { class: 'field-label', text: t('settings.nav_seen') }), readout),
+      tryBox);
   }
 
   // ---------- Settings ----------
@@ -291,6 +352,9 @@ export function mountDialogs(ctx) {
       } }),
       h('label', { class: 'field-row', for: 'set-network' }, netBox, h('span', { text: t('settings.network_label') })),
       netNote));
+
+    const navSet = navigationFieldset(settings);
+    if (navSet) wrap.appendChild(navSet);
 
     // The studio window's rendering path: read by `twinlet studio` when it starts the window.
     const soft = h('input', { type: 'checkbox', id: 'set-rendering', checked: current?.rendering === 'software', disabled: !current });

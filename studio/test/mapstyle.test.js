@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { DEFAULT_NAV_PREFS, PRESETS, metresPerPixel, needleRotation, nextPreset, presetTheme, readNavPrefs, readPrefs, scaleBar, tiltCamera, vivid } from '../lib/mapstyle.js';
+import { DEFAULT_NAV_PREFS, GESTURE_WORDS, PRESETS, describeGesture, metresPerPixel, needleRotation, nextPreset, presetTheme, readNavPrefs, readPrefs, scaleBar, tiltCamera, vivid } from '../lib/mapstyle.js';
 import { contrast, normalizeTheme } from '../lib/theme.js';
 import { mapPalette } from '../map/style.js';
 
@@ -105,4 +105,20 @@ test('navigation preferences: defaults, junk and the two choices', () => {
   assert.deepEqual(readNavPrefs('{nope'), readNavPrefs(''));
   assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'orbit', touchpad: 'zoom', hintSeen: true })), { mode: 'orbit', touchpad: 'zoom', hintSeen: true });
   assert.deepEqual(readNavPrefs(JSON.stringify({ mode: 'spin', touchpad: 'fly', hintSeen: 'yes' })), { ...DEFAULT_NAV_PREFS });
+});
+
+test('the gesture readout: what the browser sent, and what it was taken for (every word in the catalogue)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const en = JSON.parse(readFileSync(new URL('../i18n/en.json', import.meta.url), 'utf8'));
+  const t = (k, ...a) => { assert.ok(k in en, k); return en[k].replace(/%(\d)/g, (_, i) => a[i - 1]); };
+  assert.equal(describeGesture(t, { source: 'wheel', unit: 'pixel', dx: 0, dy: 3.2, ctrl: false, device: 'touchpad', action: 'pan', reason: 'fraction' }),
+    'wheel pixel deltaY=3.2 ctrl=false → treated as touchpad pan (fractional pixels)');
+  assert.equal(describeGesture(t, { source: 'wheel', unit: 'pixel', dx: 0, dy: 100, ctrl: false, device: 'mouse', action: 'zoom', reason: 'notch' }),
+    'wheel pixel deltaY=100 ctrl=false → treated as mouse zoom (a whole wheel notch)');
+  assert.match(describeGesture(t, { source: 'pointer', pointer: 'mouse', button: 2, device: 'mouse', action: 'orbit', reason: 'right_button' }), /^pointer mouse button=2 → treated as mouse turn and tilt \(right button\)$/);
+  assert.equal(describeGesture(t, null), en['nav.diag_none']);
+  for (const [kind, words] of Object.entries(GESTURE_WORDS)) {
+    const prefix = { device: 'dev', action: 'act', reason: 'why' }[kind];
+    for (const w of words) assert.ok(`nav.${prefix}_${w}` in en, `nav.${prefix}_${w}`);
+  }
 });

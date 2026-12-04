@@ -287,6 +287,13 @@ html, body { overscroll-behavior: none; }
 .mc-btn:hover:not(:disabled) { background: var(--hover); }
 .mc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mc-btn[aria-pressed="true"], .mc-btn[aria-expanded="true"] { color: var(--accent); background: var(--sel); }
+/* Pan | Orbit: the pressed one is the accent; while Space is held the group shows a dashed edge (for now only). */
+.mc-mode.held { outline: 1px dashed var(--accent); outline-offset: 2px; }
+/* The orbit pad: four buttons in a 2 x 2 block on the toolbar's 2 rem grid (turn left / right, tilt up / down). */
+.mc-pad { display: grid; grid-template-columns: 2rem 2rem; }
+.mc-group.mc-pad .mc-btn + .mc-btn { border-top: 0; }
+.mc-pad .mc-btn:nth-child(even) { border-inline-start: 1px solid var(--hair); }
+.mc-pad .mc-btn:nth-child(n + 3) { border-top: 1px solid var(--hair); }
 .mc-btn .needle { stroke: none; }
 .mc-btn .needle .north { fill: var(--bad); }
 .mc-btn .needle .south { fill: var(--muted); }
@@ -814,6 +821,24 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .sheet .expires { color: var(--muted); font-size: var(--fs-xs); }
 .sheet .count { color: var(--muted); font-size: var(--fs-xs); }
 .shortcuts-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+/* Shortcuts > Moving around the map: a small drawing and mouse / touchpad / touch side by side. */
+.moving h3 { margin: 14px 0 6px; font-size: var(--fs-md); }
+.moving-diagram { display: block; margin: 2px 0 6px; color: var(--fg); }
+.moving-diagram .md-ground { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--muted); stroke-width: 1.2; stroke-linejoin: round; }
+.moving-diagram .md-block { fill: var(--raised); stroke: var(--fg); stroke-width: 1.2; stroke-linejoin: round; }
+.moving-diagram .md-arrow { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.moving-diagram .md-text { fill: var(--fg); font: var(--fs-xs) var(--font); }
+.moving-table { border-collapse: collapse; width: 100%; font-size: var(--fs-xs); }
+.moving-table th, .moving-table td { border: 1px solid var(--hair); padding: 4px 6px; text-align: start; vertical-align: top; }
+.moving-table thead th { color: var(--muted); font-weight: 600; }
+.moving-table tbody th { font-weight: 600; white-space: nowrap; }
+/* Settings > Navigation: the last gesture seen, and a box to try one in. */
+.field-label { display: block; margin: 8px 0 2px; font-weight: 600; font-size: var(--fs-sm); }
+.nav-seen { margin-top: 8px; }
+.nav-diag { display: block; font: var(--fs-xs) var(--mono); padding: 6px 8px; border: 1px solid var(--hair); background: var(--bg); overflow-wrap: anywhere; min-height: 2.6em; }
+.nav-try { margin-top: 8px; height: 4.5rem; display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted); font-size: var(--fs-sm);
+  touch-action: none; overscroll-behavior: contain; user-select: none; -webkit-user-select: none; cursor: grab; }
+.nav-try:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 table.disclosure { border-collapse: collapse; font-size: var(--fs-xs); width: 100%; }
 table.disclosure th, table.disclosure td { border: 1px solid var(--line); padding: 4px 6px; text-align: start; vertical-align: top; }
 .about-body { padding: 16px 18px; display: grid; gap: 10px; }

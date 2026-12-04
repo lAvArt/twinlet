@@ -51,6 +51,13 @@ export const PATHS = {
   identify: ['M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2'],
   power: ['M8 1.5v6', 'M4.5 4a5 5 0 1 0 7 0'],
   play: ['M5 3l8 5-8 5z'],
+  // Map navigation: Pan (a hand), Orbit (a path around a point), and the orbit pad's turn and tilt steps.
+  hand: ['M5.5 8.5V3.8a1 1 0 0 1 2 0V7.5', 'M7.5 7V2.8a1 1 0 0 1 2 0V7', 'M9.5 7V3.6a1 1 0 0 1 2 0V8', 'M11.5 7.5V5.6a1 1 0 0 1 2 0V10a4.5 4.5 0 0 1-4.5 4.5H8.4a4 4 0 0 1-3.3-1.8L2.8 9.3a1.1 1.1 0 0 1 1.8-1.2l.9 1.2'],
+  orbit: ['M3.2 11A5.5 5.5 0 1 1 8 13.5', 'M10 12.2 8 13.5l1.4 1.9', 'M6.3 10V6.7L8 5.6l1.7 1.1V10z'],
+  turnLeft: ['M14 11a5 5 0 0 0-10 0', 'M6.2 9 4 11.2 1.8 9'],
+  turnRight: ['M2 11a5 5 0 0 1 10 0', 'M9.8 9 12 11.2 14.2 9'],
+  tiltUp: ['M1.5 13.5h13l-3-3.5h-7z', 'M8 8V2', 'M5.8 4.2 8 2l2.2 2.2'],
+  tiltDown: ['M1.5 13.5h13l-3-3.5h-7z', 'M8 2v6', 'M5.8 5.8 8 8l2.2-2.2'],
 };
 
 /** An icon as an SVG element; `s` is ctx.s (SVG builder bound to the document). */

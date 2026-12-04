@@ -1,19 +1,25 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// Everything the studio lays over the map: the toolbar (zoom, compass / reset north, 2D-3D tilt, fit all, layers
-// and map style), the scale bar, the legend, the first-use hint, and the map's empty, offline and error states.
+// Everything the studio lays over the map: the toolbar (Pan | Orbit, zoom, compass / reset north, 2D-3D tilt, fit
+// all, the orbit pad, layers and map style), the scale bar, the legend, the first-use hint, and the map's empty,
+// offline and error states. Navigation itself (drags, wheel, touchpad, touch, keys on the focused map) is the view's
+// (studio/map/nav.js); this file keeps the person's choices (twinlet.nav) and hands them over through view.ext.nav.
 // It drives the view only through contracts/viewer/bridge.json (setCamera, getCamera, fit, setOptions, setTheme),
 // so it works the same over the 3D view and the plan view; layer visibility uses the view's optional `ext`
 // (docs/design/10-requests-UI2.md) and the buttons that need it are hidden when a view has none.
 // Map style presets are Theme -> Theme transforms (lib/mapstyle.js) handed to the view with setTheme, so they follow
 // every live Omarchy theme change. Preferences are remembered in localStorage (per browser profile).
 
-import { PRESETS, needleRotation, nextPreset, presetTheme, readPrefs, scaleBar, tiltCamera } from '../lib/mapstyle.js';
+import { NAV_PREFS_KEY, PRESETS, needleRotation, nextPreset, presetTheme, readNavPrefs, readPrefs, scaleBar, tiltCamera } from '../lib/mapstyle.js';
 import { normalizeTheme } from '../lib/theme.js';
 import { icon as setIcon } from './icons.js';
 
 const PREFS_KEY = 'twinlet.map';
+// The first-use hint stays this long after the map was first used, saying what the input was taken for.
+const HINT_LINGER_MS = 4000;
+// The orbit pad: one press turns or tilts by a step; holding keeps going at a rate (degrees, degrees per second).
+const PAD = { turn: 15, tilt: 10, turnRate: 75, tiltRate: 40 };
 
 export function mountMapChrome(ctx) {
   const { h, s, t, store } = ctx;
@@ -26,10 +32,19 @@ export function mountMapChrome(ctx) {
   const save = () => { try { ctx.win.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* not kept */ } };
   let camera = { lat: 0, lon: 0, zoom: 15, pitch: 0, bearing: 0 };
   let studioTheme = normalizeTheme(null);
+  // Navigation: the Pan / Orbit mode (Space held = the other one for now), what touchpad scrolling does, the hint.
+  const navApi = ext?.nav || null;
+  const canOrbit = real && !!navApi;
+  let nav = { mode: 'pan', touchpad: 'pan', hintSeen: false };
+  try { nav = readNavPrefs(ctx.win.localStorage.getItem(NAV_PREFS_KEY)); } catch { /* private window: defaults */ }
+  const saveNav = () => { try { ctx.win.localStorage.setItem(NAV_PREFS_KEY, JSON.stringify(nav)); } catch { /* not kept */ } };
+  let spaceHeld = false;
+  let detected = null; // 'mouse' | 'touchpad' | 'touch', from the gestures seen
 
   // ---------- icons: the studio's one set (ui/icons.js) ----------
   const icon = (name) => setIcon(s, name);
-  const ICONS = { plus: 'plus', minus: 'minus', fit: 'fit', layers: 'layers', legend: 'legend', close: 'close' };
+  const ICONS = { plus: 'plus', minus: 'minus', fit: 'fit', layers: 'layers', legend: 'legend', close: 'close', pan: 'hand', orbit: 'orbit',
+    turnLeft: 'turnLeft', turnRight: 'turnRight', tiltUp: 'tiltUp', tiltDown: 'tiltDown' };
 
   // Every toolbar button has a tooltip with its name and key (data-tip, drawn in CSS) and an accessible name.
   const button = (id, label, key, body, onclick, extra = {}) => h('button', {
@@ -50,7 +65,30 @@ export function mountMapChrome(ctx) {
   // The legend is a labelled button at the bottom left that opens a popover (closed by default, remembered).
   const btnLegend = h('button', { type: 'button', id: 'map-legend-btn', class: 'legend-btn', 'aria-expanded': 'false', 'aria-controls': 'map-legend', 'aria-keyshortcuts': 'G', title: `${t('mapui.legend')} (G)`, onclick: () => toggleLegend() },
     icon(ICONS.legend), h('span', { text: t('mapui.legend') }));
-  if (!real) { btnNorth.disabled = true; btnTilt.disabled = true; btnNorth.dataset.tip = t('mapui.plan_only'); btnTilt.dataset.tip = t('mapui.plan_only'); }
+  // Pan | Orbit: what a plain drag does. Pressed state on the toolbar; O switches; Space held swaps for now.
+  const btnPan = button('map-nav-pan', t('mapui.nav_pan_tip'), 'O', icon(ICONS.pan), () => setNavMode('pan'), { 'aria-pressed': 'true', 'aria-label': t('mapui.nav_pan') });
+  const btnOrbit = button('map-nav-orbit', t('mapui.nav_orbit_tip'), 'O', icon(ICONS.orbit), () => setNavMode('orbit'), { 'aria-pressed': 'false', 'aria-label': t('mapui.nav_orbit') });
+  const modeGroup = h('div', { class: 'mc-group mc-mode', role: 'group', 'aria-label': t('mapui.nav_mode') }, btnPan, btnOrbit);
+  // The orbit pad: press for a step, hold to keep turning or tilting (for precision, and without a pointer: Shift+arrows).
+  const padButton = (id, label, key, aria, ic, spec) => {
+    const b = button(id, label, key, icon(ic), (ev) => { if (ev.detail === 0) padStep(spec); }, { 'aria-keyshortcuts': aria });
+    b.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || b.disabled) return;
+      try { b.setPointerCapture(ev.pointerId); } catch { /* synthetic */ }
+      padStep(spec);
+      navApi?.hold({ bearing: Math.sign(spec.bearing || 0) * PAD.turnRate, pitch: Math.sign(spec.pitch || 0) * PAD.tiltRate });
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, () => navApi?.hold(null));
+    return b;
+  };
+  const btnTurnL = padButton('map-turn-left', t('mapui.turn_left'), 'Shift+←', 'Shift+ArrowLeft', ICONS.turnLeft, { bearing: -PAD.turn });
+  const btnTurnR = padButton('map-turn-right', t('mapui.turn_right'), 'Shift+→', 'Shift+ArrowRight', ICONS.turnRight, { bearing: PAD.turn });
+  const btnTiltUp = padButton('map-tilt-up', t('mapui.tilt_up'), 'Shift+↑', 'Shift+ArrowUp', ICONS.tiltUp, { pitch: PAD.tilt });
+  const btnTiltDown = padButton('map-tilt-down', t('mapui.tilt_down'), 'Shift+↓', 'Shift+ArrowDown', ICONS.tiltDown, { pitch: -PAD.tilt });
+  const pad = h('div', { class: 'mc-group mc-pad', role: 'group', 'aria-label': t('mapui.pad') }, btnTurnL, btnTurnR, btnTiltUp, btnTiltDown);
+  if (!real) {
+    for (const b of [btnNorth, btnTilt, btnOrbit, btnTurnL, btnTurnR, btnTiltUp, btnTiltDown]) { b.disabled = true; b.dataset.tip = t('mapui.plan_only'); }
+  }
 
   const layerBox = (name, key) => {
     const input = h('input', { type: 'checkbox', id: `map-layer-${name}`, checked: prefs.layers[name], onchange: () => setLayer(name, input.checked) });
@@ -69,8 +107,10 @@ export function mountMapChrome(ctx) {
     h('div', { role: 'radiogroup', 'aria-label': t('mapui.style'), class: 'mc-radios' }, ...styleRadios),
     h('p', { class: 'hint', text: t('mapui.style_hint') }));
   const toolbar = h('div', { class: 'map-toolbar', role: 'toolbar', 'aria-label': t('mapui.toolbar'), 'data-map-obstacle': '' },
+    modeGroup,
     h('div', { class: 'mc-group' }, btnIn, btnOut),
     h('div', { class: 'mc-group' }, btnNorth, btnTilt, btnFit),
+    pad,
     h('div', { class: 'mc-group' }, btnLayers),
     panel);
 
@@ -92,14 +132,34 @@ export function mountMapChrome(ctx) {
     h('p', { class: 'hint', text: t('mapui.lg_labels') }));
 
   // ---------- first-use hint ----------
-  const hintText = h('span', { text: real ? t('mapui.hint_3d') : t('mapui.hint_plan') });
-  const hint = h('div', { class: 'map-firsthint', role: 'note', hidden: prefs.hintSeen, 'data-map-obstacle': '' }, hintText,
+  // It speaks to the input in use (a touch screen from the start; a touchpad or a mouse once one has been seen) and
+  // to the mode; once the map has been used it says what it saw for a few seconds, then goes, for good.
+  const hintText = h('span', { id: 'map-firsthint-text' });
+  const hint = h('div', { class: 'map-firsthint', role: 'note', hidden: nav.hintSeen, 'data-map-obstacle': '' }, hintText,
     h('button', { type: 'button', id: 'map-hint-close', class: 'mc-btn', 'aria-label': t('mapui.hint_close'), title: t('mapui.hint_close'), onclick: () => dismissHint() }, icon(ICONS.close)));
+  const inputKind = () => detected || (ctx.win.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
+  function hintKey() {
+    if (!real) return 'mapui.hint_plan';
+    const k = inputKind();
+    const orbit = effectiveMode() === 'orbit';
+    if (k === 'touch') return 'mapui.hint_touch';
+    if (k === 'touchpad') return orbit ? 'mapui.hint_touchpad_orbit' : 'mapui.hint_touchpad';
+    return orbit ? 'mapui.hint_mouse_orbit' : 'mapui.hint_mouse';
+  }
+  const paintHint = () => { hintText.textContent = t(hintKey()); };
+  let hintTimer = null;
+  function hintUsed() {
+    if (nav.hintSeen || hint.hidden) return;
+    nav.hintSeen = true;
+    saveNav();
+    hintTimer = ctx.win.setTimeout(() => { hint.hidden = true; }, HINT_LINGER_MS);
+  }
   function dismissHint() {
-    if (prefs.hintSeen) return;
-    prefs.hintSeen = true;
-    save();
+    ctx.win.clearTimeout(hintTimer);
     hint.hidden = true;
+    if (nav.hintSeen) return;
+    nav.hintSeen = true;
+    saveNav();
   }
 
   // ---------- states: plan view, area errors, empty map ----------
@@ -204,6 +264,60 @@ export function mountMapChrome(ctx) {
   const foot = h('div', { class: 'map-foot', 'data-map-obstacle': '' }, btnLegend, scale, legend);
   stage.append(toolbar, foot, hint, planNote, errorBar, empty);
 
+  // ---------- navigation ----------
+  const effectiveMode = () => (canOrbit ? (spaceHeld ? (nav.mode === 'orbit' ? 'pan' : 'orbit') : nav.mode) : 'pan');
+  function applyNav() {
+    const m = effectiveMode();
+    navApi?.set({ mode: m, touchpad: nav.touchpad });
+    btnPan.setAttribute('aria-pressed', String(m === 'pan'));
+    btnOrbit.setAttribute('aria-pressed', String(m === 'orbit'));
+    modeGroup.classList.toggle('held', spaceHeld);
+    stage.dataset.nav = m;
+    paintHint();
+  }
+  function setNavMode(m, announce = true) {
+    if (m !== 'pan' && m !== 'orbit') return nav.mode;
+    if (m === 'orbit' && !canOrbit) return nav.mode;
+    const changed = nav.mode !== m;
+    nav.mode = m;
+    saveNav();
+    applyNav();
+    if (announce && changed) ctx.toaster.announce?.(t(m === 'orbit' ? 'mapui.nav_now_orbit' : 'mapui.nav_now_pan'));
+    return nav.mode;
+  }
+  const toggleNavMode = () => setNavMode(nav.mode === 'orbit' ? 'pan' : 'orbit');
+  function setTouchpad(v) {
+    nav.touchpad = v === 'zoom' ? 'zoom' : 'pan';
+    saveNav();
+    applyNav();
+    return nav.touchpad;
+  }
+  function padStep({ bearing = 0, pitch = 0 }) {
+    dismissHint();
+    if (!real) return;
+    if (navApi) { navApi.step({ bearing, pitch }); return; }
+    cam().then((c) => map.call('setCamera', { camera: { ...c, bearing: (c.bearing ?? 0) + bearing, pitch: Math.max(0, Math.min(70, (c.pitch ?? 0) + pitch)) } })).catch(() => {});
+  }
+  // Space held (focus on the page or the map, not on a control) swaps Pan and Orbit until it is let go.
+  const mapEl = ctx.el('map');
+  const spaceTarget = (el) => !el || el === ctx.doc.body || el === mapEl || !!mapEl?.contains(el);
+  ctx.doc.addEventListener('keydown', (ev) => {
+    if (ev.key !== ' ' || ev.ctrlKey || ev.altKey || ev.metaKey || !canOrbit) return;
+    if (!spaceTarget(ev.target) || ctx.doc.querySelector('dialog[open]') || ctx.devmgr?.isOpen?.()) return;
+    ev.preventDefault();
+    if (spaceHeld) return;
+    spaceHeld = true;
+    applyNav();
+  });
+  const releaseSpace = () => { if (!spaceHeld) return; spaceHeld = false; applyNav(); };
+  ctx.doc.addEventListener('keyup', (ev) => { if (ev.key === ' ') releaseSpace(); });
+  ctx.win.addEventListener('blur', releaseSpace);
+  // The gestures the view sees say which input is in use (for the hint).
+  navApi?.onGesture?.((g) => {
+    const k = g.device === 'touchpad' ? 'touchpad' : g.device === 'touch' ? 'touch' : g.device === 'mouse' || g.device === 'pen' ? 'mouse' : null;
+    if (k && k !== detected) { detected = k; paintHint(); }
+  });
+
   // ---------- actions ----------
   async function cam() {
     try { camera = { ...camera, ...(await map.call('getCamera')) }; } catch { /* keep the last one */ }
@@ -294,8 +408,8 @@ export function mountMapChrome(ctx) {
   }
   map.on('cameraChanged', (c) => paintCamera(c));
   cam().then(paintCamera);
-  // The hint goes away the first time the person moves the map themselves.
-  for (const type of ['pointerdown', 'wheel', 'keydown']) ctx.el('map').addEventListener(type, () => dismissHint(), { passive: true, once: true });
+  // The hint goes away a few seconds after the person first uses the map themselves.
+  for (const type of ['pointerdown', 'wheel', 'keydown']) mapEl.addEventListener(type, () => hintUsed(), { passive: true, once: true });
 
   // ---------- store ----------
   store.subscribe((changes, st) => {
@@ -310,6 +424,7 @@ export function mountMapChrome(ctx) {
   ctx.rpc.onState = (state) => { onState?.(state); renderEmpty(); };
 
   applyLayers();
+  applyNav();
   toggleLegend(prefs.legend);
   setStyle(prefs.style);
   renderEmpty();
@@ -331,5 +446,13 @@ export function mountMapChrome(ctx) {
     fitAll,
     renderEmpty,
     dismissHint,
+    navMode: () => nav.mode,
+    effectiveMode,
+    setNavMode,
+    toggleNavMode,
+    touchpad: () => nav.touchpad,
+    setTouchpad,
+    canOrbit: () => canOrbit,
+    padStep,
   };
 }

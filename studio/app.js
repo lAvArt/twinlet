@@ -538,6 +538,7 @@ async function main() {
   action('drawer.sketch', 'view', 'code', 'act.sketch', () => ctx.drawer.open('sketch'), 'E');
   action('drawer.events', 'view', 'events', 'act.events', () => ctx.drawer.open('events'), 'V');
   action('map.fit', 'view', 'fit', 'act.fit', () => ctx.mapChrome.fitAll(), 'A');
+  action('map.nav', 'view', 'orbit', 'act.nav_mode', () => ctx.mapChrome.toggleNavMode(), 'O');
   action('map.style', 'view', 'palette', 'act.map_style', () => ctx.mapChrome.cycleStyle(), 'S');
   action('map.legend', 'view', 'legend', 'act.legend', () => ctx.mapChrome.toggleLegend(), 'G');
   action('layout.rail', 'view', 'sidebar', 'act.rail', () => ctx.layout.toggleRail(), '\\');
@@ -782,6 +783,7 @@ async function main() {
       north: () => ctx.mapChrome.north(),
       tilt: () => ctx.mapChrome.tilt(),
       'fit-all': () => ctx.mapChrome.fitAll(),
+      'nav-mode': () => ctx.mapChrome.toggleNavMode(),
       'layer:buildings': () => ctx.mapChrome.toggleLayer('buildings'),
       'layer:contexts': () => ctx.mapChrome.toggleLayer('contexts'),
       'layer:labels': () => ctx.mapChrome.toggleLayer('labels'),
