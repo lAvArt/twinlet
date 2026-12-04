@@ -20,6 +20,7 @@ pub mod bridge;
 pub mod broker;
 pub mod catalog;
 pub mod lines;
+pub mod modem;
 pub mod ring;
 pub mod sysfs;
 pub mod tty;

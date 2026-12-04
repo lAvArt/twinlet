@@ -242,7 +242,10 @@ mod tests {
         assert_eq!(r.sys, d.path().join("sys"));
         assert_eq!(r.dev, d.path().join("dev"));
         assert_eq!(r.proc_, PathBuf::from("/proc"), "no fake proc: the real one");
-        assert_eq!(r.dev_path("ttyACM0"), d.path().join("dev/ttyACM0").display().to_string());
+        assert_eq!(
+            r.dev_path("ttyACM0"),
+            d.path().join("dev/ttyACM0").display().to_string()
+        );
         std::fs::create_dir_all(d.path().join("proc")).unwrap();
         let r = SysRoot::from_env_value(Some(d.path().as_os_str().to_owned()));
         assert_eq!(r.proc_, d.path().join("proc"));
