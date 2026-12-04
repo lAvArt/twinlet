@@ -47,9 +47,9 @@ export function defaults(vw, vh) {
   };
 }
 
-/** The manager's detail pane by default: clamp(20rem, 28vw, 45rem). */
+/** The manager's detail pane by default: clamp(26rem, 32vw, 45rem) (its six tabs fit in one line from 26rem). */
 export function detailDefault(vw) {
-  return Math.round(clampN(vw * 0.28, 320, 720));
+  return Math.round(clampN(vw * 0.32, 416, 720));
 }
 
 /**

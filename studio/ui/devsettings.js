@@ -100,7 +100,7 @@ export function createSettings(ctx, { repaint, catalogue }) {
       h('div', { class: 'set-row', dataset: { key: 'set:id' } }, h('span', { class: 'set-label', text: t('dm.f.id') }),
         h('div', { class: 'set-ctl' }, h('code', { text: d.id }), h('span', { class: 'hint', text: t('dm.f.id_hint') })), h('span', { class: 'apply' })),
       later('kind', t('dm.f.kind'), radios(device, 'kind', t('dm.f.kind'), ['arduino', 'linux', 'other', 'sim'], d.kind, (k) => t(`dm.kind.${k}`), { disabled: true })),
-      row(device, 'board', t('dm.f.board'), h('div', { class: 'board-field' },
+      d.kind === 'sim' ? null : row(device, 'board', t('dm.f.board'), h('div', { class: 'board-field' },
         h('span', { class: 'board-name', text: d.board ? (board?.name || d.board.split(':').pop()) : t('dm.board_none') }),
         d.board ? h('code', { class: 'muted', text: d.board }) : null,
         h('button', { type: 'button', class: 'small', dataset: { fk: `set-board:${device.id}` }, text: t('dm.board_change'), onclick: async () => {

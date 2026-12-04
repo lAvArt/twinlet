@@ -128,8 +128,8 @@ test('selection: a range in table order, and ids that left the list are dropped'
 });
 
 test('columns: defaults, the narrow set, a remembered choice, and Name is always there', () => {
-  assert.deepEqual(M.visibleColumns(null, 1600), ['status', 'name', 'kind', 'board', 'connection', 'seen', 'contexts']);
-  assert.deepEqual(M.visibleColumns(null, 1280), ['status', 'name', 'board', 'connection', 'contexts']);
+  assert.deepEqual(M.visibleColumns(null, 1100), ['status', 'name', 'kind', 'board', 'connection', 'seen', 'contexts']);
+  assert.deepEqual(M.visibleColumns(null, 860), ['status', 'name', 'board', 'connection', 'contexts'], 'the table area, not the window');
   assert.deepEqual(M.visibleColumns(['firmware', 'id'], 1600), ['name', 'firmware', 'id']);
 });
 

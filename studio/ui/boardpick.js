@@ -17,7 +17,8 @@ export function openBoardPicker(ctx, { catalogue, device = null, port = null, cu
   const cat = catalogue || { chips: [], boards: [] };
   const likely = likelyBoards(cat, { device: current ? { board: current } : device, port });
   const counts = familyCounts(cat);
-  const st = { q: '', family: null, chip: null, pick: current || likely.list[0]?.fqbn || '' };
+  // When several chips share the port's USB id nothing is chosen for you: the person picks the one on their desk.
+  const st = { q: '', family: null, chip: null, pick: current || (likely.ambiguous ? '' : likely.list[0]?.fqbn) || '' };
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (done) return; done = true; resolve(v); dlg.close(); };
@@ -46,7 +47,7 @@ export function openBoardPicker(ctx, { catalogue, device = null, port = null, cu
         likely.list.length ? h('section', { class: 'bp-likely', dataset: { key: 'likely' }, 'aria-labelledby': 'bp-likely-t' },
           h('h3', { class: 'block-title', id: 'bp-likely-t', text: t('bp.likely_title') }),
           likely.ambiguous ? h('p', { class: 'bp-amb', dataset: { key: 'amb' }, text: t('bp.ambiguous', likely.chips.join(' · ') || '—', likely.usb || '—') }) : null,
-          h('div', { role: 'listbox', 'aria-labelledby': 'bp-likely-t', class: 'bp-list' }, likely.list.map((x) => option(x, { where: 'likely', likely: x.likely, current: x.current, why: x.why })))) : null,
+          h('div', { role: 'listbox', 'aria-labelledby': 'bp-likely-t', class: 'bp-list' }, likely.list.map((x) => option(x, { where: 'likely', likely: x.likely && !likely.ambiguous, current: x.current, why: x.why })))) : null,
         h('section', { class: 'bp-all', dataset: { key: 'all' }, 'aria-labelledby': 'bp-all-t' },
           h('h3', { class: 'block-title', id: 'bp-all-t', text: t('bp.all_title', cat.boards.length) }),
           h('input', { type: 'search', class: 'bp-search', id: 'bp-search', dataset: { fk: 'bp-search' }, placeholder: t('bp.search'), 'aria-label': t('bp.search'), autocomplete: 'off', spellcheck: 'false',

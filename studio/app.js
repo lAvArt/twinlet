@@ -518,6 +518,7 @@ async function main() {
   // The board catalogue for the board model picker (studio/catalogue/boards.json; lib/boards.js).
   let boardCat = { chips: [], boards: [] };
   loadCatalogue((u) => win.fetch(u)).then((c) => { boardCat = c; });
+  ctx.boardCatalogue = () => boardCat;
   action('device.add', 'add', 'plus', 'act.add_device', () => ctx.addWizard?.open());
   action('devices.manage', 'view', 'table', 'act.manage_devices', () => ctx.devmgr?.toggle(), 'D');
   action('sim.new', 'add', 'sim', 'act.new_sim', () => newSim());

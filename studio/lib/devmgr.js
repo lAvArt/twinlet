@@ -26,10 +26,11 @@ export const COLUMNS = [
   { id: 'id', def: false, compact: false },
 ];
 export const SORTABLE = ['status', 'name', 'kind', 'board', 'connection', 'firmware', 'seen', 'contexts', 'tags', 'id'];
-export const COMPACT_BELOW = 1400;
+/** Below this width of the table itself (not the window) the compact columns are the default. */
+export const COMPACT_BELOW = 1000;
 
 /** The columns to show: the remembered choice (ids) if any, else the defaults for this width; Name always. */
-export function visibleColumns(chosen, width = 1600) {
+export function visibleColumns(chosen, width = 1200) {
   const want = Array.isArray(chosen) && chosen.length ? new Set(chosen) : null;
   return COLUMNS.filter((c) => c.fixed || (want ? want.has(c.id) : width < COMPACT_BELOW ? c.compact : c.def)).map((c) => c.id);
 }

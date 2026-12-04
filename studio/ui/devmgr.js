@@ -177,7 +177,7 @@ export function mountDevMgr(ctx, { catalogue = () => ({ chips: [], boards: [] })
   }
 
   function columnsMenu() {
-    const cols = visibleColumns(view.columns, win.innerWidth || 1600);
+    const cols = visibleColumns(view.columns, tableWidth());
     return menu('columns', t('dm.columns'), COLUMNS.map((c) => checkItem(`mgr-col:${c.id}`, t(`dm.col.${c.id}`), cols.includes(c.id), (on) => {
       if (c.fixed) return;
       const next = new Set(cols);
@@ -351,9 +351,11 @@ export function mountDevMgr(ctx, { catalogue = () => ({ chips: [], boards: [] })
   }
 
   let headH = ROW_H;
+  /** The width the table has (the window less the detail pane): picks the compact columns when it is narrow. */
+  const tableWidth = () => scroller.clientWidth || Math.max(0, (win.innerWidth || 1600) - (view.active ? 480 : 0));
   function paintTable() {
     const rows = lastRows;
-    const cols = visibleColumns(view.columns, win.innerWidth || 1600);
+    const cols = visibleColumns(view.columns, tableWidth());
     const shown = sortRows(filterRows(rows, filterSpec()), view.sort, view.dir);
     items = flattenGroups(groupRows(shown, view.group, [...store.state.contexts.values()]), new Set(view.folded));
     checked = pruneSelection(checked, rows.map((r) => r.id));
@@ -740,7 +742,9 @@ export function mountDevMgr(ctx, { catalogue = () => ({ chips: [], boards: [] })
       if (action === 'filter') { ev?.preventDefault?.(); api.focusSearch(); return true; }
       if (action === 'cancel') {
         ev?.preventDefault?.();
-        if (ev?.target?.tagName === 'INPUT' || ev?.target?.tagName === 'TEXTAREA' || ev?.target?.tagName === 'SELECT') { ev.target.blur?.(); return true; }
+        // In the search box: Esc empties it, then leaves. In a form field: Esc only leaves the field.
+        if (ev?.target?.dataset?.fk === 'mgr-search' && ev.target.value) { ev.target.value = ''; view.q = ''; paint(); return true; }
+        if (ev?.target?.dataset?.fk !== 'mgr-search' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev?.target?.tagName)) { ev.target.blur?.(); return true; }
         if (checked.size) { checked = new Set(); paintAll(); return true; }
         hide();
         return true;
