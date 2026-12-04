@@ -394,6 +394,9 @@ async fn system_status(core: &Arc<Core>) -> Result<Json, ApiError> {
     let toolchain_ready = call_quick(core, "toolchain.status", json!({}))
         .await
         .map(|v| !v["arduino_cli"].is_null() && v["platforms"].as_array().is_some_and(|a| !a.is_empty()));
+    if let Some(extra) = &core.opts.serial_attention {
+        attention.extend(extra());
+    }
     attention.extend(core.attention.lock().unwrap().iter().cloned());
     let lan = core.link.tcp_lan();
     ok(SystemStatusResult {

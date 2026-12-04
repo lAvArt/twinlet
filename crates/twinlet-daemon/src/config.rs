@@ -15,20 +15,43 @@ pub struct Settings {
     path: PathBuf,
     /// The parsed file (all keys optional).
     pub cfg: Config,
+    /// `[serial]` keys the contract's `$defs/Config` does not have yet (`10-requests-SERIAL.md` S2, S3).
+    pub serial_ext: SerialExt,
+}
+
+/// `[serial] auto_open` and the `[serial.devices.<id>]` tables. The contract's `Config.serial` is closed
+/// (`additionalProperties: false`), so these keys are taken out of the document before the typed parse and kept
+/// here; everything else is parsed exactly as before.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SerialExt {
+    /// `[serial] auto_open` (default true): open registered boards when they are plugged in.
+    pub auto_open: Option<bool>,
+    /// `[serial.devices.<id>]`: per-device choices.
+    pub devices: std::collections::BTreeMap<String, SerialDeviceExt>,
+}
+
+/// `[serial.devices.<id>]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SerialDeviceExt {
+    /// `auto_open`: open this board when plugged in (default: the global `auto_open`).
+    pub auto_open: Option<bool>,
+    /// `lines`: DTR/RTS after opening: `auto` (default), `keep`, `assert` or `release`.
+    pub lines: Option<twinlet_serial::OpenLines>,
 }
 
 impl Settings {
     /// Read `path`. A missing file is the default configuration; an unreadable one is an error the
     /// daemon reports at start instead of guessing.
     pub fn load(path: &Path) -> Result<Settings, String> {
-        let cfg = match std::fs::read_to_string(path) {
-            Ok(text) => parse(&text).map_err(|e| format!("{}: {e}", path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        let (cfg, serial_ext) = match std::fs::read_to_string(path) {
+            Ok(text) => parse_all(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), SerialExt::default()),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         Ok(Settings {
             path: path.to_path_buf(),
             cfg,
+            serial_ext,
         })
     }
 
@@ -144,6 +167,14 @@ impl Settings {
             .and_then(|s| s.rendering)
             .is_some_and(|r| r == twinlet_proto::model::ConfigStudioRendering::Software)
     }
+    /// `serial.auto_open` (default true).
+    pub fn serial_auto_open(&self) -> bool {
+        self.serial_ext.auto_open.unwrap_or(true)
+    }
+    /// `[serial.devices.<id>]`.
+    pub fn serial_device(&self, id: &str) -> SerialDeviceExt {
+        self.serial_ext.devices.get(id).cloned().unwrap_or_default()
+    }
     /// `serial.reset_on_open` (default false).
     pub fn serial_reset_on_open(&self) -> bool {
         self.cfg.serial.as_ref().and_then(|s| s.reset_on_open).unwrap_or(false)
@@ -209,16 +240,60 @@ impl Settings {
         }
         f(&mut doc);
         let out = doc.to_string();
-        let cfg = parse(&out)?;
+        let (cfg, ext) = parse_all(&out)?;
         crate::util::write_atomic(&self.path, out.as_bytes(), Some(0o600)).map_err(|e| e.to_string())?;
         self.cfg = cfg;
+        self.serial_ext = ext;
         Ok(())
     }
 }
 
-/// Parse config text into `$defs/Config`.
+/// Parse config text into `$defs/Config` (the `[serial]` extension keys are accepted and left out).
 pub fn parse(text: &str) -> Result<Config, String> {
-    toml_edit::de::from_str::<Config>(text).map_err(|e| e.to_string())
+    parse_all(text).map(|(c, _)| c)
+}
+
+/// Parse config text into `$defs/Config` plus the `[serial]` extension keys.
+pub fn parse_all(text: &str) -> Result<(Config, SerialExt), String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let mut ext = SerialExt::default();
+    if let Some(serial) = doc.get_mut("serial").and_then(|i| i.as_table_like_mut()) {
+        if let Some(v) = serial.remove("auto_open") {
+            ext.auto_open = Some(v.as_bool().ok_or("serial.auto_open must be true or false")?);
+        }
+        if let Some(devs) = serial.remove("devices") {
+            let devs = devs
+                .as_table_like()
+                .ok_or("serial.devices must be a table of devices")?;
+            for (id, item) in devs.iter() {
+                let t = item
+                    .as_table_like()
+                    .ok_or_else(|| format!("serial.devices.{id} must be a table"))?;
+                let mut d = SerialDeviceExt::default();
+                for (k, v) in t.iter() {
+                    match k {
+                        "auto_open" => {
+                            d.auto_open = Some(
+                                v.as_bool()
+                                    .ok_or_else(|| format!("serial.devices.{id}.auto_open must be true or false"))?,
+                            )
+                        }
+                        "lines" => {
+                            let s = v
+                                .as_str()
+                                .ok_or_else(|| format!("serial.devices.{id}.lines must be a string"))?;
+                            d.lines = twinlet_serial::OpenLines::parse(s)
+                                .map_err(|e| format!("serial.devices.{id}.lines: {e}"))?;
+                        }
+                        other => return Err(format!("unknown key serial.devices.{id}.{other}")),
+                    }
+                }
+                ext.devices.insert(id.to_string(), d);
+            }
+        }
+    }
+    let cfg = toml_edit::de::from_str::<Config>(&doc.to_string()).map_err(|e| e.to_string())?;
+    Ok((cfg, ext))
 }
 
 #[cfg(test)]
@@ -242,6 +317,49 @@ mod tests {
         assert!(text.contains("# keep me"), "{text}");
         assert!(text.contains("lan = true"), "{text}");
         assert!(Settings::load(&p).unwrap().always_allowed("desk", "led"));
+    }
+
+    #[test]
+    fn serial_extension_keys() {
+        let (cfg, ext) = parse_all(
+            "[serial]\nauto_adopt = false\nauto_open = false\n\n[serial.devices.bench-board]\nauto_open = true\n\
+             lines = \"keep\"\n\n[serial.devices.uno]\nlines = \"auto\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.serial.and_then(|s| s.auto_adopt),
+            Some(false),
+            "contract keys still parsed"
+        );
+        assert_eq!(ext.auto_open, Some(false));
+        assert_eq!(
+            ext.devices["bench-board"],
+            SerialDeviceExt {
+                auto_open: Some(true),
+                lines: Some(twinlet_serial::OpenLines::Keep)
+            }
+        );
+        assert_eq!(ext.devices["uno"].lines, None);
+        assert!(parse_all("[serial]\nauto_open = 1\n").is_err());
+        assert!(parse_all("[serial.devices.x]\nlines = \"dtr\"\n").is_err());
+        assert!(parse_all("[serial.devices.x]\nnope = 1\n").is_err());
+        assert!(
+            parse("[serial]\nnope = 1\n").is_err(),
+            "other unknown keys are still errors"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        std::fs::write(&p, "[serial]\nauto_open = false\n").unwrap();
+        let mut s = Settings::load(&p).unwrap();
+        assert!(!s.serial_auto_open());
+        s.set_lan(true).unwrap();
+        assert!(!s.serial_auto_open(), "kept across an edit");
+        assert!(std::fs::read_to_string(&p).unwrap().contains("auto_open = false"));
+        assert!(
+            Settings::load(&dir.path().join("none.toml"))
+                .unwrap()
+                .serial_auto_open()
+        );
     }
 
     #[test]

@@ -80,6 +80,8 @@ pub struct Options {
     /// Extra `system.doctor` checks from the services (the serial crate's ports, access, udev rule and catalogue),
     /// each a `{id, ok, title, detail?, fix?}` object.
     pub doctor_checks: Option<Arc<dyn Fn() -> Vec<serde_json::Value> + Send + Sync>>,
+    /// Extra `system.status` attention items from the serial broker (silent boards, boards it could not open).
+    pub serial_attention: Option<Arc<dyn Fn() -> Vec<String> + Send + Sync>>,
     /// Run the one-second rule/status ticker and the hourly maintenance in the background.
     pub background: bool,
     /// Take the one-daemon-per-user lock.
@@ -109,6 +111,7 @@ impl Default for Options {
             studio_dir: None,
             services: Vec::new(),
             doctor_checks: None,
+            serial_attention: None,
             background: true,
             lock: true,
         }

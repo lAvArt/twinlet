@@ -503,6 +503,32 @@ async fn serial_sessions_get_one_challenge_and_registered_boards_become_auto_ope
 }
 
 #[tokio::test]
+async fn config_toml_turns_auto_open_off_per_device_and_sets_its_line_policy() {
+    let t = start(
+        "[serial]\nauto_open = true\n\n[serial.devices.bench-board]\nauto_open = false\nlines = \"keep\"\n",
+        |_| {},
+    )
+    .await;
+    let mut end = t.daemon.hub().attach(serial_meta(TransportKind::Serial, None));
+    let _challenge = end.from_host.recv().await.unwrap();
+    end.to_host
+        .send(
+            r#"{"t":"hello","v":1,"uid":"esp32-c6-bench","id":"bench-board","fw":{"name":"cue-light","ver":"0.1.0"}}"#
+                .into(),
+        )
+        .await
+        .unwrap();
+    let w: Value = serde_json::from_str(&end.from_host.recv().await.unwrap()).unwrap();
+    assert_eq!(w["state"], "approved");
+    assert!(t.daemon.core.cfg().serial_auto_open());
+    let targets = twinlet_daemon::serial_auto_targets(&t.daemon.core);
+    assert_eq!(targets.len(), 1);
+    assert!(!targets[0].auto_open);
+    assert_eq!(targets[0].lines, Some(twinlet_serial::OpenLines::Keep));
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
 async fn bridge_client_yields_a_device_with_bridge() {
     let t = start("", |_| {}).await;
     let bridge = Bridge {

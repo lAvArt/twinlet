@@ -296,6 +296,7 @@ pub async fn main(args: Vec<String>) -> ExitCode {
     let forge: Arc<dyn twinlet_proto::Service> = Arc::new(twinlet_forge::service(shared.clone(), lease));
     let geo: Arc<dyn twinlet_proto::Service> = Arc::new(twinlet_geo::service(shared));
     let serial_doctor = serial.clone();
+    let serial_attention = serial.clone();
     let opts = DaemonOptions {
         challenge_host: Some(link::hostname()),
         desktop_notifications: true,
@@ -304,6 +305,7 @@ pub async fn main(args: Vec<String>) -> ExitCode {
         studio_dir: std::env::var_os("TWINLET_STUDIO_DIR").map(PathBuf::from),
         services: vec![serial.clone() as Arc<dyn twinlet_proto::Service>, forge, geo],
         doctor_checks: Some(Arc::new(move || serial_doctor.doctor_checks())),
+        serial_attention: Some(Arc::new(move || serial_attention.attention())),
         ..Default::default()
     };
     let daemon = match Daemon::start(env, opts).await {
@@ -315,7 +317,8 @@ pub async fn main(args: Vec<String>) -> ExitCode {
         }
     };
     // Registered boards are opened by the broker as soon as their adapter is present (now, and whenever it is
-    // plugged in), unless a person closed them.
+    // plugged in), unless a person closed them or `config.toml` says `[serial] auto_open = false`.
+    serial.set_auto_open(daemon.core.cfg().serial_auto_open());
     let weak = Arc::downgrade(&daemon.core);
     serial.set_auto_targets(Arc::new(move || {
         weak.upgrade().map(|c| serial_auto_targets(&c)).unwrap_or_default()
@@ -342,22 +345,29 @@ pub async fn main(args: Vec<String>) -> ExitCode {
 }
 
 /// The registered, approved, real boards with a serial transport: what the port broker opens by itself when
-/// their adapter is plugged in.
+/// their adapter is plugged in, with each one's `[serial.devices.<id>]` choices from `config.toml`.
 pub fn serial_auto_targets(core: &Core) -> Vec<twinlet_serial::AutoTarget> {
+    let cfg = core.cfg();
+    let all = cfg.serial_auto_open();
     core.store
         .device_list()
         .unwrap_or_default()
         .into_iter()
         .filter(|d| !d.simulated && d.approved)
         .filter_map(|d| match d.transport {
-            Transport::Serial(t) => Some(twinlet_serial::AutoTarget {
-                device_id: d.id,
-                name: d.name,
-                port: t.port,
-                usb: t.usb,
-                baud: t.baud.and_then(|b| u32::try_from(b).ok()),
-                bridge: d.bridge,
-            }),
+            Transport::Serial(t) => {
+                let ext = cfg.serial_device(&d.id);
+                Some(twinlet_serial::AutoTarget {
+                    auto_open: ext.auto_open.unwrap_or(all),
+                    lines: ext.lines,
+                    device_id: d.id,
+                    name: d.name,
+                    port: t.port,
+                    usb: t.usb,
+                    baud: t.baud.and_then(|b| u32::try_from(b).ok()),
+                    bridge: d.bridge,
+                })
+            }
             _ => None,
         })
         .collect()
