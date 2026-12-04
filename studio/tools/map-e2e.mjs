@@ -372,7 +372,8 @@ try {
   await b.evaluate(`window.__twinlet.ctx.select({ kind: 'device', id: 'uo-bigg-market' })`);
   await sleep(400);
   const LEAVES = `(() => { const out = []; for (const root of document.querySelectorAll('.topbar, .rail, .inspector, .drawer-bar')) for (const el of root.querySelectorAll('*')) {
-    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) { el.dataset.audit = '1'; } } return true; })()`;
+    // Text drawn at font-size 0 is not shown (the board chips' marks are CSS shapes; their glyph is kept for copy).
+    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) > 0) { el.dataset.audit = '1'; } } return true; })()`;
   for (const theme of ['dark', 'light']) {
     await b.evaluate(`window.__twinlet.store.notify('theme.changed', { theme: ${JSON.stringify(themes[theme])} })`);
     await sleep(300);

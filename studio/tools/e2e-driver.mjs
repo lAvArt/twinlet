@@ -11,6 +11,7 @@
 //      with the board question, opens /dev/ttyACM0 and shows the example lines with their kinds, the status bar,
 //      filter highlighting, pause/resume, and the drawer's maximise and keyboard resize;
 //   4. About (F1) shows the brand block with the tagged link; Settings opens;
+//   4b. the search magnifier, the panels' drag handles and the board chips (fifthPass);
 //   5. no request left the page's origin (every Network.requestWillBeSent / webSocketCreated URL is checked).
 // Screenshots go to --out. Exit code 0 only if every check passed.
 //
@@ -284,6 +285,126 @@ async function fourthPass() {
   await evaluate(`window.__twinlet.ctx.select(null); window.__twinlet.store.update(['devices'], (st) => st.devices.delete('desk-sensor'))`);
 }
 
+// ---- Fifth pass (11-studio-ia.md § 9-10): the search magnifier, the panels' drag handles, the board chips ----
+// Pointer moves and drags go through Input.dispatchMouseEvent. Board states are injected through the store (the mock
+// daemon's ports are not changed); the chip menu is only opened, never used.
+const drag = async (sel, dx, dy = 0) => {
+  const b = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const P = (type, x, y, extra = {}) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
+  await P('mouseMoved', b.x, b.y, { button: 'none' });
+  await P('mousePressed', b.x, b.y, { clickCount: 1, buttons: 1 });
+  for (let i = 1; i <= 6; i++) { await P('mouseMoved', b.x + dx * i / 6, b.y + dy * i / 6, { buttons: 1 }); await sleep(20); }
+  await P('mouseReleased', b.x + dx, b.y + dy, { clickCount: 1 });
+  await sleep(250);
+};
+async function fifthPass() {
+  await evaluate(`document.activeElement && document.activeElement.blur(); window.__twinlet.ctx.drawer.close(); window.__twinlet.ctx.select(null)`);
+  await sleep(200);
+  // The magnifier opens over the free space on hover; nothing beside it moves; a click opens the palette as before.
+  const where = `(() => { const q = (s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? Math.round(r.left) + ',' + Math.round(r.width) : ''; };
+    return { box: document.getElementById('cmd-box').getBoundingClientRect().width, ws: q('#ws-menu'), boards: q('#boards'), more: q('#top-more'), slot: q('.cmd-slot') }; })()`;
+  const before = await evaluate(where);
+  const c = await evaluate(`(() => { const r = document.getElementById('cmd-box').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c.x, y: c.y, button: 'none' });
+  await sleep(450);
+  const hovered = await evaluate(where);
+  await shot('20-search-hover.png');
+  check('the magnifier opens into a search field on hover without moving the workspace menu, the chips or ⋯',
+    before.box <= 32 && hovered.box >= 200 && hovered.ws === before.ws && hovered.boards === before.boards && hovered.more === before.more && hovered.slot === before.slot,
+    JSON.stringify({ before, hovered }));
+  await page('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 400, button: 'none' });
+  await sleep(450);
+  const closed = await evaluate(`document.getElementById('cmd-box').getBoundingClientRect().width`);
+  await click('#cmd-box');
+  const pal = await waitFor(`document.getElementById('dlg-palette').open`, 2000);
+  await key('Escape', 'Escape');
+  await waitFor(`!document.getElementById('dlg-palette').open`, 1500);
+  await evaluate(`document.activeElement && document.activeElement.blur()`);
+  await key('k', 'KeyK', { modifiers: 2 });
+  const palK = await waitFor(`document.getElementById('dlg-palette').open`, 2000);
+  await key('Escape', 'Escape');
+  await waitFor(`!document.getElementById('dlg-palette').open`, 1500);
+  const aria = await evaluate(`(() => { const b = document.getElementById('cmd-box'); return b.getAttribute('aria-label') + '|' + b.getAttribute('aria-keyshortcuts'); })()`);
+  check('it closes when the pointer leaves; a click and Ctrl+K open the palette; it is named with its shortcut',
+    closed <= 32 && pal && palK && aria === 'Search or run a command|Control+K', `${closed} ${aria}`);
+
+  // Drag handles: the rail and the inspector, the map keeps 40 %, double-click resets, keys, the map re-fits.
+  await evaluate(`window.__twinlet.ctx.panes.reset(); window.__twinlet.ctx.select({ kind: 'device', id: window.__twinlet.store.state.devices.keys().next().value })`);
+  await sleep(400);
+  const s0 = await evaluate(`window.__twinlet.ctx.panes.sizes()`);
+  await drag('#split-rail', 80);
+  const s1 = await evaluate(`window.__twinlet.ctx.panes.sizes()`);
+  await drag('#split-insp', -2000);
+  const s2 = await evaluate(`({ ...window.__twinlet.ctx.panes.sizes(), map: document.getElementById('stage').getBoundingClientRect().width, canvas: (document.querySelector('#map canvas') || document.getElementById('map')).getBoundingClientRect().width, vw: innerWidth })`);
+  await shot('21-panels-dragged.png');
+  check('the rail and the inspector follow a drag; the map keeps at least 40 % of the window and its canvas re-fits',
+    s1.rail >= s0.rail + 70 && s2.insp > s0.insp && s2.map >= 0.4 * s2.vw - 1 && Math.abs(s2.canvas - s2.map) <= 2, JSON.stringify({ s0: [s0.rail, s0.insp], s1: s1.rail, s2 }));
+  const stored = await evaluate(`JSON.parse(localStorage.getItem('twinlet.panes') || '{}')`);
+  await evaluate(`document.getElementById('split-rail').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+  await sleep(200);
+  const s3 = await evaluate(`window.__twinlet.ctx.panes.sizes()`);
+  await evaluate(`document.getElementById('split-rail').focus()`);
+  await key('ArrowRight', 'ArrowRight');
+  const s4 = await evaluate(`({ rail: window.__twinlet.ctx.panes.sizes().rail, now: document.getElementById('split-rail').getAttribute('aria-valuenow'), role: document.getElementById('split-rail').getAttribute('role') })`);
+  await key('End', 'End');
+  const s5 = await evaluate(`({ rail: window.__twinlet.ctx.panes.sizes().rail, max: +document.getElementById('split-rail').getAttribute('aria-valuemax') })`);
+  check('sizes are kept per layout mode; double-click resets; arrows and End move a focused handle (role=separator, aria-valuenow)',
+    stored.docked?.rail === s1.rail && s3.rail === s0.rail && s4.rail === s0.rail + 16 && s4.now === String(s4.rail) && s4.role === 'separator' && s5.rail === s5.max,
+    JSON.stringify({ stored: stored.docked, s3: s3.rail, s4, s5 }));
+  await drag('#split-rail', -400);
+  const snapped = await evaluate(`({ mini: document.body.classList.contains('rail-mini'), w: document.getElementById('sidebar').getBoundingClientRect().width })`);
+  check('dragging the rail under its threshold snaps it to the 48 px strip', snapped.mini && Math.round(snapped.w) === 48, JSON.stringify(snapped));
+  // The window narrower than 1100 px is the floating layout, with its own sizes.
+  await page('Emulation.setDeviceMetricsOverride', { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const floating = await evaluate(`({ mode: document.body.dataset.layout, rail: window.__twinlet.ctx.panes.sizes().rail })`);
+  await page('Emulation.clearDeviceMetricsOverride');
+  await sleep(300);
+  check('under 1100 px the layout is "floating" with its own sizes', floating.mode === 'floating', JSON.stringify(floating));
+  await evaluate(`window.__twinlet.ctx.panes.reset(); window.__twinlet.ctx.select(null)`);
+  // The drawer and its ports column.
+  await evaluate(`window.__twinlet.ctx.drawer.open('serial')`);
+  await waitFor(`!!document.querySelector('.ports-grip')`, 3000);
+  const d0 = await evaluate(`window.__twinlet.ctx.panes.sizes()`);
+  await drag('#drawer-grip', 0, -80);
+  await drag('.ports-grip', 60);
+  const d1 = await evaluate(`({ ...window.__twinlet.ctx.panes.sizes(), max: +document.getElementById('drawer-grip').getAttribute('aria-valuemax') })`);
+  await shot('22-drawer-columns.png');
+  check('the drawer\'s top edge and its ports column follow a drag', d1.drawer >= Math.min(d0.drawer + 70, d1.max) && d1.drawer > d0.drawer && d1.ports >= d0.ports + 50, JSON.stringify({ d0: [d0.drawer, d0.ports], d1: [d1.drawer, d1.ports, d1.max] }));
+  await evaluate(`window.__twinlet.ctx.panes.reset(); window.__twinlet.ctx.drawer.close()`);
+
+  // Board chips: one per real board, with a state word and a shape; a silent board says so; many fold into one.
+  const inject = (state, extra = '') => evaluate(`(() => {
+    const T = window.__twinlet; const now = Date.now(); const usb = { vid: '303a', pid: '1001', serial: 'E2E' };
+    T.store.update(['devices', 'ports'], (st) => {
+      if (!st.e2eKeep) { st.e2eKeep = new Map(st.ports); st.ports.clear(); }
+      st.devices.set('e2e-board', { id: 'e2e-board', name: 'Bench board', kind: 'arduino', simulated: false, board: 'esp32:esp32:esp32c6', status: 'offline', last_seen: now - 60000, transport: { type: 'serial', port: '/dev/ttyE2E', usb }, metrics: [], commands: [], created_at: 1 });
+      st.ports.set('/dev/ttyE2E', { port: '/dev/ttyE2E', access: 'ok', state: ${JSON.stringify(state)}, usb, candidates: [{ fqbn: 'esp32:esp32:esp32c6', name: 'ESP32C6 Dev Module' }], baud: 115200 });
+      st.openedAt = st.openedAt || new Map(); st.openedAt.set('/dev/ttyE2E', now - 15000);
+      ${extra}
+    });
+    T.ctx.boards.render();
+  })()`);
+  await inject('monitor');
+  await sleep(200);
+  const chip = await evaluate(`(() => { const c = [...document.querySelectorAll('#boards .bchip')].find((e) => e.textContent.includes('Bench board')); const top = document.querySelector('.topbar').getBoundingClientRect();
+    return c ? { cls: c.className, text: c.textContent, h: Math.round(c.getBoundingClientRect().height), inBar: c.getBoundingClientRect().bottom <= top.bottom, dot: getComputedStyle(c.querySelector('.bdot')).width } : null; })()`);
+  await shot('23-board-silent.png');
+  check('a quiet open port shows its board as "silent" in the top bar (a shape and a word, not colour alone)',
+    chip && /st-silent/.test(chip.cls) && /silent/.test(chip.text) && chip.inBar && chip.dot === '8px', JSON.stringify(chip));
+  await evaluate(`document.querySelector('#boards .bchip-menu').open = true`);
+  await sleep(150);
+  const menu = await evaluate(`[...document.querySelectorAll('#boards .bchip-menu [role=menuitem]')].map((b) => b.textContent.trim())`);
+  await shot('24-board-menu.png');
+  await evaluate(`document.querySelector('#boards .bchip-menu').open = false`);
+  check('the chip menu offers the inspector, the serial monitor, Reconnect, Restart… and Close port', ['Open serial monitor', 'Reconnect', 'Restart…', 'Close port'].every((w) => menu.includes(w)), JSON.stringify(menu));
+  await inject('device', `for (const i of [1, 2]) st.ports.set('/dev/ttyE2E' + i, { port: '/dev/ttyE2E' + i, access: 'ok', state: 'closed', usb: { vid: '1a86', pid: '7523', serial: 'E' + i }, candidates: [] });`);
+  await sleep(200);
+  const group = await evaluate(`document.querySelector('#boards .bgroup > summary')?.textContent || ''`);
+  check('three boards fold into one "3 boards" chip with their marks', /3 boards/.test(group), group);
+  await evaluate(`window.__twinlet.store.update(['devices', 'ports'], (st) => { st.devices.delete('e2e-board'); st.ports.clear(); for (const [k, v] of st.e2eKeep || []) st.ports.set(k, v); delete st.e2eKeep; }); window.__twinlet.ctx.boards.render()`);
+}
+
 const decideCalls = () => evaluate(`window.__twinlet.rpc.log.filter(e => e.method === 'approval.decide').map(e => e.params.decision)`);
 
 // ---- Serial monitor, second pass: marks, Find, plot, per-line tools, layout per port, contrast, small windows ----
@@ -525,6 +646,7 @@ try {
 
   await thirdPass();
   await fourthPass();
+  await fifthPass();
 
   // Visual only (state injected from the page, not from the daemon): the first-run doors and a light theme.
   await evaluate(`(() => { const s = window.__twinlet.store; s.update(['status', 'devices'], (st) => { st.status = { ...(st.status || {}), first_run: true }; st.devices.clear(); }); })()`);
