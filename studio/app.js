@@ -46,6 +46,7 @@ function translateStatic(t) {
   for (const node of doc.querySelectorAll('[data-i18n-label]')) {
     const key = node.getAttribute('data-i18n-label');
     if (t.has(key)) node.setAttribute('aria-label', t(key));
+    if (t.has(key) && node.hasAttribute('data-tip')) node.setAttribute('data-tip', t(key));
   }
 }
 
@@ -352,14 +353,16 @@ async function main() {
   try { const l = JSON.parse(win.localStorage.getItem(LAYOUT_KEY) || '{}') || {}; if (typeof l.rail === 'boolean') layout.rail = l.rail; if (typeof l.inspector === 'boolean') layout.inspector = l.inspector; } catch { /* defaults */ }
   const saveLayout = () => { try { win.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* private window */ } };
   const railBtn = ctx.el('rail-collapse');
+  let panesReady = false; // the panel sizes below are set up after the layout; until then there is nothing to size
   function paintLayout() {
     doc.body.classList.toggle('rail-mini', !layout.rail);
     railBtn.setAttribute('aria-expanded', String(layout.rail));
     const words = layout.rail ? t('layout.collapse_rail') : t('layout.expand_rail');
     railBtn.setAttribute('aria-label', words);
-    railBtn.title = `${words} (\\)`;
+    railBtn.removeAttribute('title');
+    railBtn.dataset.tip = `${words}  \\`;
     doc.body.classList.toggle('insp-open', !!store.state.selection && layout.inspector);
-    applySizes(false);
+    if (panesReady) applySizes(false);
   }
   ctx.layout = {
     setRail(on) { layout.rail = !!on; saveLayout(); paintLayout(); },
@@ -400,6 +403,7 @@ async function main() {
   };
   const splitters = [];
   cur = resolvePanes(sizes, vp().w, vp().h, { railMini: !layout.rail, inspOpen: inspOpen() });
+  panesReady = true;
   function applySizes(store = true) {
     const { w, h } = vp();
     cur = resolvePanes(sizes, w, h, { railMini: !layout.rail, inspOpen: inspOpen() });
@@ -421,7 +425,7 @@ async function main() {
   const mine = () => sizes[mode()];
   // The rail: collapsing sends it to its icon strip; dragging out of the strip opens it again.
   splitters.push(attachSplitter(ctx.el('split-rail'), {
-    axis: 'x', grow: 1, win, doc, controls: 'sidebar', label: t('layout.resize_rail'), collapsedText: t('layout.collapsed'),
+    axis: 'x', grow: 1, win, doc, controls: 'sidebar', label: t('layout.resize_rail'), collapsedText: t('layout.collapsed'), collapsedSize: RAIL_MINI,
     size: () => (layout.rail ? cur.rail : null),
     limits: () => limitsFor('rail', vp().w, vp().h, inspOpen() ? cur.insp : 0),
     set: (px, { commit }) => {
@@ -562,6 +566,7 @@ async function main() {
         icon(ctx.s, a.icon), ctx.h('span', { text: a.label }), a.key ? ctx.h('kbd', { text: a.key }) : null);
     }));
     ctx.el('rail-add').querySelector('summary')?.setAttribute('aria-label', t('side.add'));
+    ctx.el('rail-add').querySelector('summary')?.setAttribute('data-tip', t('side.add'));
   }
   paintAddMenu();
   ctx.el('cmd-box').addEventListener('click', () => ctx.palette.open(''));

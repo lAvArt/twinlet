@@ -26,12 +26,15 @@
     <span id="conn" class="conn" role="status"></span>
     <span id="jobs" class="jobs" role="status" aria-live="polite"></span>
     <span class="spacer"></span>
-    <button type="button" id="cmd-box" class="cmd-box" aria-keyshortcuts="Control+K" aria-haspopup="dialog">
-      <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5"/></svg>
-      <span class="cmd-text" data-i18n="top.search">Search or run a command…</span>
-      <kbd>Ctrl K</kbd>
-    </button>
-    <span class="spacer"></span>
+    <!-- Search / commands: a magnifier that opens into a field on hover or keyboard focus (over the free space to its
+         left, its own slot never changes width); a click, Ctrl+K or a tap opens the palette. -->
+    <div class="cmd-slot">
+      <button type="button" id="cmd-box" class="cmd-box" aria-label="Search or run a command" data-i18n-label="top.search_label" aria-keyshortcuts="Control+K" aria-haspopup="dialog">
+        <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5"/></svg>
+        <span class="cmd-text" data-i18n="top.search" aria-hidden="true">Search or run a command…</span>
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </button>
+    </div>
     <button type="button" id="approval-badge" class="approval-badge" hidden></button>
     <details id="top-more" class="menu top-more" data-menu="top">
       <summary class="icon-btn" data-fk="menu:top" aria-label="More" data-i18n-label="top.more" title="More">
@@ -52,7 +55,7 @@
         <button type="button" role="tab" id="rail-tab-contexts" aria-controls="rail-contexts" data-tab="contexts"><span data-i18n="side.contexts">Contexts</span> <span id="context-count" class="count"></span></button>
       </div>
       <details id="rail-add" class="menu rail-add" data-menu="add">
-        <summary class="icon-btn" data-fk="menu:add" aria-label="Add" data-i18n-label="side.add" title="Add">
+        <summary class="icon-btn" data-fk="menu:add" aria-label="Add" data-i18n-label="side.add" data-tip="Add">
           <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10"/></svg>
         </summary>
         <div id="rail-add-items" class="menu-body" role="menu"></div>
@@ -61,7 +64,7 @@
         <svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2.5 3h11v10h-11zM6 3v10"/></svg>
       </button>
     </div>
-    <div class="rail-icons" aria-hidden="true"></div>
+    <nav class="rail-icons" aria-label="Lists" data-i18n-label="side.lists"></nav>
     <div class="rail-filter">
       <input id="filter" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
     </div>

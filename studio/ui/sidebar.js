@@ -277,12 +277,19 @@ export function mountSidebar(ctx) {
       h('button', { type: 'button', class: 'primary', text: t('act.draw_context'), onclick: () => ctx.actions?.run('context.draw') })];
   }
 
+  // The collapsed rail (48 px): one 40 px button per list, its count as a small superscript, the current list marked
+  // with the accent edge, and a tooltip with the name, the count and what needs a look.
   function iconStrip(st, rules) {
     const alerts = allDevices().filter((d) => chipMatches('alerts', d, rules)).length;
-    const btn = (tab, ic, n, label, alert) => h('button', { type: 'button', class: ['rail-icon', 'icon-btn', alert && 'alert'], title: label, 'aria-label': label, dataset: { fk: `rail-icon:${tab}` },
-      onclick: () => { setTab(tab); ctx.layout?.setRail(true); } }, icon(s, ic), h('span', { class: 'n', 'aria-hidden': 'true', text: String(n) }));
+    const short = (n) => (n > 99 ? '99+' : String(n));
+    const btn = (tab, ic, n, label, alert) => h('button', {
+      type: 'button', class: ['rail-icon', alert && 'alert'], 'aria-label': label, 'aria-current': prefs.tab === tab ? 'true' : 'false',
+      'data-tip': label, dataset: { fk: `rail-icon:${tab}` },
+      onclick: () => { setTab(tab); ctx.layout?.setRail(true); },
+    }, icon(s, ic), n > 0 ? h('span', { class: 'n', 'aria-hidden': 'true', text: short(n) }) : null);
+    const devWords = alerts > 0 ? `${t('side.devices_n', st.devices.size)} · ${t('side.alerts_n', alerts)}` : t('side.devices_n', st.devices.size);
     return [
-      btn('devices', 'device', st.devices.size, t('side.devices_n', st.devices.size), alerts > 0),
+      btn('devices', 'device', st.devices.size, devWords, alerts > 0),
       btn('contexts', 'context', st.contexts.size, t('side.contexts_n', st.contexts.size), false),
     ];
   }
