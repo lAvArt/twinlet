@@ -6,7 +6,8 @@
 # (offscreen; the panel stays closed, so no window is mapped and nothing takes
 # focus), bound to the real Service.qml talking to `twinlet mock-control`, all
 # inside a sandbox HOME / XDG / TWINLET_HOME. It walks Devices, a device,
-# Serial, Activity and three setup screens, then checks:
+# Serial, Activity and three setup screens, then checks (a second run drives the
+# board connection states through the bar widget and the Devices tab's Boards line):
 #   - no QML warning or error from any plugin file (binding errors, type errors);
 #   - every drawn text is plain text, and hostile strings are shown literally;
 #   - the panel never opened itself.
@@ -130,6 +131,122 @@ check "setup-progress: the step in words" has setup-progress "Downloading…"
 check "setup-checksum: the mismatch screen" has setup-checksum "The download did not match what this plugin expects, so it was thrown away."
 check "bar widget without its service shows the problem mark" test "$(section bar | jq -r .label)" = "⌁ ×"
 check "the panel never opened itself" test "$(section done | jq -r .panelOpened)" = false
+check "devices: the Boards line folds the example's three boards into one group with their glyphs (⊘ • ●)" \
+  bash -c "$(declare -f section has); out='$out'; has devices Boards && has devices '3 boards' && section devices | jq -e '[.texts[].text] | (index(\"⊘\") < index(\"•\")) and (index(\"•\") < index(\"●\"))' >/dev/null"
+
+# ---- Boards: the bar widget (with its service) and the Devices tab, as the studio's top bar ----
+# A second headless run: the real Service.qml (mock-control), a stand-in bar facade that hands the widget its
+# service, and the daemon's own notifications for one ESP32-C6 that opened and does not answer, then two more ports.
+cat >"$config/boards.qml" <<'QML'
+import QtQuick
+import Quickshell
+import qs.Commons as Commons
+ShellRoot {
+  id: root
+  readonly property string pluginDir: Quickshell.env("TWINLET_TEST_PLUGIN") || ""
+  property var service: null
+  property var panel: null
+  property var widget: null
+  property int ticks: 0
+  property int step: 0
+  function out(tag, obj) { console.log("TWINLET-TEST " + tag + " " + JSON.stringify(obj)) }
+  function texts(item, acc) {
+    acc = acc || []
+    if (!item || item.visible === false) return acc
+    if (typeof item.textFormat === "number" && typeof item.text === "string" && item.text !== "") acc.push({ text: item.text, plain: item.textFormat === Text.PlainText })
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) texts(kids[i], acc)
+    if (item.contentItem && item.contentItem !== item) texts(item.contentItem, acc)
+    return acc
+  }
+  Component { id: hostComponent; QtObject { property var service: null } }
+  QtObject {
+    id: shellStub
+    function serviceFor(id) { return id === "io.github.lavart.twinlet" ? root.service : null }
+  }
+  QtObject {
+    id: barStub
+    property bool vertical: false
+    property int barSize: 32
+    property string fontFamily: "sans-serif"
+    property color barForeground: Commons.Color.foreground
+    property color foreground: Commons.Color.foreground
+    property color urgent: Commons.Color.urgent
+    property bool foregroundAnimationEnabled: false
+    property var shell: shellStub
+    function registerClickTarget(t) {}
+    function unregisterClickTarget(t) {}
+    function showTooltip(t, x) {}
+    function hideTooltip(t) {}
+  }
+  Item { id: anchor; width: 20; height: 20 }
+  Component.onCompleted: {
+    var sc = Qt.createComponent("file://" + root.pluginDir + "/Service.qml", Component.PreferSynchronous)
+    root.service = sc.createObject(null)
+    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.0" }
+    var pc = Qt.createComponent("file://" + root.pluginDir + "/Panel.qml", Component.PreferSynchronous)
+    root.panel = pc.createObject(anchor, { hostWidget: hostComponent.createObject(root, { service: root.service }), anchorItem: anchor })
+    var bc = Qt.createComponent("file://" + root.pluginDir + "/BarWidget.qml", Component.PreferSynchronous)
+    if (bc.status !== Component.Ready) { out("load-error", { error: bc.errorString() }); Qt.quit(); return }
+    root.widget = bc.createObject(anchor, { bar: barStub })
+  }
+  function send(m, p) { root.service.onLine(JSON.stringify({ jsonrpc: "2.0", method: m, params: p })) }
+  function bar() {
+    var w = root.widget
+    return { label: w.label, showBoard: w.showBoard, state: w.topBoard ? w.topBoard.state : "", tooltip: w.tooltipText, texts: root.texts(w),
+      urgent: w.topBoard ? Qt.colorEqual(w.toneColor(w.topBoard.tone), Commons.Color.urgent) : false }
+  }
+  Timer {
+    interval: 100; repeat: true; running: true
+    onTriggered: {
+      root.ticks++
+      var s = root.service
+      if (!s || !root.widget) return
+      if (root.ticks > 200) { root.out("timeout", { daemon: s.daemon }); Qt.quit(); return }
+      if (s.daemon !== "connected") return
+      var now = Date.now()
+      var usb = { vid: "303a", pid: "1001", serial: "40:4C:CA:57:0D:A8", by_id: "usb-Espressif_x-if00" }
+      var acm = { port: "/dev/ttyACM0", access: "ok", state: "monitor", usb: usb, native_usb: true, chip: "Espressif built-in USB", candidates: [] }
+      if (root.step === 0 && root.ticks > 10) {
+        root.out("before", root.bar())
+        send("device.changed", { device: { id: "bench-board", name: "Bench board", kind: "arduino", simulated: false, board: "esp32:esp32:esp32c6", status: "offline",
+          transport: { type: "serial", port: "/dev/ttyACM0", usb: usb }, metrics: [], commands: [], created_at: 1 } })
+        send("serial.ports_changed", { ports: [acm] })
+        send("serial.line", { port: "/dev/ttyACM0", lines: [{ seq: 1, ts: now - 3000, dir: "info", text: "opened automatically at 115200 baud" },
+          { seq: 2, ts: now - 2500, dir: "tx", text: "{\"t\":\"challenge\",\"v\":1,\"nonce\":\"00\"}" },
+          { seq: 3, ts: now - 1000, dir: "info", text: "no answer from the board after 10 tries; is it running Twinlet firmware?" }] })
+        root.step = 1
+      } else if (root.step === 1 && root.ticks > 25) {
+        root.out("one", { bar: root.bar(), panel: root.texts(root.panel) })
+        send("serial.ports_changed", { ports: [acm, { port: "/dev/ttyUSB0", access: "ok", state: "closed", chip: "CH340/CH341" },
+          { port: "/dev/ttyUSB1", access: "ok", state: "external", holder: "arduino-ide", chip: "CP210x" }] })
+        root.step = 2
+      } else if (root.step === 2 && root.ticks > 40) {
+        root.out("three", { bar: root.bar(), panel: root.texts(root.panel) })
+        root.out("done", { panelOpened: root.panel.opened })
+        Qt.quit()
+      }
+    }
+  }
+}
+QML
+TWINLET_TEST_PLUGIN="$plugin" QT_QPA_PLATFORM=offscreen WAYLAND_DISPLAY= timeout 60 qs -p "$config/boards.qml" >"$S/qs-boards.out" 2>&1
+brc=$?
+out="$S/qs-boards.out"
+check "boards: harness ran to the end (exit $brc)" grep -q "TWINLET-TEST done" "$out"
+if ! grep -q "TWINLET-TEST done" "$out"; then echo "---- output ----"; tail -40 "$out"; fi
+warnings="$(grep -E "$plugin/" "$out" | grep -vE 'TWINLET-TEST' || true)"
+if [[ -n $warnings ]]; then echo "---- plugin warnings ----"; echo "$warnings" | head -40; fi
+check "boards: no QML warning or error from any plugin file" test -z "$warnings"
+check "boards: with the example's ports (one without access) the bar adds ⊘, worst first" test "$(section before | jq -r '"\(.showBoard) \(.state) \([.texts[].text] | index("⊘") != null)"')" = "true denied true"
+check "boards: one silent board: the bar keeps '⌁ N' and adds ◆ in the shell's urgent colour" \
+  test "$(section one | jq -r '"\(.bar.showBoard) \(.bar.state) \(.bar.urgent) \([.bar.texts[].text] | index("◆") != null) \(.bar.label | test("^⌁"))"')" = "true silent true true true"
+check "boards: the tooltip names it ('Bench board: silent (ESP32-C6, ttyACM0)')" bash -c "$(declare -f section); out='$out'; section one | jq -e '.bar.tooltip | contains(\"Bench board: silent (ESP32-C6, ttyACM0)\")' >/dev/null"
+check "boards: the Devices tab shows the board, its state and the studio's help for a silent board" bash -c "$(declare -f section); out='$out'; section one | jq -e '[.panel[].text] as \$t | (\$t | index(\"Boards\")) and (\$t | index(\"Bench board\")) and (\$t | index(\"silent\")) and (\$t | index(\"ESP32-C6, ttyACM0\")) and (\$t | any(startswith(\"Connected over USB but the board isn\")))' >/dev/null"
+check "boards: three boards fold into '3 boards' with ■ ◆ • (worst first); the silent one keeps its help, by name" bash -c "$(declare -f section); out='$out'; section three | jq -e '[.panel[].text] as \$t | (\$t | index(\"3 boards\")) and ((\$t | index(\"■\")) < (\$t | index(\"◆\"))) and ((\$t | index(\"◆\")) < (\$t | index(\"•\"))) and (\$t | any(startswith(\"Bench board: Connected over USB\")))' >/dev/null"
+check "boards: the bar shows the most urgent (busy ■) and counts them in the tooltip" bash -c "$(declare -f section); out='$out'; section three | jq -e '(.bar.state == \"busy\") and (.bar.tooltip | contains(\"3 boards: 1 busy, 1 silent, 1 plugged in\"))' >/dev/null"
+check "boards: every drawn text is plain text" test "$(section three | jq '[.panel[], .bar.texts[] | select(.plain | not)] | length')" = 0
+check "boards: the panel never opened itself" test "$(section done | jq -r .panelOpened)" = false
 
 # ---- Negative control: the warning check must catch a real binding error ----
 broken="$T/plugin-broken"

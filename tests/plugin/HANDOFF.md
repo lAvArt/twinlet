@@ -16,11 +16,11 @@
 
 ```
 git archive HEAD | tar -x -C $E && omarchy plugin validate $E   # exit 0
-tests/plugin/qmllint.sh        # exit 0, no errors (149 missing-property warnings on the shell's QtObject-typed APIs, tolerated and counted)
-node tests/plugin/model-test.js    # 56 passed (includes tests/plugin/parity-test.mjs: studio and panel decide alike)
+tests/plugin/qmllint.sh        # exit 0, no errors (162 missing-property warnings on the shell's QtObject-typed APIs, tolerated and counted)
+node tests/plugin/model-test.js    # 67 passed (parity-test.mjs: 59) (includes tests/plugin/parity-test.mjs: studio and panel decide alike)
 tests/plugin/bootstrap-test.sh     # 46 passed (temp HOME, file:// release)
 tests/plugin/service-test.sh       # 32 passed (real Service.qml, headless qs, sandbox, mock-control)
-tests/plugin/panel-test.sh         # 33 passed (real Panel.qml + BarWidget.qml headless, incl. a negative control)
+tests/plugin/panel-test.sh         # 44 passed (real Panel.qml + BarWidget.qml headless, incl. a negative control)
 tests/plugin/panel-shots.sh        # Serial and Devices tabs, dark/light theme, PNGs in docs/qa/out/ui/ (offscreen)
 find . -type l -not -path './.git/*'                               # nothing
 grep -RnE 'sudo |systemctl|pacman|yay|curl[^|]*\|[^|]*sh' bin/ *.qml panel/ lib/   # nothing

@@ -658,4 +658,60 @@ test("panel: one list at a time with chips, primary actions first, and a Workspa
   assert.ok(/root\.service\.openStudio\(modelData\.view\)/.test(pq), "each entry opens the studio")
 })
 
+// ---- Board connections (the studio's top bar; the shared functions are parity-tested) ----
+
+test("boards: tones map to the shell's colour roles; every state has its words; the silent help is the studio's", () => {
+  assert.deepStrictEqual(["idle", "wait", "ok", "alert", "bad"].map(M.toneRole), ["muted", "foreground", "accent", "urgent", "urgent"])
+  for (const st of Object.keys(M.CONN_STATES)) {
+    assert.ok(typeof en["board.state." + st] === "string" && en["board.state." + st], "board.state." + st)
+    assert.ok(["muted", "foreground", "accent", "urgent"].includes(M.toneRole(M.CONN_STATES[st].tone)), st)
+  }
+  const studio = json("studio/i18n/en.json")
+  for (const st of Object.keys(M.CONN_STATES)) assert.strictEqual(en["board.state." + st], studio["board.state." + st], "same word as the studio: " + st)
+  assert.strictEqual(en["board.why.silent"], studio["board.why.silent"])
+  for (const k of ["bar.board", "bar.boardPlain", "bar.boardCount", "boards.title", "boards.group", "boards.unnamed", "boards.named", "boards.open", "boards.showAll", "boards.fold"]) assert.ok(typeof en[k] === "string", k)
+  for (const k of ["bar.boards", "bar.sims"]) assert.ok(en[k].one && en[k].other, k)
+})
+
+test("boards: counts per state for the tooltip, most urgent first", () => {
+  const e = (state) => ({ key: state + Math.random(), state })
+  assert.deepStrictEqual(M.boardStateCounts([e("online"), e("silent"), e("online")]), [{ state: "silent", count: 1 }, { state: "online", count: 2 }])
+  assert.deepStrictEqual(M.boardStateCounts([e("bogus"), null]), [])
+  assert.deepStrictEqual(M.boardStateCounts(null), [])
+})
+
+test("boards: names and details (no repeats; markup stays literal, control characters go)", () => {
+  assert.deepStrictEqual(M.boardText({ name: "Bench board", board: "ESP32-C6", portName: "ttyACM0" }), { name: "Bench board", unnamed: "", port: "ttyACM0", detail: "ESP32-C6, ttyACM0" })
+  assert.deepStrictEqual(M.boardText({ name: "", board: "ESP32-C6", portName: "ttyACM0" }), { name: "", unnamed: "ESP32-C6", port: "ttyACM0", detail: "ttyACM0" })
+  assert.deepStrictEqual(M.boardText({ name: "", board: "", portName: "ttyUSB0" }), { name: "", unnamed: "", port: "ttyUSB0", detail: "" })
+  assert.deepStrictEqual(M.boardText({ name: "Garden", board: "", portName: "" }), { name: "Garden", unnamed: "", port: "", detail: "" })
+  assert.strictEqual(M.boardText({ name: HOSTILE[0] + "\u0007" }).name, HOSTILE[0])
+  assert.deepStrictEqual(M.boardText(null), { name: "", unnamed: "", port: "", detail: "" })
+})
+
+test("boards: when a port was first seen open is kept while it stays open, forgotten when it closes", () => {
+  const a = M.trackOpenedAt({}, [{ port: "/dev/a", state: "monitor" }, { port: "/dev/b", state: "closed" }, { port: "/dev/c", state: "device" }, null, {}], 1000)
+  assert.deepStrictEqual(a, { "/dev/a": 1000, "/dev/c": 1000 })
+  const b = M.trackOpenedAt(a, [{ port: "/dev/a", state: "monitor" }, { port: "/dev/c", state: "closed" }], 5000)
+  assert.deepStrictEqual(b, { "/dev/a": 1000 })
+  assert.deepStrictEqual(a, { "/dev/a": 1000, "/dev/c": 1000 }, "the old map is not changed")
+  // An open board with an empty ring turns silent ten seconds after it was first seen open.
+  const port = { port: "/dev/a", state: "monitor", access: "ok" }
+  assert.strictEqual(M.boardConnections([], [port], {}, 10999, { openedAt: b })[0].state, "connecting")
+  assert.strictEqual(M.boardConnections([], [port], {}, 11000, { openedAt: b })[0].state, "silent")
+})
+
+test("boards: the service keeps them, the bar and the Devices tab draw them with the shell's tokens", () => {
+  const svc = read("Service.qml"), bar = read("BarWidget.qml"), dv = read("panel/DevicesView.qml"), panel = read("Panel.qml")
+  assert.ok(/Model\.boardConnections\(devices, ports, serialLines, Date\.now\(\), \{ openedAt: portOpenedAt \}\)/.test(svc))
+  assert.ok(/Model\.barModel\(boards, Model\.simSummary\(devices\), 2\)/.test(svc))
+  assert.ok(/topBoard\.glyph/.test(bar) && /Model\.toneRole/.test(bar) && /Model\.toneRole/.test(panel))
+  for (const [f, src] of [["BarWidget.qml", bar], ["panel/DevicesView.qml", dv], ["Panel.qml", panel]]) {
+    assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(src.replace(/\/\/.*$/gm, "")), f + " hard-codes a colour")
+    if (/pulse/i.test(src) && f !== "Panel.qml") assert.ok(/!Style\.reduceMotion/.test(src), f + " pulses without respecting reduced motion")
+  }
+  assert.ok(/Model\.barModel\(root\.boards, null, 2\)/.test(dv), "the Devices tab folds more than two boards like the bar")
+  assert.ok(!/serial\.(open|close|write|request_access)|resetPort|openPort|closePort|sendSerial/.test(dv.slice(dv.indexOf("// ---- Boards"), dv.indexOf("function edgeColor"))), "board rows never touch the hardware")
+})
+
 console.log("\nmodel-test: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ", 0 failed"))

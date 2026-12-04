@@ -133,5 +133,128 @@ both('primaryActions', SM.primaryActions, P.primaryActions, [
   [[{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }], {}], [[], {}], [null, null], [[{ name: 'x', args: { a: 'int' } }], {}],
 ]);
 
+// Fifth pass (11-studio-ia.md § 9): the connection life cycle of real boards (studio/lib/connection.js). The bar
+// widget and the panel's Boards line show the same state, glyph and order as the studio's top bar.
+const SC2 = await import('../../studio/lib/connection.js');
+same('SILENT_AFTER_MS, SILENT_AFTER_CHALLENGES and CONN_STATES', () => {
+  assert.equal(P.SILENT_AFTER_MS, SC2.SILENT_AFTER_MS);
+  assert.equal(P.SILENT_AFTER_CHALLENGES, SC2.SILENT_AFTER_CHALLENGES);
+  assert.deepStrictEqual(P.CONN_STATES, SC2.CONN_STATES);
+});
+const USB = { vid: '303a', pid: '1001', serial: '40:4C:CA:57:0D:A8', by_id: 'usb-Espressif_USB_JTAG_serial_debug_unit_40:4C:CA:57:0D:A8-if00' };
+const BENCH = { id: 'bench-board', name: 'Bench board', simulated: false, board: 'esp32:esp32:esp32c6', status: 'offline', transport: { type: 'serial', port: '/dev/ttyACM0', usb: USB } };
+const BPORT = { port: '/dev/ttyACM0', access: 'ok', state: 'closed', usb: USB, native_usb: true, chip: 'Espressif built-in USB (USB-Serial/JTAG)', candidates: [{ fqbn: 'esp32:esp32:esp32c6', name: 'ESP32C6 Dev Module' }, { fqbn: 'esp32:esp32:esp32s3', name: 'ESP32S3 Dev Module' }] };
+const ci = (dt, text) => ({ ts: NOW + dt, dir: 'info', text });
+const ct = (dt, text = '{"t":"challenge","v":1,"nonce":"00"}') => ({ ts: NOW + dt, dir: 'tx', text });
+const cr = (dt, text) => ({ ts: NOW + dt, dir: 'rx', text });
+const rings = {
+  opened: [ci(-1000, 'opened at 115200 baud'), ct(-1000)],
+  quiet: [ci(-11000, 'opened at 115200 baud'), ct(-11000), ct(-9000)],
+  justUnder: [ci(-9999, 'opened at 115200 baud'), ct(-9999)],
+  justOver: [ci(-10000, 'opened automatically at 115200 baud'), ct(-10000)],
+  five: [ci(-1000, 'opened at 115200 baud'), ct(-900), ct(-700), ct(-500), ct(-300), ct(-100)],
+  four: [ci(-1000, 'opened at 115200 baud'), ct(-900), ct(-700), ct(-500), ct(-300)],
+  giveUp: [ci(-1000, 'opened at 115200 baud'), ci(-10, 'no answer from the board after 10 tries; …')],
+  printing: [ci(-30000, 'opened at 115200 baud'), ct(-30000), cr(-2000, 'temp=21.4')],
+  printedLong: [ci(-30000, 'opened at 115200 baud'), cr(-12000, 'temp=21.4')],
+  printEdge: [ci(-30000, 'opened at 115200 baud'), cr(-10000, 'temp=21.4')],
+  hello: [ci(-3000, 'opened at 115200 baud'), cr(-1000, '{"t":"hello","v":1,"uid":"x"}')],
+  helloOld: [ci(-90000, 'opened at 115200 baud'), cr(-80000, '{"t":"hello"}')],
+  away: [ci(-3000, 'opened at 115200 baud'), ci(-1000, 'board restarted, waiting for it to come back')],
+  awayUsb: [ci(-3000, 'opened at 115200 baud'), ci(-1000, 'port disconnected, waiting for it to come back')],
+  back: [ci(-3000, 'board restarted, waiting for it to come back'), ci(-1000, 'board is back')],
+  reopened: [ci(-20000, 'closed'), ci(-12000, 'reopened at 9600 baud'), ct(-11000)],
+  closed: [ci(-1000, 'closed')],
+  released: [ci(-5000, 'opened at 115200 baud'), ct(-4000), ci(-1000, 'released for upload')],
+  gone: [ci(-1000, 'the board has not come back')],
+  disconnected: [ci(-1000, 'port disconnected')],
+  noMarker: [ct(-4000), cr(-2000, 'x')],
+  noMarkerOld: [ct(-14000), ct(-12000)],
+  history: [cr(-60000, 'old text'), ci(-50000, 'closed'), ci(-12000, 'opened automatically at 115200 baud'), ct(-12000), ct(-10000), cr(-9000, 'ESP-ROM:esp32c6-20220919'), ct(-8000)],
+  junk: [null, 5, 'x', { dir: 'rx' }, { dir: 'info', text: 7 }, { ts: 'later', dir: 'rx', text: 'y' }, { ts: NaN, dir: 'tx', text: '{"t":"challenge"}' }],
+  empty: [],
+};
+both('portActivity', SC2.portActivity, P.portActivity, [...Object.values(rings).map((r) => [r]), [null], [undefined], [{ lines: [] }]]);
+const portStates = ['closed', 'monitor', 'device', 'flashing', 'external', 'released', undefined];
+const cports = [
+  ...portStates.map((state) => ({ ...BPORT, state })),
+  { ...BPORT, state: 'monitor', access: 'denied' }, { ...BPORT, state: 'monitor', away: true }, { ...BPORT, state: 'closed', away: true },
+  { ...BPORT, state: 'monitor', opened_at: NOW - 11000 }, { ...BPORT, state: 'monitor', opened_at: NOW - 4000 },
+  { ...BPORT, port: '/dev/ttyACM3' }, { ...BPORT, usb: { ...USB, serial: 'OTHER' } }, { ...BPORT, usb: { vid: '303A', pid: '1001', serial: '40:4c:ca:57:0d:a8' } },
+  { ...BPORT, usb: { by_id: USB.by_id } }, { ...BPORT, port: '/dev/ttyACM9', usb: { by_id: USB.by_id } },
+  { port: '/dev/ttyUSB0', access: 'ok', state: 'closed', chip: 'CH340/CH341' }, { port: '/dev/ttyUSB1', device_id: 'u', state: 'monitor' },
+  { port: '/dev/ttyACM0' }, {}, null,
+];
+const cdevices = [
+  BENCH, { ...BENCH, status: 'online' }, { ...BENCH, status: 'pending' }, { ...BENCH, transport: { type: 'serial', port: '/dev/ttyACM0' } },
+  { ...BENCH, transport: { type: 'serial', port: '/dev/ttyACM0', usb: { by_id: USB.by_id } } },
+  { id: 'u', transport: { type: 'serial', port: '/dev/ttyUSB0' } }, { id: 'nopath', transport: { type: 'serial' } },
+  { id: 'w', name: 'Garden', transport: { type: 'tcp' }, status: 'online' }, { id: 'w2', transport: { type: 'tcp' }, status: 'offline' },
+  { id: 'w3', transport: { type: 'tcp' }, status: 'pending' }, { id: 'ssh', transport: { type: 'ssh' }, status: 'online' },
+  { id: 'nt', status: 'online' }, null,
+];
+both('portMatchesDevice', SC2.portMatchesDevice, P.portMatchesDevice, cports.flatMap((p) => cdevices.map((d) => [p, d])));
+const acts = [null, ...Object.values(rings).map((r) => SC2.portActivity(r))];
+const nows = [NOW, NOW - 1, NOW + 1, NOW + 10000, NOW - 10000, undefined, NaN];
+// The fixtures reach every state (counted on the plugin's answers, which must equal the studio's).
+const csSeen = {};
+const csTally = (...a) => { const s = P.connectionState(...a); csSeen[s] = (csSeen[s] || 0) + 1; return s; };
+both('connectionState', SC2.connectionState, csTally, cdevices.flatMap((d) => cports.flatMap((p) => acts.map((a) => [d, p, a, NOW]))).concat(
+  acts.flatMap((a) => nows.map((n) => [BENCH, { ...BPORT, state: 'monitor' }, a, n])),
+  nows.map((n) => [null, { ...BPORT, state: 'monitor', opened_at: NOW - 10000 }, null, n]),
+));
+same('connectionState fixtures reach every state', () => assert.deepStrictEqual(Object.keys(csSeen).sort(), Object.keys(SC2.CONN_STATES).sort()));
+both('boardShort', SC2.boardShort, P.boardShort, [
+  ['esp32:esp32:esp32c6'], ['esp32:esp32:esp32s3'], ['esp32:esp32:esp32'], ['esp32:esp32:ESP32H2'], ['esp8266:esp8266:esp8266'], ['esp8266:'], ['esp8266'],
+  ['arduino:avr:uno', { candidates: [{ fqbn: 'arduino:avr:uno', name: 'Arduino Uno' }] }], ['arduino:avr:uno'], ['x:y:' + 'z'.repeat(40)],
+  [null, BPORT], [null, { candidates: [{ fqbn: 'x:y:z', name: 'Only one' }] }], [null, { board_guess: 'Arduino Nano (old bootloader)' }],
+  [null, { product: 'USB Serial' }], [null, { chip: 'CH340/CH341' }], [null, null], ['', {}], [42, { candidates: 'x' }],
+]);
+const ringMap = new Map([['/dev/ttyACM1', { lines: rings.justOver }], ['/dev/ttyACM0', rings.printing], ['/dev/ttyUSB1', rings.giveUp]]);
+const ringObj = { '/dev/ttyACM1': rings.quiet, '/dev/ttyACM0': { lines: rings.hello }, '/dev/ttyUSB0': rings.away };
+const bcPorts = [
+  { ...BPORT, port: '/dev/ttyACM1', state: 'monitor' }, { port: '/dev/ttyUSB0', access: 'ok', state: 'closed', chip: 'CH340/CH341' },
+  { port: '/dev/ttyUSB9', access: 'ok', state: 'closed', away: true }, { port: '/dev/ttyUSB1', access: 'ok', state: 'monitor', candidates: [{ fqbn: 'arduino:avr:uno', name: 'Arduino Uno' }] },
+  { port: '/dev/ttyUSB2', access: 'denied', state: 'closed' }, { port: '/dev/ttyUSB3', state: 'external' }, { port: '/dev/ttyUSB4', state: 'flashing', away: true },
+  { port: '/dev/ttyUSB5', state: 'device', board: 'esp32:esp32:esp32s3' }, { port: '/dev/ttyUSB6', state: 'monitor' }, { port: 5 }, null,
+];
+const bcDevices = [
+  BENCH, { id: 'sim', simulated: true, status: 'online', transport: { type: 'tcp' } }, { id: 'sim2', simulated: true, status: 'offline' },
+  { id: 'wifi', name: 'Garden', simulated: false, status: 'online', transport: { type: 'tcp' } }, { id: 'away', name: 'Shed', status: 'offline', transport: { type: 'tcp' } },
+  { id: 'u5', name: 'Bench two', status: 'online', board: 'esp32:esp32:esp32s3', transport: { type: 'serial', port: '/dev/ttyUSB5' } },
+  { id: 'gone', name: '', status: 'offline', transport: { type: 'serial', port: '/dev/ttyACM7' } }, { id: 'notransport', status: 'online' }, null,
+];
+const openedObj = { '/dev/ttyACM1': NOW - 4000, '/dev/ttyUSB1': NOW - 11000, '/dev/ttyUSB6': NOW - 10000, '/dev/ttyACM0': 'soon' };
+const openedMap = new Map(Object.entries(openedObj));
+both('boardConnections', SC2.boardConnections, P.boardConnections, [
+  [bcDevices, bcPorts, ringMap, NOW], [bcDevices, bcPorts, ringObj, NOW], [bcDevices, bcPorts, null, NOW], [bcDevices, bcPorts, ringMap, NOW + 10000],
+  [bcDevices, bcPorts, ringObj, NOW, { openedAt: openedObj }], [bcDevices, bcPorts, ringObj, NOW, { openedAt: openedMap }],
+  [bcDevices, bcPorts, null, NOW + 6000, { openedAt: openedMap }], [bcDevices, bcPorts, null, NOW - 1, { openedAt: openedObj }],
+  [bcDevices, bcPorts, ringMap, NOW, {}], [bcDevices, bcPorts, ringMap, NOW, null],
+  [[BENCH], [{ ...BPORT, state: 'monitor' }], null, NOW], [[BENCH], [{ ...BPORT, state: 'monitor' }], null, NOW, { openedAt: { '/dev/ttyACM0': NOW - 4000 } }],
+  [[BENCH], [{ ...BPORT, state: 'monitor' }], null, NOW, { openedAt: new Map([['/dev/ttyACM0', NOW - 11000]]) }],
+  [[BENCH], [{ ...BPORT, state: 'monitor', opened_at: NOW - 2000 }], null, NOW, { openedAt: { '/dev/ttyACM0': NOW - 11000 } }],
+  [[BENCH], [], null, NOW], [null, null, null, NOW], [[BENCH, { ...BENCH, id: 'twin', name: 'Twin' }], [BPORT], null, NOW],
+  [[], [{ port: '/dev/b' }, { port: '/dev/a' }, { port: '/dev/c', state: 'monitor' }], null, NOW],
+]);
+same('boardConnections leaves its inputs alone (opts.openedAt)', () => {
+  const ports2 = [{ ...BPORT, state: 'monitor' }];
+  P.boardConnections([BENCH], ports2, null, NOW, { openedAt: { '/dev/ttyACM0': NOW - 11000 } });
+  assert.equal(ports2[0].opened_at, undefined);
+});
+both('simSummary', SC2.simSummary, P.simSummary, [[bcDevices], [[]], [null], [[{ simulated: true, status: 'online' }, { simulated: true }, { simulated: false, status: 'online' }]]]);
+const entries = SC2.boardConnections(bcDevices, bcPorts, ringMap, NOW);
+both('barModel', SC2.barModel, P.barModel, [
+  [entries, null], [entries.slice(0, 1), null], [entries.slice(0, 2), null], [entries.slice(0, 3), null, 2], [entries, null, 10], [entries, null, 3],
+  [[], { count: 2, online: 1 }], [[], { count: 0, online: 0 }], [[], null], [null, null], [entries, { count: 3, online: 3 }, 1],
+]);
+const later = SC2.boardConnections(bcDevices, bcPorts.slice(1), ringObj, NOW + 20000);
+const e = (key, state) => ({ key, state });
+both('connectionChanges', SC2.connectionChanges, P.connectionChanges, [
+  [null, entries], [entries, entries], [entries, later], [later, entries], [[], entries], [entries, []], [entries, null],
+  [[e('a', 'connecting')], [e('a', 'online')]], [[e('a', 'unplugged')], [e('a', 'connecting')]], [[e('a', 'connecting')], [e('a', 'silent')]],
+  [[e('a', 'online')], [e('a', 'unplugged')]], [[e('a', 'unplugged')], [e('a', 'unplugged')]], [[null, e('a', 'online')], [e('a', 'printing')]],
+]);
+
 console.log(`parity-test: ${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

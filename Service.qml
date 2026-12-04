@@ -89,6 +89,24 @@ Item {
     online: online
   })
 
+  // Real boards and their connection states, as the studio's top bar shows them (lib/model.js boardConnections;
+  // studio/lib/connection.js). Read from the devices, the ports and the serial lines kept above; recomputed every
+  // second while connected (the silent and printing windows are times) and when ports or devices change.
+  // portOpenedAt: port -> when this service first saw it open (the contract has no opened_at yet).
+  property var portOpenedAt: ({})
+  property var boards: []
+  readonly property var boardBar: Model.barModel(boards, Model.simSummary(devices), 2)
+  function updateBoards() {
+    var next = daemon === "connected" ? Model.boardConnections(devices, ports, serialLines, Date.now(), { openedAt: portOpenedAt }) : []
+    if (JSON.stringify(next) !== JSON.stringify(boards)) boards = next
+  }
+  onDevicesChanged: updateBoards()
+  onPortsChanged: {
+    portOpenedAt = Model.trackOpenedAt(portOpenedAt, ports, Date.now())
+    updateBoards()
+  }
+  onDaemonChanged: updateBoards()
+
   function log(m) { console.log("[twinlet] " + m) }
 
   // ---- Runtime setup ----------------------------------------------------
@@ -666,6 +684,13 @@ Item {
       root.refreshStatus()
       if (root.contexts.length) root.loadSummaries()
     }
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.daemon === "connected"
+    onTriggered: root.updateBoards()
   }
 
   // `omarchy plugin update` replaces runtime.lock.json; "Update ready" follows.

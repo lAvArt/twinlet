@@ -48,6 +48,12 @@ Panel {
   readonly property color tint: Qt.rgba(fg.r, fg.g, fg.b, 0.06)
   readonly property color accent: Commons.Color.accent
   readonly property color urgent: Commons.Color.urgent
+  readonly property color muted: Commons.Color.muted
+  // A board state's tone (lib/model.js CONN_STATES) in the shell's colours; the glyph's shape carries the state.
+  function toneColor(tone) {
+    var role = Model.toneRole(tone)
+    return role === "accent" ? accent : role === "urgent" ? urgent : role === "muted" ? muted : fg
+  }
   readonly property string uiFont: bar ? bar.fontFamily : Style.font.family
 
   // Ticks only while open: ages and approval countdowns.

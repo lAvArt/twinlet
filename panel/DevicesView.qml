@@ -140,6 +140,38 @@ Column {
     }).join(" ")
   }
 
+  // ---- Boards: each real board's connection state, as the studio's top bar shows it (lib/model.js
+  // boardConnections and barModel). More than two boards fold into "3 boards" and their glyphs; a click unfolds.
+  readonly property var boards: root.service && root.service.daemon === "connected" && Array.isArray(root.service.boards) ? root.service.boards : []
+  readonly property var boardBar: Model.barModel(root.boards, null, 2)
+  property bool boardsUnfolded: false
+  readonly property var boardRows: root.boardBar.mode === "chips" || root.boardsUnfolded ? root.boards : []
+  // Folded, a silent board still says what to do.
+  readonly property var silentBoards: root.boardBar.mode === "group" && !root.boardsUnfolded ? root.boards.filter(function(e) { return e.state === "silent" }) : []
+  function boardName(e) {
+    if (!root.host) return ""
+    var b = Model.boardText(e)
+    return b.name || (b.unnamed ? root.host.t("boards.unnamed").arg(b.unnamed) : b.port)
+  }
+  // A board with a device opens on the studio's map; a bare port in the studio's serial view. Nothing touches it.
+  function openBoard(e) {
+    if (!root.service || !e) return
+    if (e.device_id) root.service.call("studio.open", { view: "map", device_id: e.device_id }, null, "studio.open")
+    else root.service.openStudio("serial")
+  }
+  property bool pulsePhase: false
+  readonly property bool anyPulse: {
+    for (var i = 0; i < root.boards.length; i++) if (root.boards[i].pulse) return true
+    return false
+  }
+  Timer {
+    id: pulseTimer
+    interval: 700
+    repeat: true
+    running: root.anyPulse && !Style.reduceMotion && !!root.host && root.host.opened
+    onTriggered: root.pulsePhase = !root.pulsePhase
+  }
+
   function edgeColor(row) {
     if (!root.host || !row.attention.flag) return "transparent"
     if (row.attention.reasons[0] === "rule") return root.host.urgent
@@ -163,6 +195,161 @@ Column {
       font.family: root.host ? root.host.uiFont : Style.font.family
       onTextChanged: if (root.host) root.host.deviceFilter = text
     }
+  }
+
+  // ---- Boards ----
+  Column {
+    width: parent.width
+    spacing: Style.space(2)
+    visible: root.boards.length > 0
+
+    Item {
+      width: parent.width
+      height: boardsHead.implicitHeight + Style.space(4)
+      Row {
+        id: boardsHead
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(8)
+        PlainText {
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.host ? root.host.t("boards.title") : ""
+          color: root.host ? root.host.dim : "white"
+          font.family: root.host ? root.host.uiFont : Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+        PlainText {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.boardBar.mode === "group"
+          text: root.host && root.boardBar.group ? root.host.t("boards.group").arg(root.host.num(root.boardBar.group.count)) : ""
+          color: root.host ? root.host.fg : "white"
+          font.family: root.host ? root.host.uiFont : Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
+        Row {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.boardBar.mode === "group"
+          spacing: Style.space(3)
+          Repeater {
+            model: root.boardBar.group ? root.boardBar.group.dots : []
+            PlainText {
+              required property var modelData
+              text: modelData.glyph
+              color: root.host ? root.host.toneColor(modelData.tone) : "white"
+              font.family: root.host ? root.host.uiFont : Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+          }
+        }
+        PlainText {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.boardBar.mode === "group"
+          text: root.host ? (root.boardsUnfolded ? "▴" : "▾") : ""
+          color: root.host ? root.host.faint : "white"
+          font.family: root.host ? root.host.uiFont : Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
+      MouseArea {
+        anchors.fill: parent
+        enabled: root.boardBar.mode === "group"
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: root.boardsUnfolded = !root.boardsUnfolded
+        Accessible.role: Accessible.Button
+        Accessible.name: root.host ? root.host.t(root.boardsUnfolded ? "boards.fold" : "boards.showAll") : ""
+      }
+    }
+
+    Repeater {
+      model: root.boardRows
+      Rectangle {
+        id: boardRow
+        required property var modelData
+        readonly property var words: Model.boardText(modelData)
+        width: root.width
+        height: boardLine.implicitHeight + (boardWhy.visible ? boardWhy.implicitHeight + Style.space(2) : 0) + Style.space(6)
+        radius: Style.space(4)
+        color: boardMouse.containsMouse && root.host ? root.host.tint : "transparent"
+        MouseArea {
+          id: boardMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.openBoard(boardRow.modelData)
+          Accessible.role: Accessible.Button
+          Accessible.name: root.host ? root.boardName(boardRow.modelData) + ", " + root.host.t("board.state." + boardRow.modelData.state) + ". " + root.host.t("boards.open") : ""
+        }
+        Row {
+          id: boardLine
+          x: Style.space(4)
+          y: Style.space(3)
+          width: parent.width - Style.space(8)
+          spacing: Style.space(6)
+          PlainText {
+            id: boardGlyph
+            text: boardRow.modelData.glyph
+            color: root.host ? root.host.toneColor(boardRow.modelData.tone) : "white"
+            font.family: root.host ? root.host.uiFont : Style.font.family
+            font.pixelSize: Style.font.body
+            opacity: boardRow.modelData.pulse && pulseTimer.running && root.pulsePhase ? 0.35 : 1
+            Behavior on opacity { NumberAnimation { duration: Style.duration(600); easing.type: Easing.InOutSine } }
+          }
+          PlainText {
+            id: boardNameText
+            text: root.boardName(boardRow.modelData)
+            color: root.host ? root.host.fg : "white"
+            font.family: root.host ? root.host.uiFont : Style.font.family
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+            width: Math.min(implicitWidth, boardLine.width * 0.45)
+          }
+          PlainText {
+            text: root.host ? root.host.t("board.state." + boardRow.modelData.state) : ""
+            color: root.host ? (boardRow.modelData.tone === "alert" || boardRow.modelData.tone === "bad" ? root.host.urgent : root.host.dim) : "white"
+            font.family: root.host ? root.host.uiFont : Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            anchors.baseline: boardNameText.baseline
+          }
+          PlainText {
+            text: boardRow.words.detail
+            visible: text !== ""
+            color: root.host ? root.host.faint : "white"
+            font.family: root.host ? root.host.uiFont : Style.font.family
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
+            anchors.baseline: boardNameText.baseline
+          }
+        }
+        PlainText {
+          id: boardWhy
+          visible: boardRow.modelData.state === "silent"
+          x: Style.space(4) + boardGlyph.width + Style.space(6)
+          y: boardLine.y + boardLine.implicitHeight + Style.space(2)
+          width: parent.width - x - Style.space(4)
+          wrapMode: Text.Wrap
+          text: root.host && visible ? root.host.t("board.why.silent") : ""
+          color: root.host ? root.host.dim : "white"
+          font.family: root.host ? root.host.uiFont : Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+
+    // Folded group: the help for each silent board, by name.
+    Repeater {
+      model: root.silentBoards
+      PlainText {
+        required property var modelData
+        width: root.width
+        wrapMode: Text.Wrap
+        text: root.host ? root.host.t("boards.named").arg(root.boardName(modelData)).arg(root.host.t("board.why.silent")) : ""
+        color: root.host ? root.host.dim : "white"
+        font.family: root.host ? root.host.uiFont : Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+    }
+    Item { width: 1; height: Style.space(4) }
   }
 
   // ---- First run: three doors ----
