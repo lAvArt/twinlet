@@ -31,6 +31,32 @@ impl SysRoot {
         }
     }
 
+    /// The tree the daemon looks at: the real system, unless `TWINLET_SERIAL_ROOT` names a folder.
+    ///
+    /// `TWINLET_SERIAL_ROOT=DIR` makes Twinlet see `DIR/sys`, `DIR/dev` and `DIR/proc` (or the real `/proc` when
+    /// `DIR/proc` does not exist) instead of the system's: the layout of the serial tests' fake tree, whose port
+    /// nodes are links to pseudo-terminals. Sandboxed end-to-end and screenshot runs of the real daemon set it so
+    /// they only ever see pretend boards and never a real port such as `/dev/ttyACM0`. Production never sets it.
+    pub fn from_env() -> SysRoot {
+        SysRoot::from_env_value(std::env::var_os("TWINLET_SERIAL_ROOT"))
+    }
+
+    /// [`SysRoot::from_env`] for a given value of `TWINLET_SERIAL_ROOT` (empty or absent = the real system).
+    pub fn from_env_value(value: Option<std::ffi::OsString>) -> SysRoot {
+        match value.filter(|v| !v.is_empty()) {
+            None => SysRoot::system(),
+            Some(v) => {
+                let dir = PathBuf::from(v);
+                let proc_ = dir.join("proc");
+                SysRoot {
+                    sys: dir.join("sys"),
+                    dev: dir.join("dev"),
+                    proc_: if proc_.is_dir() { proc_ } else { PathBuf::from("/proc") },
+                }
+            }
+        }
+    }
+
     /// The device path of a node name (`ttyACM0` -> `/dev/ttyACM0`).
     pub fn dev_path(&self, name: &str) -> String {
         self.dev.join(name).display().to_string()
@@ -206,6 +232,24 @@ fn describe(root: &SysRoot, name: &str, by_id: &HashMap<String, String>) -> RawP
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serial_root_override() {
+        assert_eq!(SysRoot::from_env_value(None), SysRoot::system());
+        assert_eq!(SysRoot::from_env_value(Some("".into())), SysRoot::system());
+        let d = tempfile::tempdir().unwrap();
+        let r = SysRoot::from_env_value(Some(d.path().as_os_str().to_owned()));
+        assert_eq!(r.sys, d.path().join("sys"));
+        assert_eq!(r.dev, d.path().join("dev"));
+        assert_eq!(r.proc_, PathBuf::from("/proc"), "no fake proc: the real one");
+        assert_eq!(
+            r.dev_path("ttyACM0"),
+            d.path().join("dev/ttyACM0").display().to_string()
+        );
+        std::fs::create_dir_all(d.path().join("proc")).unwrap();
+        let r = SysRoot::from_env_value(Some(d.path().as_os_str().to_owned()));
+        assert_eq!(r.proc_, d.path().join("proc"));
+    }
 
     #[test]
     fn names() {

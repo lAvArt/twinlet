@@ -3,7 +3,7 @@
 
 //! Opening and configuring a serial node: exclusive (`TIOCEXCL`), raw 8N1 at any baud (`termios2`/`BOTHER`),
 //! `HUPCL` cleared so closing does not drop DTR (which resets many boards), and modem lines left alone unless a
-//! reset is asked for. Reads and writes are non-blocking through tokio's `AsyncFd`.
+//! reset is asked for (the policy and its model: `modem.rs`). Reads and writes are non-blocking through tokio's `AsyncFd`.
 
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
@@ -92,26 +92,33 @@ impl Tty {
         Ok(())
     }
 
-    /// Restart the board: an RTS pulse with DTR released (ESP32 auto-reset circuits and the built-in
-    /// USB-Serial/JTAG reset on it without entering the boot loader), then a short DTR pulse (AVR boards reset on
-    /// that edge through their capacitor). Both lines end released, so no boot-mode strap is left asserted.
+    /// Restart the board with [`crate::modem::RESET_SEQUENCE`]: both lines are set together in each step
+    /// (`TIOCMGET` + `TIOCMSET`): idle, RTS alone (ESP32 auto-reset circuits and the built-in USB-Serial/JTAG
+    /// reset without entering the boot loader), idle, then a short DTR pulse (AVR boards reset on that edge through
+    /// their capacitor). Both lines end released, so no boot-mode strap is left asserted.
     /// Returns `Err` when the port has no modem lines (e.g. a pseudo-terminal).
     pub async fn pulse_reset(&self) -> Result<(), String> {
         let fd = self.fd.get_ref().as_raw_fd();
-        let set = |bits: libc::c_int, on: bool| -> Result<(), String> {
-            let req = if on { libc::TIOCMBIS } else { libc::TIOCMBIC };
-            // SAFETY: TIOCMBIS/TIOCMBIC take a pointer to an int bit mask.
-            ioctl_err(unsafe { libc::ioctl(fd, req as _, &bits as *const libc::c_int) })
-                .map_err(|e| format!("this port cannot be reset by software ({})", e.desc()))
+        let set = |dtr: bool, rts: bool| -> Result<(), String> {
+            let fail = |e: Errno| format!("this port cannot be reset by software ({})", e.desc());
+            let mut bits: libc::c_int = 0;
+            // SAFETY: TIOCMGET fills an int; TIOCMSET reads one.
+            ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMGET as _, &mut bits as *mut libc::c_int) }).map_err(fail)?;
+            bits &= !(libc::TIOCM_DTR | libc::TIOCM_RTS);
+            if dtr {
+                bits |= libc::TIOCM_DTR;
+            }
+            if rts {
+                bits |= libc::TIOCM_RTS;
+            }
+            ioctl_err(unsafe { libc::ioctl(fd, libc::TIOCMSET as _, &bits as *const libc::c_int) }).map_err(fail)
         };
-        set(libc::TIOCM_DTR, false)?;
-        set(libc::TIOCM_RTS, true)?;
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        set(libc::TIOCM_RTS, false)?;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        set(libc::TIOCM_DTR, true)?;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        set(libc::TIOCM_DTR, false)?;
+        for s in crate::modem::RESET_SEQUENCE {
+            set(s.dtr, s.rts)?;
+            if s.hold_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(s.hold_ms)).await;
+            }
+        }
         Ok(())
     }
 }

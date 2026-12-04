@@ -20,6 +20,7 @@ pub mod bridge;
 pub mod broker;
 pub mod catalog;
 pub mod lines;
+pub mod modem;
 pub mod ring;
 pub mod sysfs;
 pub mod tty;
@@ -90,7 +91,7 @@ impl Options {
     pub fn system() -> Options {
         let p = &twinlet_proto::contracts::project()["serial"];
         Options {
-            root: SysRoot::system(),
+            root: SysRoot::from_env(),
             runner: Arc::new(SystemRunner),
             reenumeration_wait: Duration::from_secs(p["reenumeration_wait_s"].as_u64().unwrap_or(10)),
             poll: Duration::from_secs(1),
