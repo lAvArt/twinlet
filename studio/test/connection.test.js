@@ -33,6 +33,34 @@ test('portActivity reads the newest stretch of the ring: since the open, challen
   assert.equal(portActivity([tx(-4000), rx(-2000, 'x')]).firstTs, NOW - 4000);
 });
 
+test('the daemon\'s link markers decide the state when present, the same for every client', () => {
+  const run = (lines) => portActivity([info(-20000, 'opened automatically at 115200 baud'), ...lines]);
+  const mon = { ...PORT, state: 'monitor' };
+  const silent = run([tx(-20000), tx(-19000), tx(-18000), info(-10000, 'link silent: no answer from the board (3 challenges sent; nothing received since the port opened); still listening.')]);
+  assert.equal(silent.link, 'silent');
+  assert.equal(silent.linkTs, NOW - 10000);
+  assert.equal(silent.probes, 3);
+  assert.equal(silent.noAnswer, false, 'the old give-up line is a different marker');
+  assert.equal(connectionState(BENCH, mon, silent, NOW), 'silent');
+  // Only two challenges and 20 s: inference would also say silent, but a fresh "connecting" marker wins.
+  assert.equal(connectionState(BENCH, mon, run([tx(-1000), info(-500, 'link connecting: asking the board for the Twinlet handshake (1 challenge sent)')]), NOW), 'connecting');
+  assert.equal(run([info(-500, 'link connecting: asking the board for the Twinlet handshake (no challenge sent yet)')]).probes, 0);
+  // A line after the silent marker: printing at once, before the daemon's own printing marker arrives.
+  assert.equal(connectionState(BENCH, mon, run([info(-10000, 'link silent: no answer from the board (3 challenges sent)'), rx(-100, 'ESP-ROM:esp32c6-20220919')]), NOW), 'printing');
+  // The hello's marker flips it online even before the device record says so; the newest marker counts.
+  const hello = run([info(-10000, 'link silent: no answer from the board'), rx(-200, '{"t":"hello","v":1,"uid":"x"}'), info(-200, 'link online: the board answered as bench-board')]);
+  assert.equal(hello.link, 'online');
+  assert.equal(connectionState(BENCH, mon, hello, NOW), 'online');
+  // "Stopped asking" keeps the state it names.
+  assert.equal(connectionState(BENCH, mon, run([info(-100, 'link silent: stopped asking after 5 minutes (16 challenges sent); still listening')]), NOW), 'silent');
+  // A re-enumeration starts a new stretch: the old silent marker does not leak into it.
+  const back = portActivity([info(-30000, 'opened at 115200 baud'), info(-20000, 'link silent: no answer from the board'), info(-5000, 'board restarted, waiting for it to come back'), info(-2000, 'board is back as /dev/ttyACM1')]);
+  assert.equal(back.link, null);
+  assert.equal(connectionState(BENCH, mon, back, NOW), 'connecting');
+  // Port-level states still come first.
+  assert.equal(connectionState(BENCH, { ...PORT, state: 'external' }, silent, NOW), 'busy');
+});
+
 test('the life cycle: plugged in → connecting → online, silent, printing, restarting, flashing, busy, no access, unplugged', () => {
   const opened = (lines) => portActivity([info(-1000, 'opened at 115200 baud'), ...lines]);
   assert.equal(connectionState(BENCH, null, null, NOW), 'unplugged');

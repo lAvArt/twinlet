@@ -172,6 +172,13 @@ const rings = {
   noMarker: [ct(-4000), cr(-2000, 'x')],
   noMarkerOld: [ct(-14000), ct(-12000)],
   history: [cr(-60000, 'old text'), ci(-50000, 'closed'), ci(-12000, 'opened automatically at 115200 baud'), ct(-12000), ct(-10000), cr(-9000, 'ESP-ROM:esp32c6-20220919'), ct(-8000)],
+  linkSilent: [ci(-20000, 'opened automatically at 115200 baud'), ct(-20000), ct(-19000), ct(-18000), ci(-10000, 'link silent: no answer from the board (3 challenges sent; nothing received since the port opened)')],
+  linkSilentThenRx: [ci(-20000, 'opened at 115200 baud'), ci(-10000, 'link silent: no answer from the board (1 challenge sent)'), cr(-100, 'boot')],
+  linkPrinting: [ci(-20000, 'opened at 115200 baud'), cr(-15000, 'temp=1'), ci(-15000, 'link printing: the board prints but has not answered the Twinlet handshake (2 challenges sent)')],
+  linkOnline: [ci(-3000, 'opened at 115200 baud'), cr(-1000, '{"t":"hello","v":1,"uid":"x"}'), ci(-1000, 'link online: the board answered as bench-board')],
+  linkConnecting: [ci(-30000, 'opened at 115200 baud'), ci(-500, 'link connecting: asking the board for the Twinlet handshake (no challenge sent yet)')],
+  linkStopped: [ci(-400000, 'opened at 115200 baud'), ci(-100, 'link silent: stopped asking after 5 minutes (16 challenges sent); still listening')],
+  linkBeforeBack: [ci(-30000, 'opened at 115200 baud'), ci(-20000, 'link silent: no answer from the board'), ci(-2000, 'board is back as /dev/ttyACM1')],
   junk: [null, 5, 'x', { dir: 'rx' }, { dir: 'info', text: 7 }, { ts: 'later', dir: 'rx', text: 'y' }, { ts: NaN, dir: 'tx', text: '{"t":"challenge"}' }],
   empty: [],
 };

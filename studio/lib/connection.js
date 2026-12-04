@@ -5,7 +5,9 @@
 // online, or silent / printing, restarting, flashing, busy, no access, unplugged. Pure: devices, serial ports and
 // the serial lines the daemon sent in, plain objects out. The contract has no per-port handshake state, so it is
 // read from what the port's monitor ring already says: the broker's info markers ("opened…", "board is back",
-// "closed", "no answer from the board…"), the challenges it wrote (tx lines) and what the board printed (rx lines).
+// "closed", and since the serial auto-open work its link markers "link online|printing|silent|connecting: …", which
+// every client reads the same way), the challenges it wrote (tx lines) and what the board printed (rx lines). With a
+// daemon that writes no link markers the state is inferred from the rest, as before.
 //
 // Written in the plain JavaScript the shell plugin's lib/model.js also speaks: the plugin has the same functions
 // with the same results, and tests/plugin/parity-test.mjs feeds both the same fixtures.
@@ -42,6 +44,8 @@ var START_RE = /^(opened\b|board is back\b|reopened\b)/;
 var END_RE = /^(closed\b|released for upload\b|the board has not come back\b|port disconnected$)/;
 var AWAY_RE = /^(board restarted, waiting for it to come back|port disconnected, waiting for it to come back)/;
 var NO_ANSWER_RE = /^no answer from the board\b/;
+var LINK_RE = /^link (connecting|online|printing|silent)\b/;
+var PROBES_RE = /\((\d+) challenges? sent/;
 var CHALLENGE_RE = /^\{\s*"t"\s*:\s*"challenge"/;
 var HELLO_RE = /^\{.*"t"\s*:\s*"hello"/;
 
@@ -50,10 +54,12 @@ var HELLO_RE = /^\{.*"t"\s*:\s*"hello"/;
  *   start: ts of the marker that began it (null when the ring holds no marker, e.g. lines from before a reload)
  *   auto: it was opened automatically · challenges: challenges written · lastRx: ts of the newest received line
  *   hello: the board said hello · noAnswer: the broker gave up asking quickly · away: waiting for the board to
- *   come back · ended: the stretch ended (closed, lent to an upload, did not come back)
+ *   come back · ended: the stretch ended (closed, lent to an upload, did not come back) · link: the daemon's newest
+ *   link marker (connecting, online, printing, silent; null without one) · linkTs: its time · probes: challenges it
+ *   counted in that marker (null when it gave none)
  */
 export function portActivity(lines) {
-  var out = { start: null, auto: false, challenges: 0, firstTs: null, lastRx: null, rx: 0, hello: false, noAnswer: false, away: false, ended: false };
+  var out = { start: null, auto: false, challenges: 0, firstTs: null, lastRx: null, rx: 0, hello: false, noAnswer: false, away: false, ended: false, link: null, linkTs: null, probes: null };
   var list = Array.isArray(lines) ? lines : [];
   var awayOpen = true; // the newest away marker counts only if no start marker came after it
   for (var i = list.length - 1; i >= 0; i--) {
@@ -66,6 +72,13 @@ export function portActivity(lines) {
       if (END_RE.test(text)) { out.ended = out.firstTs === null; break; }
       if (AWAY_RE.test(text)) { if (awayOpen) out.away = true; break; }
       if (NO_ANSWER_RE.test(text)) out.noAnswer = true;
+      var lm = out.link === null ? LINK_RE.exec(text) : null;
+      if (lm) {
+        out.link = lm[1];
+        out.linkTs = ts;
+        var pm = PROBES_RE.exec(text);
+        out.probes = pm ? Number(pm[1]) : /no challenge sent/.test(text) ? 0 : null;
+      }
       continue;
     }
     awayOpen = false;
@@ -120,6 +133,11 @@ export function connectionState(device, port, activity, now) {
   if (!open) return 'plugged';
   var online = device ? device.status === 'online' : port.state === 'device';
   if (online) return 'online';
+  // The daemon's own word, the same for every client. A line received after a "silent" marker is printing.
+  if (act.link) {
+    if (act.link === 'silent' && act.lastRx !== null && act.linkTs !== null && act.lastRx > act.linkTs) return 'printing';
+    return act.link;
+  }
   var t = Number.isFinite(now) ? now : 0;
   if (act.lastRx !== null && t - act.lastRx < SILENT_AFTER_MS) return 'printing';
   if (act.noAnswer || act.challenges >= SILENT_AFTER_CHALLENGES) return 'silent';
