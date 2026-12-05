@@ -537,6 +537,9 @@ async function main() {
   action('drawer.serial', 'view', 'serial', 'act.serial', () => ctx.drawer.open('serial'), 'L');
   action('drawer.sketch', 'view', 'code', 'act.sketch', () => ctx.drawer.open('sketch'), 'E');
   action('drawer.events', 'view', 'events', 'act.events', () => ctx.drawer.open('events'), 'V');
+  action('map.search', 'view', 'search', 'act.place_search', () => ctx.mapChrome.openSearch(), 'Ctrl+F');
+  action('map.home', 'view', 'home', 'act.go_home', () => ctx.mapChrome.goHome(), '0');
+  action('map.set_home', 'view', 'home', 'act.set_home', () => ctx.mapChrome.setHomeHere());
   action('map.fit', 'view', 'fit', 'act.fit', () => ctx.mapChrome.fitAll(), 'A');
   action('map.nav', 'view', 'orbit', 'act.nav_mode', () => ctx.mapChrome.toggleNavMode(), 'O');
   action('map.style', 'view', 'palette', 'act.map_style', () => ctx.mapChrome.cycleStyle(), 'S');
@@ -777,7 +780,8 @@ async function main() {
         }
       },
       fly: () => ctx.fly(),
-      home: () => { const h0 = store.state.map.home; if (h0) map.call('setCamera', { camera: { lat: h0.lat, lon: h0.lon, zoom: h0.zoom ?? 16, pitch: 0, bearing: 0 } }); },
+      home: () => ctx.mapChrome.goHome(),
+      'place-search': () => ctx.mapChrome.openSearch(),
       'zoom-in': () => ctx.mapChrome.zoomBy(1),
       'zoom-out': () => ctx.mapChrome.zoomBy(-1),
       north: () => ctx.mapChrome.north(),
@@ -801,6 +805,9 @@ async function main() {
       down: () => sidebar.move(1),
     }[action];
     if (!run) return;
+    // Ctrl+F is place search on the map; over the device manager or in the drawer (the serial log) it stays the
+    // browser's find.
+    if (action === 'place-search' && (ctx.devmgr?.isOpen() || ev.target?.closest?.('.drawer'))) return;
     // Arrow keys belong to whatever has focus unless it is the page itself.
     if ((action === 'up' || action === 'down') && ev.target !== doc.body) return;
     ev.preventDefault();

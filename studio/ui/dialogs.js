@@ -7,6 +7,7 @@ import { dataFolderFrom, diagnosticsText, userFromPath } from '../lib/diagnostic
 import { rerender } from '../lib/dom.js';
 import { KEYMAP } from '../lib/keys.js';
 import { describeGesture } from '../lib/mapstyle.js';
+import { describeHome, homeLabel, makeHome } from '../lib/place.js';
 import { BRAND, COPYRIGHT, DEMO, DISCLOSURE_HEAD, DISCLOSURE_ROWS, DISCLOSURE_TAIL, EXTRA_PARTY, LICENCE, LIMITS, LINKS, THIRD_PARTY, TRADEMARK } from '../lib/notices.js';
 import { AGENT_COMMAND, CONTRACTS_VERSION, OSM_COPYRIGHT, STUDIO_VERSION, TWINISE_CTA } from '../lib/version.js';
 import { closeX, copyText, externalLink, showDialog } from './common.js';
@@ -341,15 +342,31 @@ export function mountDialogs(ctx) {
       netNote.textContent = netBox.checked ? t('settings.network_on') : t('settings.network_off');
       if (next) ctx.store.state.map.network = !!next.network;
     });
+    // Home: what it is (its label, else its position), Go home, and Make the current view the home. Both go through
+    // the map chrome (ui/mapchrome.js), which names the place in a toast with Undo; the Home button on the map does
+    // the same.
+    const homeText = (home) => (home ? t('settings.home_is', describeHome(home)) : t('settings.home_none'));
+    const homeLine = h('p', { id: 'set-home-label', text: homeText(mapInfo?.home) });
+    const goHomeBtn = h('button', { type: 'button', id: 'set-home-go', text: t('settings.home_go'), disabled: !mapInfo?.home, onclick: async () => {
+      settings.close();
+      await ctx.mapChrome?.goHome();
+    } });
     wrap.appendChild(h('fieldset', {}, h('legend', { text: t('settings.map') }),
-      h('p', { text: mapInfo?.home ? t('settings.home_is', mapInfo.home.label || `${mapInfo.home.lat.toFixed(4)}, ${mapInfo.home.lon.toFixed(4)}`) : t('settings.home_none') }),
-      h('button', { type: 'button', text: t('settings.home_set'), onclick: async () => {
-        try {
-          const cam = await ctx.map.call('getCamera');
-          await ctx.rpc.call('map.set_home', { home: { lat: cam.lat, lon: cam.lon, zoom: cam.zoom ?? 16 } });
-          ctx.toaster.toast({ title: t('settings.home_saved') });
-        } catch (err) { ctx.toaster.error(err); }
-      } }),
+      homeLine,
+      h('div', { class: 'field-row' }, goHomeBtn,
+        h('button', { type: 'button', id: 'set-home-here', text: t('settings.home_set'), onclick: async () => {
+          try {
+            let home = null;
+            if (ctx.mapChrome?.setHomeHere) home = await ctx.mapChrome.setHomeHere();
+            else {
+              const cam = await ctx.map.call('getCamera');
+              home = makeHome(cam, homeLabel(cam, { areas: ctx.store.state.map?.areas || [] }));
+              await ctx.rpc.call('map.set_home', { home });
+              ctx.toaster.toast({ title: t('mapui.home_set', describeHome(home)) });
+            }
+            if (home) { homeLine.textContent = homeText(home); goHomeBtn.disabled = false; }
+          } catch (err) { ctx.toaster.error(err); }
+        } })),
       h('label', { class: 'field-row', for: 'set-network' }, netBox, h('span', { text: t('settings.network_label') })),
       netNote));
 

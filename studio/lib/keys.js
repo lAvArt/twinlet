@@ -17,6 +17,7 @@ export const KEYMAP = [
   { keys: 'D', action: 'devices', label: 'keys.devices' },
   { keys: 'F', action: 'fly', label: 'keys.fly' },
   { keys: '0', action: 'home', label: 'keys.home' },
+  { keys: 'Ctrl+F', action: 'place-search', label: 'keys.place_search' },
   { keys: '+ −', action: 'zoom', label: 'keys.zoom' },
   { keys: 'O', action: 'nav-mode', label: 'keys.nav_mode' },
   { keys: 'Space', action: 'nav-hold', label: 'keys.nav_space' },
@@ -70,6 +71,7 @@ export function actionFor(e, ctx = {}) {
     if (k === 'b') return 'compile';
     if (k === 'u') return 'flash';
     if (k === 'm' && !e.shiftKey) return 'mark';
+    if (k === 'f' && !e.shiftKey) return 'place-search';
     if (k === 'z') return ctx.typing ? null : e.shiftKey ? 'redo' : 'undo';
     return null;
   }

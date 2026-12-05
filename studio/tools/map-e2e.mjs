@@ -145,15 +145,15 @@ try {
   const emptyShown = await b.waitFor(`!document.getElementById('map-empty').hidden && !!document.getElementById('map-load-demo')`, 3000);
   const navHidden = await b.evaluate(`getComputedStyle(document.querySelector('.map-toolbar')).display === 'none'`);
   check('no area yet: the map explains itself and offers Search a place and Load the demo (navigation hidden)', emptyShown && navHidden);
-  const offlineNote = await b.evaluate(`!!document.querySelector('#map-empty .me-offline') && document.getElementById('map-load-demo').classList.contains('primary')`);
+  const offlineNote = await b.evaluate(`!!document.querySelector('#map-empty .ps-offline') && document.getElementById('map-load-demo').classList.contains('primary')`);
   check('offline: the note says why, and the bundled demo becomes the main action', offlineNote);
   await b.shot(join(out, 'map-01-empty.png'));
   await b.evaluate(`(() => { const i = document.getElementById('map-search'); i.value = 'Newcastle'; i.form.requestSubmit(); })()`);
   await b.waitFor(`!document.querySelector('#map-empty button[type=submit]').disabled`, 4000);
   const searched = await b.evaluate(`window.__twinlet.rpc.log.some((e) => e.method === 'map.search' && e.params.query === 'Newcastle')`);
-  const answered = await b.evaluate(`!!document.querySelector('#map-empty .me-results, #map-empty .me-error, #map-empty [role=status]')`);
+  const answered = await b.evaluate(`!!document.querySelector('#map-empty .ps-result, #map-empty .ps-error, #map-empty .ps-live p')`);
   check('Search a place asks map.search and shows the places or the reason it could not', searched && answered,
-    await b.evaluate(`(document.querySelector('#map-empty .me-results, #map-empty .me-error, #map-empty [role=status]')||{}).textContent || ''`));
+    await b.evaluate(`(document.querySelector('#map-empty .ps-result, #map-empty .ps-error, #map-empty .ps-live p')||{}).textContent || ''`));
   await b.click('#map-load-demo');
   await sleep(500);
   check('Load the demo asks workspace.import for the bundled demo (merge)', await b.evaluate(`window.__twinlet.rpc.log.some((e) => e.method === 'workspace.import' && e.params.path === 'demo' && e.params.mode === 'merge')`));
@@ -354,8 +354,8 @@ try {
   await mc(`setNavMode('pan', false)`);
   await blur(b);
   const toolbarOrder = await b.evaluate(`[...document.querySelectorAll('.map-toolbar .mc-btn')].map((x) => x.id).join(' ')`);
-  check('the toolbar starts with Pan | Orbit and has the orbit pad beside compass, 2D/3D and fit',
-    /^map-nav-pan map-nav-orbit map-zoom-in map-zoom-out map-north map-tilt map-fit map-turn-left map-turn-right map-tilt-up map-tilt-down map-layers/.test(toolbarOrder), toolbarOrder);
+  check('the toolbar starts with Pan | Orbit, then zoom and Home (with its menu), and has the orbit pad beside compass, 2D/3D and fit',
+    /^map-nav-pan map-nav-orbit map-zoom-in map-zoom-out map-home map-home-menu map-north map-tilt map-fit map-turn-left map-turn-right map-tilt-up map-tilt-down map-layers/.test(toolbarOrder), toolbarOrder);
   const tips = await b.evaluate(`[document.getElementById('map-nav-pan').dataset.tip, document.getElementById('map-nav-orbit').dataset.tip, document.getElementById('map-turn-left').dataset.tip]`);
   check('the mode tooltips name the shortcuts (O, Shift, Space; Shift+arrows on the pad)', tips[0].includes('Shift') && tips[0].includes('Space') && tips[0].endsWith('O') && tips[2].includes('Shift+'), JSON.stringify(tips));
   let c0 = await reset();

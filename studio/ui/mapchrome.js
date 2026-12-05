@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Twinise and LAS Leicester Ltd
 // SPDX-License-Identifier: MIT
 
-// Everything the studio lays over the map: the toolbar (Pan | Orbit, zoom, compass / reset north, 2D-3D tilt, fit
-// all, the orbit pad, layers and map style), the scale bar, the legend, the first-use hint, and the map's empty,
-// offline and error states. Navigation itself (drags, wheel, touchpad, touch, keys on the focused map) is the view's
+// Everything the studio lays over the map: the toolbar (Pan | Orbit, zoom, Home and its menu, compass / reset north,
+// 2D-3D tilt, fit all, the orbit pad, layers and map style), place search (top left; ui/placesearch.js), the scale
+// bar, the legend, the first-use hint, and the map's empty, offline and error states. Navigation itself (drags, wheel, touchpad, touch, keys on the focused map) is the view's
 // (studio/map/nav.js); this file keeps the person's choices (twinlet.nav) and hands them over through view.ext.nav.
 // It drives the view only through contracts/viewer/bridge.json (setCamera, getCamera, fit, setOptions, setTheme),
 // so it works the same over the 3D view and the plan view; layer visibility uses the view's optional `ext`
@@ -12,8 +12,10 @@
 // every live Omarchy theme change. Preferences are remembered in localStorage (per browser profile).
 
 import { NAV_PREFS_KEY, PRESETS, needleRotation, nextPreset, presetTheme, readNavPrefs, readPrefs, scaleBar, tiltCamera } from '../lib/mapstyle.js';
+import { describeHome, formatLatLon, homeLabel, makeHome, shortLabel, shouldAutoHome } from '../lib/place.js';
 import { normalizeTheme } from '../lib/theme.js';
 import { icon as setIcon } from './icons.js';
+import { createPlaceSearch } from './placesearch.js';
 
 const PREFS_KEY = 'twinlet.map';
 // The first-use hint stays this long after the map was first used, saying what the input was taken for.
@@ -61,6 +63,17 @@ export function mountMapChrome(ctx) {
   const btnNorth = button('map-north', t('mapui.north'), 'N', needle, () => north());
   const btnTilt = button('map-tilt', t('mapui.tilt'), 'T', tiltLabel, () => tilt(), { 'aria-pressed': 'false' });
   const btnFit = button('map-fit', t('mapui.fit'), 'A', icon(ICONS.fit), () => fitAll());
+  // Home: the button goes there (or, with none yet, opens its menu); the chevron opens the menu (what home is, Go
+  // home, Set home to this view). The button says whether there is a home.
+  const btnHome = button('map-home', t('mapui.home_go'), '0', icon('home'), () => goHome());
+  const btnHomeMenu = h('button', { type: 'button', id: 'map-home-menu', class: 'mc-btn mc-chev', 'aria-label': t('mapui.home_menu'), 'data-tip': t('mapui.home_menu'),
+    'aria-expanded': 'false', 'aria-controls': 'map-home-panel', 'aria-haspopup': 'true', onclick: () => toggleHomePanel() }, icon('chevronDown'));
+  const homeLabelEl = h('p', { id: 'map-home-label', class: 'mc-home-label' });
+  const homeNoteEl = h('p', { id: 'map-home-note', class: 'hint' });
+  const btnGoHome = h('button', { type: 'button', id: 'map-home-go', class: 'small', text: t('mapui.home_go'), onclick: () => { toggleHomePanel(false); goHome(); btnHome.focus(); } });
+  const btnSetHome = h('button', { type: 'button', id: 'map-home-set', class: 'small', text: t('mapui.home_set_here'), onclick: () => { toggleHomePanel(false); setHomeHere(); btnHome.focus(); } });
+  const homePanel = h('div', { id: 'map-home-panel', class: 'mc-panel mc-home-panel', role: 'group', 'aria-label': t('mapui.home'), hidden: true },
+    h('div', { class: 'mc-panel-title', text: t('mapui.home') }), homeLabelEl, homeNoteEl, h('div', { class: 'mc-home-acts' }, btnGoHome, btnSetHome));
   const btnLayers = button('map-layers', t('mapui.layers'), null, icon(ICONS.layers), () => togglePanel(), { 'aria-expanded': 'false', 'aria-controls': 'map-layers-panel', 'aria-haspopup': 'true' });
   // The legend is a labelled button at the bottom left that opens a popover (closed by default, remembered).
   const btnLegend = h('button', { type: 'button', id: 'map-legend-btn', class: 'legend-btn', 'aria-expanded': 'false', 'aria-controls': 'map-legend', 'aria-keyshortcuts': 'G', title: `${t('mapui.legend')} (G)`, onclick: () => toggleLegend() },
@@ -109,10 +122,12 @@ export function mountMapChrome(ctx) {
   const toolbar = h('div', { class: 'map-toolbar', role: 'toolbar', 'aria-label': t('mapui.toolbar'), 'data-map-obstacle': '' },
     modeGroup,
     h('div', { class: 'mc-group' }, btnIn, btnOut),
+    h('div', { class: 'mc-group mc-home' }, btnHome, btnHomeMenu),
     h('div', { class: 'mc-group' }, btnNorth, btnTilt, btnFit),
     pad,
     h('div', { class: 'mc-group' }, btnLayers),
-    panel);
+    panel,
+    homePanel);
 
   // ---------- scale bar ----------
   const scaleLine = h('span', { class: 'mc-scale-line' });
@@ -184,7 +199,9 @@ export function mountMapChrome(ctx) {
   }
 
   const empty = h('section', { id: 'map-empty', class: 'map-empty', hidden: true, 'aria-labelledby': 'map-empty-title' });
-  let search = { query: '', busy: false, results: null, error: null, fetching: null };
+  // Place search: one component, over the map (top left) or, while the map is empty, inside the empty state.
+  const placeSearch = createPlaceSearch(ctx, { downloaded: (r, res, before) => downloaded(r, res, before), used: () => dismissHint() });
+  const topLeft = h('div', { class: 'map-topleft' }, placeSearch.el, planNote);
 
   function renderEmpty() {
     const st = store.state;
@@ -194,59 +211,101 @@ export function mountMapChrome(ctx) {
     empty.hidden = !noAreas || firstRunShown || st.conn !== 'open';
     const compact = placed || st.contexts.size > 0;
     stage.classList.toggle('map-is-empty', !empty.hidden && !compact);
-    if (empty.hidden) return;
+    if (empty.hidden) {
+      if (placeSearch.el.parentNode !== topLeft) topLeft.insertBefore(placeSearch.el, topLeft.firstChild);
+      placeSearch.setPlacement('map');
+      return;
+    }
     empty.classList.toggle('compact', compact);
-    ctx.clear(empty);
     const network = st.map?.network !== false;
+    const hadFocus = placeSearch.el.contains(ctx.doc.activeElement) ? ctx.doc.activeElement : null;
+    ctx.clear(empty);
     empty.appendChild(h('div', { class: 'me-art', 'aria-hidden': 'true' }, ...[0, 1, 2, 3, 4].map((i) => h('span', { class: `me-block b${i}` }))));
     const body = h('div', { class: 'me-body' },
       h('h2', { id: 'map-empty-title', text: t('mapui.empty_title') }),
       h('p', { text: t('mapui.empty_body') }));
-    if (!network) body.appendChild(h('p', { class: 'me-offline', role: 'note' }, t('mapui.offline'), ' ',
-      h('button', { type: 'button', class: 'link', text: t('mapui.open_settings'), onclick: () => ctx.el('btn-settings').click() })));
-    const form = h('form', { class: 'me-search', role: 'search', onsubmit: (ev) => { ev.preventDefault(); runSearch(input.value); } });
-    const input = h('input', { type: 'search', id: 'map-search', autocomplete: 'off', spellcheck: 'false', minlength: 2, maxlength: 120, value: search.query, placeholder: t('mapui.search_placeholder'), 'aria-label': t('mapui.search_label') });
-    // Offline, the bundled demo is the thing that works: it becomes the main action.
-    form.append(input, h('button', { type: 'submit', class: network ? 'primary' : '', disabled: search.busy, text: search.busy ? t('mapui.searching') : t('mapui.search') }));
+    // Offline, the bundled demo is the thing that works: it becomes the main action (the search says how to turn
+    // internet features on).
     const demo = h('button', { type: 'button', id: 'map-load-demo', class: network ? '' : 'primary', text: t('mapui.load_demo'), onclick: () => (ctx.workspace ? ctx.workspace.loadDemo() : loadDemo()) });
-    body.append(form, h('div', { class: 'me-or' }, h('span', { class: 'muted', text: t('mapui.or') }), demo));
-    if (search.error) body.appendChild(h('p', { class: 'me-error', role: 'alert' }, search.error,
-      search.errorCode === 'NETWORK_DISABLED' ? h('button', { type: 'button', class: 'link', text: ` ${t('mapui.open_settings')}`, onclick: () => ctx.el('btn-settings').click() }) : null));
-    if (search.results) {
-      if (!search.results.length) body.appendChild(h('p', { class: 'muted', role: 'status', text: t('mapui.no_results', search.query) }));
-      else body.appendChild(h('ul', { class: 'me-results', 'aria-label': t('mapui.results') }, search.results.map((r, i) => h('li', {},
-        h('span', { class: 'me-place', text: r.label }),
-        h('button', { type: 'button', class: i === 0 ? 'primary small' : 'small', disabled: !!search.fetching, text: search.fetching === r.label ? t('mapui.downloading') : t('mapui.download_here'), onclick: () => fetchArea(r) })))));
-    }
+    body.append(placeSearch.el, h('div', { class: 'me-or' }, h('span', { class: 'muted', text: t('mapui.or') }), demo));
     body.appendChild(h('p', { class: 'hint', text: t('mapui.empty_note') }));
     empty.appendChild(body);
+    placeSearch.setPlacement('empty');
+    placeSearch.render();
+    if (hadFocus && ctx.doc.activeElement !== hadFocus) hadFocus.focus?.();
   }
 
-  async function runSearch(q) {
-    search = { ...search, query: q.trim(), busy: true, error: null, errorCode: null, results: null };
-    renderEmpty();
-    try {
-      const r = await ctx.rpc.call('map.search', { query: search.query, limit: 3 });
-      search = { ...search, busy: false, results: r?.results || [] };
-    } catch (err) {
-      search = { ...search, busy: false, error: err?.data?.message || err?.message || String(err), errorCode: err?.data?.code || err?.code || null };
-    }
-    renderEmpty();
-    ctx.el('map-search')?.focus();
+  // ---------- home ----------
+  const homeNow = () => store.state.map?.home || null;
+  function paintHome() {
+    const home = homeNow();
+    const words = describeHome(home);
+    btnHome.classList.toggle('no-home', !home);
+    btnHome.setAttribute('aria-label', home ? t('mapui.home_go_to', words) : t('mapui.home_none_tip'));
+    btnHome.dataset.tip = `${home ? t('mapui.home_go_to', words) : t('mapui.home_none_tip')}  0`;
+    homeLabelEl.textContent = home ? words : t('mapui.home_none');
+    homeNoteEl.textContent = home ? (home.label ? formatLatLon(home.lat, home.lon) : '') : t('mapui.home_none_hint');
+    homeNoteEl.hidden = !homeNoteEl.textContent;
+    btnGoHome.disabled = !home;
+    btnSetHome.className = home ? 'small' : 'small primary';
   }
-
-  async function fetchArea(r) {
-    search = { ...search, fetching: r.label };
-    renderEmpty();
+  function toggleHomePanel(force) {
+    const open = typeof force === 'boolean' ? force : homePanel.hidden;
+    if (open) { togglePanel(false); paintHome(); homePanel.style.top = `${btnHome.parentNode?.offsetTop ?? 0}px`; }
+    homePanel.hidden = !open;
+    btnHomeMenu.setAttribute('aria-expanded', String(open));
+    if (open) (btnGoHome.disabled ? btnSetHome : btnGoHome).focus();
+  }
+  homePanel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); toggleHomePanel(false); btnHomeMenu.focus(); } });
+  /** Fly to the saved home; with none yet, the menu opens and says so. */
+  async function goHome() {
+    dismissHint();
+    const home = homeNow();
+    if (!home) { toggleHomePanel(true); return false; }
+    await map.call('setCamera', { camera: { lat: home.lat, lon: home.lon, zoom: home.zoom ?? 16, pitch: 0, bearing: 0 } }).catch(() => {});
+    ctx.toaster.announce?.(t('mapui.went_home', describeHome(home)));
+    return true;
+  }
+  /** Save a home, say where it is, and offer Undo when there was one before (map.set_home cannot clear a home). */
+  async function saveHome(home, { title, message = '', undo = true } = {}) {
+    const prev = homeNow();
     try {
-      const res = await ctx.approvals.act('map.fetch_area', { center: { lat: r.lat, lon: r.lon }, radius_m: 400, name: r.label.slice(0, 80) });
-      await ctx.refresh.map();
-      if (res?.area?.id) map.call('fit', { area_id: res.area.id }).catch(() => {});
-      search = { query: '', busy: false, results: null, error: null, fetching: null };
+      await ctx.rpc.call('map.set_home', { home });
     } catch (err) {
-      search = { ...search, fetching: null, error: err?.data?.message || err?.message || String(err), errorCode: err?.data?.code || null };
+      ctx.toaster.error(err);
+      return null;
     }
-    renderEmpty();
+    store.update(['map:home'], (s) => { s.map = { ...s.map, home }; });
+    ctx.toaster.toast({ title: title || t('mapui.home_set', describeHome(home)), message, key: 'map-home',
+      action: undo && prev ? { label: t('mapui.undo'), run: () => restoreHome(prev) } : null });
+    return home;
+  }
+  async function restoreHome(prev) {
+    try {
+      await ctx.rpc.call('map.set_home', { home: prev });
+      store.update(['map:home'], (s) => { s.map = { ...s.map, home: prev }; });
+      ctx.toaster.toast({ title: t('mapui.home_restored', describeHome(prev)), key: 'map-home' });
+    } catch (err) { ctx.toaster.error(err); }
+  }
+  /** Home = the view now: named after the downloaded area it is in, else its position (no network is asked). */
+  async function setHomeHere() {
+    const c = await cam();
+    return saveHome(makeHome(c, homeLabel(c, { areas: store.state.map?.areas || [] })));
+  }
+  /** Home = a found place, with its name. */
+  const setHomeTo = (place) => saveHome(makeHome({ lat: place.lat, lon: place.lon, zoom: place.zoom ?? 16 }, homeLabel(place, { label: place.label })));
+  // After a download: the first area becomes home when there is none yet, and the toast says so.
+  async function downloaded(r, res, before) {
+    const name = shortLabel(r.label) || res?.area?.name || '';
+    if (shouldAutoHome(before)) {
+      const done = await saveHome(makeHome({ lat: r.lat, lon: r.lon, zoom: 16 }, name), { title: t('mapui.downloaded_home', name), message: t('mapui.downloaded_home_note'), undo: false });
+      if (done) return;
+    }
+    ctx.toaster.toast({ title: t('mapui.downloaded', name) });
+  }
+  function openSearch() {
+    dismissHint();
+    placeSearch.open();
   }
 
   async function loadDemo() {
@@ -262,7 +321,7 @@ export function mountMapChrome(ctx) {
   }
 
   const foot = h('div', { class: 'map-foot', 'data-map-obstacle': '' }, btnLegend, scale, legend);
-  stage.append(toolbar, foot, hint, planNote, errorBar, empty);
+  stage.append(toolbar, foot, hint, topLeft, errorBar, empty);
 
   // ---------- navigation ----------
   const effectiveMode = () => (canOrbit ? (spaceHeld ? (nav.mode === 'orbit' ? 'pan' : 'orbit') : nav.mode) : 'pan');
@@ -383,6 +442,7 @@ export function mountMapChrome(ctx) {
   legend.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); toggleLegend(false); btnLegend.focus(); } });
   function togglePanel(force) {
     const open = typeof force === 'boolean' ? force : panel.hidden;
+    if (open && !homePanel.hidden) toggleHomePanel(false);
     panel.hidden = !open;
     btnLayers.setAttribute('aria-expanded', String(open));
     if (open) panel.querySelector('input')?.focus();
@@ -390,6 +450,7 @@ export function mountMapChrome(ctx) {
   panel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); togglePanel(false); btnLayers.focus(); } });
   ctx.doc.addEventListener('pointerdown', (ev) => {
     if (!panel.hidden && !toolbar.contains(ev.target)) togglePanel(false);
+    if (!homePanel.hidden && !homePanel.contains(ev.target) && ev.target !== btnHomeMenu && !btnHomeMenu.contains(ev.target)) toggleHomePanel(false);
   });
 
   // ---------- camera-driven parts ----------
@@ -418,6 +479,8 @@ export function mountMapChrome(ctx) {
       setStyle(prefs.style);
     }
     if (changes.some((c) => ['map:areas', 'devices', 'contexts', 'status'].includes(c))) renderEmpty();
+    if (changes.some((c) => c === 'map:areas' || c === 'map:home' || c === 'lang')) paintHome();
+    if (changes.includes('map:areas')) placeSearch.render();
   });
   // conn changes do not go through the store's change list: poll it cheaply via the rpc state hook.
   const onState = ctx.rpc.onState;
@@ -428,6 +491,7 @@ export function mountMapChrome(ctx) {
   toggleLegend(prefs.legend);
   setStyle(prefs.style);
   renderEmpty();
+  paintHome();
 
   return {
     presets: () => [...PRESETS],
@@ -446,6 +510,14 @@ export function mountMapChrome(ctx) {
     fitAll,
     renderEmpty,
     dismissHint,
+    openSearch,
+    placeSearch,
+    goHome,
+    setHomeHere,
+    setHomeTo,
+    saveHome,
+    toggleHomePanel,
+    home: homeNow,
     navMode: () => nav.mode,
     effectiveMode,
     setNavMode,

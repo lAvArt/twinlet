@@ -22,16 +22,19 @@ export function createToaster(ctx) {
   const live = ctx.el('live');
   // `key`: a newer toast with the same key replaces the one still showing (a board that is plugged in and then
   // connects says so once, in its latest words).
-  function toast({ title, message = '', hint = '', code = '', kind = 'info', ms = 6000, key = '' }) {
+  // `action`: one button on the toast ({ label, run }, e.g. Undo); choosing it runs it and closes the toast. A toast
+  // with an action stays a little longer, so there is time to reach it.
+  function toast({ title, message = '', hint = '', code = '', kind = 'info', ms = 6000, key = '', action = null }) {
     if (key) for (const old of [...host.children]) if (old.dataset?.key === key) old.remove();
     const node = h('div', { class: ['toast', kind === 'error' && 'error'], role: kind === 'error' ? 'alert' : 'status', dataset: key ? { key } : {} },
       h('strong', { text: title }),
       message ? h('div', { text: message }) : null,
       hint ? h('div', { class: 'muted', text: hint }) : null,
-      code ? h('div', { class: 'details', text: ctx.t('error.details', code) }) : null);
+      code ? h('div', { class: 'details', text: ctx.t('error.details', code) }) : null,
+      action ? h('div', { class: 'toast-actions' }, h('button', { type: 'button', class: 'small', text: action.label, onclick: () => { node.remove(); action.run(); } })) : null);
     host.appendChild(node);
     while (host.children.length > 4) host.removeChild(host.firstChild);
-    setTimeout(() => node.remove(), kind === 'error' ? ms * 2 : ms);
+    setTimeout(() => node.remove(), (kind === 'error' ? ms * 2 : ms) + (action ? 4000 : 0));
   }
   return {
     toast,

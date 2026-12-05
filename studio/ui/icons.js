@@ -58,6 +58,8 @@ export const PATHS = {
   turnRight: ['M2 11a5 5 0 0 1 10 0', 'M9.8 9 12 11.2 14.2 9'],
   tiltUp: ['M1.5 13.5h13l-3-3.5h-7z', 'M8 8V2', 'M5.8 4.2 8 2l2.2 2.2'],
   tiltDown: ['M1.5 13.5h13l-3-3.5h-7z', 'M8 2v6', 'M5.8 5.8 8 8l2.2-2.2'],
+  // The map's home position (toolbar Home button, its menu, the palette).
+  home: ['M2 7.5 8 2.5l6 5', 'M3.75 6.25v7.25h3v-4h2.5v4h3V6.25'],
 };
 
 /** An icon as an SVG element; `s` is ctx.s (SVG builder bound to the document). */

@@ -358,6 +358,53 @@ html, body { overscroll-behavior: none; }
 .map-heat-legend .hl-name { font-weight: 600; margin-inline-end: 4px; }
 .map-heat-legend .hl-ramp { width: 90px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--ok), var(--warn), var(--bad)); }
 .heat-tools .mc-btn.on { color: var(--accent); }
+/* Home on the toolbar: the house goes home; the chevron under it opens the Home menu. Without a home the house is
+   dimmed and opens the menu instead. */
+/* an open menu's button shows no tooltip over the menu it opened */
+.mc-btn[aria-expanded="true"][data-tip]::after { display: none; }
+.mc-btn.mc-chev { height: 1rem; }
+.mc-btn.mc-chev .ico { width: 12px; height: 12px; }
+.mc-btn.no-home .ico { opacity: .5; }
+.mc-home-panel { width: 16rem; }
+.mc-home-label { margin: 0; font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+.mc-home-panel .hint { margin: 0; }
+.mc-home-panel .hint[hidden] { display: none; }
+.mc-home-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* Place search (ui/placesearch.js): top left over the map, clear of the toolbar (right), the legend and scale
+   (bottom left) and the banners (top centre); inside the empty map it is shown open, without its own frame. */
+.map-topleft { position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2);
+  max-width: calc(100% - 6rem); pointer-events: none; }
+.map-topleft > * { pointer-events: auto; }
+.map-topleft .map-note { position: static; }
+.place-search [hidden] { display: none !important; }
+.place-search:not(.inline) { display: flex; align-items: flex-start; background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius-p); box-shadow: var(--shadow); }
+.place-search:not(.inline) .ps-toggle { border-radius: var(--radius-p); }
+.place-search.open:not(.inline) .ps-toggle { color: var(--accent); background: var(--sel); border-radius: var(--radius-p) 0 0 var(--radius-p); }
+.place-search .ps-toggle[data-tip]:hover::after, .place-search .ps-toggle[data-tip]:focus-visible::after { right: auto; left: calc(100% + 8px); }
+.place-search.open .ps-toggle[data-tip]::after { display: none; }
+.ps-panel { width: min(26rem, calc(100vw - 9rem)); padding: var(--sp-2); display: grid; gap: 6px; }
+.place-search.inline .ps-panel { width: auto; padding: 0; }
+.ps-form { display: flex; gap: 6px; }
+.ps-form input { flex: 1; min-width: 0; min-height: 32px; }
+.ps-form button { min-height: 32px; }
+.ps-close { width: 32px; padding: 0; display: grid; place-items: center; }
+.ps-live { display: grid; gap: 4px; }
+.ps-live:empty { display: none; }
+.ps-live p { margin: 0; font-size: var(--fs-sm); }
+.ps-busy { color: var(--muted); }
+.ps-error { color: var(--bad-text, var(--bad)); }
+.ps-offline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-inline-start: 2px solid var(--warn); background: var(--surface); font-size: var(--fs-sm); }
+.ps-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ps-result { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.ps-result:hover { background: var(--hover); }
+.ps-result.current { border-color: var(--accent); }
+.ps-text { flex: 1; min-width: 0; display: grid; }
+.ps-name, .ps-rest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-name { font-size: var(--fs-sm); font-weight: 600; }
+.ps-rest { font-size: var(--fs-xs); color: var(--muted); }
+.ps-acts { display: flex; gap: 4px; flex: none; }
+.ps-size { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--muted); }
+.ps-size select { min-height: var(--ctl-sm); font-size: var(--fs-xs); }
 .heat-panel { width: 15rem; }
 
 /* ---- inspector: a task panel (header, now, primary actions, tabs, danger zone) ---- */
@@ -637,15 +684,8 @@ body.drawer-closed #drawer-max { display: none; }
 .me-body { max-width: 440px; display: grid; gap: 10px; }
 .me-body h2 { margin: 0; font-size: var(--fs-xl); }
 .me-body p { margin: 0; }
-.me-search { display: flex; gap: 6px; }
-.me-search input { flex: 1; min-width: 0; min-height: 32px; }
-.me-search button, .me-or button { min-height: 32px; }
+.me-or button { min-height: 32px; }
 .me-or { display: flex; align-items: center; gap: 10px; }
-.me-offline { padding: 6px 10px; border-inline-start: 2px solid var(--warn); background: var(--surface); font-size: var(--fs-sm); }
-.me-error { color: var(--bad-text, var(--bad)); font-size: var(--fs-sm); }
-.me-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.me-results li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.me-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 /* A few extruded blocks drawn in CSS: what the map will look like once there is an area. */
 .me-art { position: relative; width: 150px; height: 150px; flex: none; transform: rotateX(55deg) rotateZ(-35deg); transform-style: preserve-3d; }
 .me-art::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); background:
@@ -662,7 +702,7 @@ body.drawer-closed #drawer-max { display: none; }
 .map-empty.compact .me-art { display: none; }
 .map-empty.compact .me-body { max-width: none; gap: 8px; }
 .map-empty.compact .me-body h2 { font-size: var(--fs-lg); }
-html.snapshot .map-toolbar, html.snapshot .map-scale, html.snapshot .map-legend, html.snapshot .map-firsthint, html.snapshot .map-note,
+html.snapshot .map-toolbar, html.snapshot .map-topleft, html.snapshot .map-scale, html.snapshot .map-legend, html.snapshot .map-firsthint, html.snapshot .map-note,
 html.snapshot .map-banner, html.snapshot .map-empty { display: none !important; }
 @media (max-width: 1300px) { .me-art { display: none; } }
 /* Nothing to navigate yet: the card alone. */
@@ -869,6 +909,7 @@ table.disclosure th, table.disclosure td { border: 1px solid var(--line); paddin
 .toast.error { border-color: var(--bad); }
 .toast strong { display: block; }
 .toast .details { color: var(--muted); font-size: var(--fs-xs); font-family: var(--mono); }
+.toast-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .toast { animation: toast-in 180ms ease-out; }
