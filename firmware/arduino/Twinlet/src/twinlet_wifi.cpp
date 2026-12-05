@@ -68,7 +68,11 @@ static bool wifiFind(const char* name, IPAddress* ip, uint16_t* port) {
   if (!mdns) mdns = MDNS.begin(Twinlet.uid());
   int n = mdns ? MDNS.queryService("twinlet", "tcp") : 0;
   for (int i = 0; i < n; i++) {
+#if defined(ARDUINO_ARCH_ESP32)
+    // ESP32 can read the TXT record, so a board only pairs with the host it was built for. The ESP8266 mDNS library
+    // has no TXT lookup: there it takes the first Twinlet host it finds (pairing is still signed with the device key).
     if (name && *name && !(MDNS.hasTxt(i, "host") && MDNS.txt(i, "host") == name)) continue;
+#endif
 #if defined(ARDUINO_ARCH_ESP32)
     *ip = MDNS.address(i);
 #else
