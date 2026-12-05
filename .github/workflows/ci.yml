@@ -29,8 +29,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Studio and plugin unit tests
         run: |
-          node --test studio/test/
-          node --test studio/map/test/
+          node --test studio/test/*.test.js studio/map/test/*.test.mjs
           node tests/plugin/model-test.js
       - name: Firmware library host tests
         run: firmware/arduino/tests/host/run.sh
