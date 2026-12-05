@@ -40,8 +40,16 @@ echo "== sim conformance against the daemon's device listener 127.0.0.1:$port"
 echo "== MCP conformance, every tool"
 "$py" "$e2e_repo/tests/e2e/mcp_conformance.py" "$TWINLET_BIN_RESOLVED" || status=1
 # studio_open asked for a window: the guard recorded it instead of opening one.
+# With a Chromium-family browser installed the window is an app window; on a machine without one the daemon
+# correctly falls back to xdg-open with the same address, which is what a bare CI runner gets.
+have_browser=0
+for b in chromium chromium-browser google-chrome google-chrome-stable brave-browser; do
+  command -v "$b" >/dev/null 2>&1 && have_browser=1
+done
 if grep -q -- "--app=http://127.0.0.1:.*view=about" "$SANDBOX/opened-windows.log" 2>/dev/null; then
   echo "PASS  studio_open built the app-window command (recorded, not opened): $(grep -o -- '--class=[a-z-]*' "$SANDBOX/opened-windows.log" | head -1)"
+elif [ "$have_browser" = 0 ] && grep -q "^xdg-open http://127.0.0.1:.*view=about" "$SANDBOX/opened-windows.log" 2>/dev/null; then
+  echo "PASS  studio_open fell back to xdg-open (no Chromium-family browser on this machine; recorded, not opened)"
 else
   echo "FAIL  studio_open launched nothing recognisable: $(cat "$SANDBOX/opened-windows.log" 2>/dev/null)"; status=1
 fi
