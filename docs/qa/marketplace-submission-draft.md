@@ -1,4 +1,4 @@
-# Marketplace submission — DRAFT, not submitted
+# Marketplace submission — SUBMITTED 2026-12-06 as omacom/omarchy-plugin-marketplace#17059
 
 Needs the owner's explicit approval of this exact text before anyone opens the issue (07-work-packages.md,
 "Publication"). Prerequisites first: the name/trademark check (CR6, decision 9), the public repository, a published
@@ -44,7 +44,7 @@ the studio or a desktop notification; agents cannot approve their own requests.
 
 Tested in an isolated HOME on Omarchy 4.0.0.alpha: `omarchy plugin validate` on a clean export; install, bootstrap,
 daemon, simulated devices, studio and the MCP journey (docs/qa/REPORT.md). A fresh install from this GitHub repository
-and its published release is verified after publishing. Ready-made runtime for x86_64 only; aarch64 builds from source.
+and its published v0.1.0 release (clone, `omarchy plugin validate`, Set up, checksum, install) was verified in an isolated HOME. Ready-made runtime for x86_64 only; aarch64 builds from source.
 Real hardware so far: an ESP32-C6 flashed over USB and read in the serial monitor; ESP32, ESP8266 and AVR templates are
 compile-checked in CI. Removal: `omarchy plugin remove` stops the daemon; the README lists the three folders and the
 launcher to delete.
