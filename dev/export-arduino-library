@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Twinise and LAS Leicester Ltd
+# SPDX-License-Identifier: MIT
+#
+# Writes the Arduino Library Manager layout of the Twinlet library into a directory:
+#   dev/export-arduino-library <target-dir>
+# The library is firmware/arduino/Twinlet (the copy embedded in the twinlet binary, which stays the source of
+# truth); the Library Manager needs it at the root of its own repository, with the repository-level files
+# (LICENSE, keywords.txt, CI) around it. The target's .git, if any, is left alone, so the usual flow is:
+#   git clone https://github.com/lAvArt/twinlet-arduino /tmp/lib && dev/export-arduino-library /tmp/lib
+#   (review `git diff`, bump `version` in firmware/arduino/Twinlet/library.properties first for a release)
+set -Eeu -o pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+src="$here/firmware/arduino/Twinlet"
+extra="$here/dev/arduino-library"
+dst="${1:?usage: dev/export-arduino-library <target-dir>}"
+mkdir -p "$dst/.github/workflows"
+rm -rf "$dst/src" "$dst/examples"
+cp -r "$src/src" "$src/examples" "$dst/"
+cp "$here/LICENSE" "$dst/LICENSE"
+cp "$extra/keywords.txt" "$extra/.gitignore" "$dst/"
+cp "$extra/ci.yml" "$dst/.github/workflows/ci.yml"
+# The library's own home page is the library repository; the README points to the desktop tool instead of templates/.
+sed 's|^url=https://github.com/lAvArt/twinlet$|url=https://github.com/lAvArt/twinlet-arduino|' "$src/library.properties" > "$dst/library.properties"
+python3 - "$src/README.md" "$dst/README.md" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+s = s.replace("The templates in `templates/` (start with `blink-report`) are complete sketches built on this.",
+  "Complete sketches built on this library (start with `blink-report`) are the templates in [Twinlet](https://github.com/lAvArt/twinlet), the free desktop tool that compiles, flashes and shows your board on a 3D map.")
+if "Powered by" not in s:
+    s = s.rstrip() + "\n\n---\n\nFree and open source (MIT). Powered by [Twinise](https://twinise.com/?utm_source=twinlet&utm_medium=oss&utm_campaign=powered-by&utm_content=readme-top) · A Twinise open-source project.\n"
+open(sys.argv[2], "w").write(s)
+PY
+echo "exported the Twinlet library to $dst ($(grep '^version=' "$dst/library.properties"))"

@@ -11,6 +11,8 @@ https://www.openstreetmap.org/copyright      # attribution
 https://overpass-api.de/api/interpreter      # [runtime] map download, on request
 https://nominatim.openstreetmap.org/search   # [runtime] place search, on request
 https://arduino.esp8266.com/stable/          # [runtime] board-support index, on request (approval)
+https://espressif.github.io/arduino-esp32/   # [dev] ESP32 board-support index used by the Arduino library repo CI (dev/arduino-library/ci.yml)
+https://github.com/lAvArt/twinlet-arduino    # the Arduino library repository (Library Manager url)
 https://github.com/earlephilhower/arduino-pico/releases/download/global/  # [runtime] board-support index, on request
 https://github.com/arduino/arduino-cli       # [runtime] pinned arduino-cli release assets (checksum-verified)
 https://downloads.arduino.cc/arduino-cli/    # [runtime] pinned arduino-cli release assets (checksum-verified)
