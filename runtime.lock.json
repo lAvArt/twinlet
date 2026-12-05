@@ -5,8 +5,8 @@
   "artifacts": {
     "x86_64": {
       "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-x86_64-linux-musl.tar.gz",
-      "sha256": "20776cd75233cd08b6208556f751f0e0d6258436ff1dae7b4b8479400a0a8da1",
-      "bytes": 9499640
+      "sha256": "350cb24c11e1e8a7f9f3c8de5294196be2da0f35faa5be3e9a2e90184e5321b4",
+      "bytes": 9508284
     },
     "aarch64": {
       "url": "https://github.com/lAvArt/twinlet/releases/download/v0.1.0/twinlet-0.1.0-aarch64-linux-musl.tar.gz",
