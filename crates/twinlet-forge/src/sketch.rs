@@ -42,10 +42,15 @@ pub fn valid_id(id: &str) -> bool {
     twinlet_proto::tlp::is_slug_id(id)
 }
 
-/// `$defs/SketchFile.path`: one plain file name, no folders.
+/// Names a sketch may never hold because other parts of Twinlet read them as their own data: a folder with a
+/// `workspace.json` is a workspace to `workspace.import`, so a sketch write must not be able to plant one.
+pub const FOREIGN: &[&str] = &["workspace.json"];
+
+/// `$defs/SketchFile.path`: one plain file name, no folders, and none of [`FOREIGN`] (in any letter case).
 pub fn valid_file(path: &str) -> bool {
     let b = path.as_bytes();
-    !b.is_empty()
+    !FOREIGN.iter().any(|f| path.eq_ignore_ascii_case(f))
+        && !b.is_empty()
         && b.len() <= 64
         && (b[0].is_ascii_alphanumeric() || b[0] == b'_')
         && b.iter()
@@ -453,5 +458,22 @@ mod tests {
         assert!(!valid_file("../x"));
         assert!(!valid_file("a/b"));
         assert!(!valid_file(".hidden"));
+        // workspace.import reads a folder's workspace.json: a sketch must not be able to plant one.
+        assert!(!valid_file("workspace.json"));
+        assert!(!valid_file("Workspace.JSON"));
+        assert!(valid_file("workspace.json.txt"));
+    }
+
+    #[test]
+    fn sketch_write_cannot_plant_a_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = twinlet_proto::Paths::under(dir.path());
+        let store = Store::new(&paths);
+        store.create("ws", "blank", Some(SketchKind::Arduino), None).unwrap();
+        let e = store
+            .write("ws", Some("workspace.json"), "{\"devices\":[]}", None)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidParams);
+        assert!(!store.dir("ws").join("workspace.json").exists());
     }
 }

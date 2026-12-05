@@ -5,20 +5,34 @@ Everything below ran on the development machine (Omarchy 4.0.0.alpha, Rust 1.99.
 flashed, nothing was installed into the owner's `~/.config/omarchy`, the shell was not restarted, no window was
 opened, nothing was pushed or published.
 
+## Update 2026-12-05: CI and the release build
+
+- The repository exists (private until publication) and GitHub Actions now **run**: the `ci` workflow (`test` and `boards` jobs) is green on `main`
+  (run 47545646867), and the `release` workflow built the x86_64 asset on the `v0.1.0` tag and created a **draft**
+  release (run 47545708279). Nothing is published yet.
+- The `boards` job compiles `blink-report` and `print-values` for ESP32, ESP32-S3, ESP32-C6, ESP8266 (NodeMCU v2) and
+  AVR (Uno) in CI: green. RP2040 / Pico is not in that matrix and has not been compiled anywhere.
+- The runtime is pinned to the CI-built asset (below). The build is reproducible on the CI runner (two CI runs gave the
+  same hash); a local build of the same source differs, so installs use the CI-built asset.
+- Hardware: the owner flashed an **ESP32-C6 over USB** and used the serial monitor with it, by hand (not recorded by
+  `tests/hardware/acceptance.sh`). Everything else on real hardware is still unverified (see "NOT verified").
+- Outside installs: still **0 of 3**. A fresh install from GitHub can only be verified after the release is published.
+
 ## Release candidate
 
 | | |
 | --- | --- |
 | Asset | `twinlet-0.1.0-x86_64-linux-musl.tar.gz` (one file, `twinlet`) |
-| SHA-256 | `c1fa7ede613b2a8891b513517f34f79c140f2a0bf4d4ba73e2641c6440a87bf9` (rebuilt 2026-12-02 for the UI pass; was `5c8a2d9d…4399`) |
-| Bytes | 9 164 548 (binary sha256 d5682245…0dc69) |
+| SHA-256 | `c3957985af47e9627b9232e1672e4779c9b39aa4f37d13fe4c34cb686bf2912c` (built by the `release` workflow on the `v0.1.0` tag; the draft release's asset digest is the same) |
+| Bytes | 9 475 022 |
 | Static | `ldd`: "not a dynamic executable" |
 | Pinned in | `runtime.lock.json` → `artifacts.x86_64` (GitHub release URL for v0.1.0) |
-| Reproducible | `dev/release --verify-lock` on a fresh clone in another folder with another target directory produced the same bytes ("dev/release: matches runtime.lock.json") |
+| Reproducible | On the CI runner: two CI runs gave the same hash. A local build of the same source differs, so installs use the CI-built asset and the lock pins the CI hash |
 
 The release job (`.github/workflows/release.yml`) rebuilds on the `v0.1.0` tag with `dev/release --verify-lock`,
 refuses to upload unless the asset equals the committed lock, then creates a **draft** release with the assets and
-`SHA256SUMS`. aarch64 is not built (its lock entry is still the 64-zero placeholder = "no ready-made build").
+`SHA256SUMS`. aarch64 is not built: on aarch64 the bootstrap answers `UNSUPPORTED_MACHINE` and offers
+`--from-source` (its lock entry is still the 64-zero placeholder = "no ready-made build").
 
 ## UI pass (2026-12-02): Serial monitor, port cards, folded device lists
 
@@ -26,7 +40,7 @@ Studio Serial drawer and the panel's Serial and Devices tabs redesigned (docs/de
 § UI pass). Before/after pictures, dark and light Omarchy theme, a port open, a port with no access, the "Which board?"
 prompt, the empty state and the device list folded/unfolded: `docs/qa/out/ui/{before,after}-{studio,panel}-*.png`
 (`studio/tools/ui-shots.sh`, `tests/plugin/panel-shots.sh`; not committed). Checks after the pass: `dev/test` 221 passed;
-`node --test studio/test/` 93; `studio/test/e2e.sh` 21/21; `node tests/plugin/model-test.js` 56 (includes the new
+`node --test studio/test/*.test.js` 93; `studio/test/e2e.sh` 21/21; `node tests/plugin/model-test.js` 56 (includes the new
 studio/panel parity test, 27 checks); `panel-test.sh` 33, `service-test.sh` 32, `bootstrap-test.sh` 47, `qmllint.sh`
 clean; `tests/e2e/*.sh` all pass (fresh-install 16, studio 17, conformance 79, first-device 17, full-flow 15, privacy 19);
 `check_repo.py --binary` OK. Only simulated devices, mock-control and fixtures were used; no serial device was opened.
@@ -38,7 +52,7 @@ clean; `tests/e2e/*.sh` all pass (fresh-install 16, studio 17, conformance 79, f
 | Contracts | `dev/check-contracts` | OK: 49 defs, 86 methods, 78 tools; generated types up to date |
 | Rust tests | `dev/test` | 221 passed, 0 failed, 3 ignored (real compiles; run below instead) |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| Unit tests | `node --test studio/test/`, `node --test studio/map/test/`, `node tests/plugin/model-test.js` | 72 / 18 / 52 passed |
+| Unit tests | `node --test studio/test/*.test.js studio/map/test/*.test.mjs` (as in `.github/workflows/ci.yml`), `node tests/plugin/model-test.js` | 72 + 18 / 52 passed (2026-12-01 counts) |
 | Plugin in headless Quickshell | `tests/plugin/service-test.sh`, `panel-test.sh`, `bootstrap-test.sh`, `qmllint.sh` | 31 / 27 / 47 passed; qmllint exit 0 |
 | Firmware | `firmware/arduino/tests/host/run.sh`; `twinlet_device.py --selftest` | PASS; 21 checks |
 | Device protocol vs the real daemon | `tests/e2e/conformance.sh` (part 1) | 9 passed, 3 skipped (auth needs a LAN key, heartbeat needs `--slow`) |
@@ -74,21 +88,23 @@ Twinlet and Omarchy plugin paths were untouched.
 
 ## NOT verified
 
-- **Real hardware** (nothing touched `/dev/ttyACM0`): quiet open, ROM banner, reset/re-enumeration, flashing, firmware on
-  real boards → the owner's `tests/hardware/acceptance.sh --i-am-the-owner`.
-- **Real GitHub download**: release asset, raw `boards.json` catalogue and arduino-cli fetch exercised only against local
-  files/servers. arduino-cli sizes not pinned (sha256 = GitHub's published digest, read from a local cache).
+- **Real hardware**, apart from the owner's ESP32-C6 USB flash + serial check: quiet open, ROM banner,
+  reset/re-enumeration and flashing on any other board; Wi-Fi join and mDNS on hardware; ESP8266 mDNS; Raspberry Pi
+  Pico / RP2040 (not even compiled) → the owner's `tests/hardware/acceptance.sh --i-am-the-owner`.
+- **Real GitHub download**: the release asset exists only as a draft, so the bootstrap's download from GitHub, the raw
+  `boards.json` catalogue and the arduino-cli fetch were exercised only against local files/servers. A fresh install
+  from GitHub is verified after publishing. arduino-cli sizes not pinned (sha256 = GitHub's published digest).
 - **Live shell install**: never loaded in the running omarchy-shell (offscreen Quickshell only); no enable/update/remove.
 - **mDNS / LAN**, **pkexec / udev prompt**, **D-Bus notification buttons**.
 - **A real MCP client** (only the scripted stdio client; WP5 request 8 open).
 - **Live Overpass / Nominatim / Urban Observatory** (offline only).
-- Visible studio window (GPU, fps, live theme/language switch), ESP8266/AVR/RP2040 compiles (CI job written, not run),
-  aarch64 build, GitHub Actions (written, not run).
+- Visible studio window (GPU, fps, live theme/language switch), RP2040 compiles, aarch64 build. (ESP8266 and AVR
+  compiles and GitHub Actions now run in CI and are green: see the update at the top.)
 
 ## Known issues
 
-1. aarch64 not built; `.github/zig.sha256` is a placeholder (the release workflow fails closed until filled from
-   ziglang.org); `dev/musl-cc` only targets x86_64.
+1. aarch64 not built (users build from source with `bin/twinlet-bootstrap --from-source`); `dev/musl-cc` only targets
+   x86_64. `.github/zig.sha256` is now filled and checked by the release workflow.
 2. `bin/twinlet-bootstrap --from-source` builds without `studio/map/vendor/` (plugin folder is read-only) → plan view.
 3. Deferred: `template.read`, `twinlet://contexts/{id}` shape, job/request correlation for MCP progress (WP5 3–5).
 4. Inspector shows "No temp values in the last 10 minutes" right after a demo import (sparkline timing; cosmetic).
@@ -111,8 +127,8 @@ Twinlet and Omarchy plugin paths were untouched.
    firmware, decision 15).
 3. **Live shell check**: install into your real shell from a local/private URL, Set up, panel + studio window, theme and
    language switch, `omarchy plugin remove`.
-4. **Repository**: create `lAvArt/twinlet`, push, let CI run, fill `.github/zig.sha256`, optionally build aarch64, tag
-   `v0.1.0`, review and publish the draft release.
+4. **Repository**: done up to the draft (repository created (still private), CI green, `.github/zig.sha256` filled, `v0.1.0` tagged,
+   draft release built by CI). Left: review and publish the draft release, then a fresh install from GitHub.
 5. **Three outside installs** in `docs/qa/outside-installs.md`.
 6. **Marketplace**: read its `SUBMISSION.md`, approve the exact text of `docs/qa/marketplace-submission-draft.md`, tick
    the checklist yourself, then open the issue.

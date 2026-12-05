@@ -339,6 +339,52 @@ async fn rule_command_on_a_real_device_needs_approval() {
 }
 
 #[tokio::test]
+async fn imported_rules_that_command_a_real_device_need_approval_too() {
+    // workspace.import in merge mode must not be a way around rule.create's approval.
+    let t = start("[safety]\napproval = \"agent\"\n", |_| {}).await;
+    let cli = t.cli().await;
+    cli.call("device.add", json!({"id": "fan", "name": "Fan", "kind": "arduino"}))
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ws_dir = dir.path().join("ws");
+    cli.call("workspace.export", json!({"path": ws_dir.display().to_string()}))
+        .await
+        .unwrap();
+    let file = ws_dir.join("workspace.json");
+    let mut ws: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    // A device the workspace calls "simulated" without a simulator for it is still real.
+    let mut pump = ws["devices"][0].clone();
+    pump["id"] = json!("pump");
+    pump["name"] = json!("Pump");
+    pump["simulated"] = json!(true);
+    pump.as_object_mut().unwrap().remove("uid");
+    ws["devices"].as_array_mut().unwrap().push(pump);
+    ws["rules"] = json!([
+        {"id": "cool", "name": "Cool down", "scope": {"device_id": "fan"}, "kind": "threshold",
+         "metric": "temp", "op": "gt", "value": 30, "actions": [{"type": "command", "device_id": "fan", "name": "on"}]},
+        {"id": "drain", "name": "Drain", "scope": {"device_id": "pump"}, "kind": "threshold",
+         "metric": "temp", "op": "gt", "value": 30, "actions": [{"type": "command", "device_id": "pump", "name": "on"}]}
+    ]);
+    std::fs::write(&file, serde_json::to_vec(&ws).unwrap()).unwrap();
+    let args = json!({"path": ws_dir.display().to_string(), "mode": "merge"});
+    let r = cli.call("workspace.import", args.clone()).await.unwrap();
+    valid("workspace.import", &r);
+    assert_eq!(r["status"], "approval_required", "{r}");
+    let summary = r["approval"]["summary"].as_str().unwrap();
+    assert!(summary.contains("Fan") && summary.contains("Pump"), "{summary}");
+    let rules = cli.call("rule.list", json!({})).await.unwrap();
+    assert_eq!(rules["rules"], json!([]), "nothing is stored before the approval");
+    let mut with_id = args.clone();
+    with_id["approval"] = r["approval"]["id"].clone();
+    let done = cli.call("workspace.import", with_id).await.unwrap();
+    assert_eq!(done["added"]["rules"], 2, "{done}");
+    let pump = cli.call("device.show", json!({"device_id": "pump"})).await.unwrap();
+    assert_eq!(pump["device"]["simulated"], false, "{pump}");
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
 async fn retention_and_thinning_with_injected_clock() {
     let day = 86_400_000;
     let t = start_clock("[storage]\nretention_days = 30\n", Some(T0), |_| {}).await;

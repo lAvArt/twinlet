@@ -211,7 +211,7 @@ bbox, date and attribution in `demo/README.md`).
 ```
 cargo test -p twinlet-geo        # Overpass JSON, .osm and .osm.pbf fixtures -> layers validate against layers.schema.json; height rule;
                                  #   AREA_TOO_LARGE; 429 -> UPSTREAM_BUSY (local fake); OBJ quads/n-gons/y-up/mtl; too many faces -> MODEL_INVALID
-node --test studio/map/test/     # theme -> style, geometry helpers, bridge payload validation
+node --test studio/map/test/*.test.mjs   # theme -> style, geometry helpers, bridge payload validation
 studio/map/test/render.sh        # headless Chromium on dev.html with the demo area, 3 devices, 1 context, 1 model -> PNG is non-blank,
                                  #   shows the attribution, and the page made no request outside its own origin (--host-resolver-rules blocks all)
 grep -RIl "https\?://" studio/map --include=*.js --include=*.html | grep -v vendor    # prints nothing
@@ -294,7 +294,7 @@ static site in the Twinise brand with self-hosted fonts and the copy from `06`.
 
 **Acceptance.**
 ```
-node --test studio/test/                       # models, theme application, contrast nudging, i18n fallback, plain-text rendering of hostile strings
+node --test studio/test/*.test.js             # models, theme application, contrast nudging, i18n fallback, plain-text rendering of hostile strings
 studio/test/e2e.sh                             # headless Chromium against `twinlet mock-control --ws` + static server: device list renders,
                                                #   serial drawer shows the example lines, approval sheet appears and Enter does not approve,
                                                #   no request leaves the origin; screenshots to studio/test/out/
@@ -305,7 +305,7 @@ grep -Rin twinise --exclude-dir=.git . | grep -v -f docs/qa/twinise-allowlist.tx
 ## WP9 · Integration, release pipeline and QA (after all others)
 
 **Scope.** Merge; wire real services into the daemon, the real map view into the studio; resolve contract issues;
-regenerate the lock; `.github/workflows/release.yml` (build static `x86_64` and `aarch64` binaries from a tag,
+regenerate the lock; `.github/workflows/release.yml` (build the static `x86_64` binary from a tag; aarch64 builds from source,
 fetch and verify the web libraries, attach assets, print SHA-256 for `runtime.lock.json`); end-to-end, privacy,
 performance and marketplace-readiness checks; the manual sessions below **with the user present**.
 

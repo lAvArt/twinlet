@@ -52,7 +52,7 @@ Details, sources, licence check and labelling: `demo/README.md`, `demo/NOTICE`, 
 
 ```
 cargo test --offline -p twinlet-geo          # 17 unit + 10 service + 5 demo tests
-node --test studio/map/test/                 # 18 tests
+node --test studio/map/test/*.test.mjs       # 18 tests (Node 22+ refuses folder arguments)
 studio/map/fetch-vendor.sh                   # (once, network) then:
 studio/map/test/render.sh                    # 4 screenshots in studio/map/test/out/, all checks true
 grep -RIl "https\?://" studio/map --include=*.js --include=*.html | grep -v vendor   # prints nothing

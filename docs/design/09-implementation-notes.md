@@ -140,7 +140,7 @@ WP3's scope implements it).
 | WP7 1/2 | Already in the daemon (`twinlet daemon --stop`, lock file; a second daemon exits). |
 | WP7 4 | `studio.open` view `about`; the panel footer uses it; an open studio gets a new window when a view is asked for. |
 | WP7 5, WP8 5 | `serial.set_board {port, fqbn|null}` + `SerialPort.board`, kept by USB serial number in `<config>/serial-boards.json`. |
-| WP7 6/7, WP8 10 | Release assets `twinlet-<version>-<arch>-linux-musl.tar.gz` with one file plus `SHA256SUMS`; `runtime.lock.json` x86_64 pinned from the reproducible local build; `arduino_cli` sha256 from GitHub's release digests (bytes left null: not known offline). |
+| WP7 6/7, WP8 10 | Release assets `twinlet-<version>-<arch>-linux-musl.tar.gz` with one file plus `SHA256SUMS`; `runtime.lock.json` x86_64 pinned to the CI-built asset (reproducible on the CI runner); `arduino_cli` sha256 from GitHub's release digests (bytes left null: not known offline). |
 | WP7 9 | `--from-source` builds without `studio/map/vendor/` (the plugin folder is read-only), so that build shows the plan view; documented. |
 | WP8 3 | `Theme.language` from `~/.config/omarchy/language` (or `OMARCHY_LANGUAGE_FILE`), watched with the theme. |
 | WP8 4 | `system.open_url`, limited to `project.json urls.open_allowed` prefixes, opens with `xdg-open`. |
@@ -163,8 +163,9 @@ WP3's scope implements it).
 ### Release
 
 `dev/release` is the only way the artifact is built; see its header. The tarball's time stamp is fixed (1980-01-01), so the
-archive depends only on the binary and pinning the hashes (or a documentation commit) does not change them. Two builds of the same commit in
-different folders and target directories produce the same bytes (docs/qa/REPORT.md has the hashes).
+archive depends only on the binary and pinning the hashes (or a documentation commit) does not change them. The build is
+reproducible on the CI runner (two CI runs gave the same hash); a local build of the same source differs, so installs use
+the CI-built asset and `runtime.lock.json` pins the CI hash (docs/qa/REPORT.md has the hash).
 
 ## UI pass · Serial monitor, port cards, compact lists (2026-12-02)
 

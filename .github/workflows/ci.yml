@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Twinise and LAS Leicester Ltd
 # SPDX-License-Identifier: MIT
 #
-# Checks on every push and pull request. Not run before publication; written to be run as-is once the repository
-# is public. No secrets are used; nothing is published.
+# Checks on every push and pull request. No secrets are used; nothing is published. Third-party actions are pinned
+# by commit SHA (the tag is in the comment).
 name: ci
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     env:
       TWINLET_NO_NETWORK: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup component add rustfmt clippy
       - name: Python packages for the contract checks
@@ -47,7 +47,7 @@ jobs:
     # Compiles the templates for the board families the owner's machine has no cores for (10-requests-WP6, CI).
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
       - name: arduino-cli (pinned, checksum-verified)
         run: |
           url=$(jq -r '.arduino_cli.artifacts.x86_64.url' runtime.lock.json)

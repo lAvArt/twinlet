@@ -217,11 +217,15 @@ impl RotatingLog {
         if let Some(d) = self.path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        // Owner-only: the log names devices, ports and addresses.
         self.file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600)
             .open(&self.path)
             .ok();
+        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
         self.written = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
     }
 
@@ -402,5 +406,22 @@ fn stop_running(env: &Env) -> ExitCode {
             eprintln!("twinlet daemon: the lock file holds no process id");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn daemon_log_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("daemon.log");
+        std::fs::write(&path, b"old\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let _log = super::RotatingLog::new(path.clone());
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let fresh = t.path().join("fresh.log");
+        let _log = super::RotatingLog::new(fresh.clone());
+        assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

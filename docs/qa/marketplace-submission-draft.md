@@ -2,8 +2,8 @@
 
 Needs the owner's explicit approval of this exact text before anyone opens the issue (07-work-packages.md,
 "Publication"). Prerequisites first: the name/trademark check (CR6, decision 9), the public repository, a published
-release whose assets match the committed `runtime.lock.json`, the hardware acceptance, and three outside installs
-(docs/qa/outside-installs.md).
+release whose assets match the committed `runtime.lock.json`, a fresh install from GitHub after publishing, the hardware
+acceptance, and three outside installs (docs/qa/outside-installs.md; 0 of 3 so far).
 
 ---
 
@@ -42,9 +42,12 @@ after approval, the runtime and the board catalogue from this repository). The R
 Hardware-changing actions (flashing, commands to real devices, serial writes) need a person's approval in the panel,
 the studio or a desktop notification; agents cannot approve their own requests.
 
-Tested on Omarchy 4.0.0.alpha: `omarchy plugin validate` on a clean export; install, bootstrap, daemon, simulated
-devices, studio and the MCP journey in an isolated HOME (docs/qa/REPORT.md). Removal: `omarchy plugin remove` stops the
-daemon; the README lists the three folders and the launcher to delete.
+Tested in an isolated HOME on Omarchy 4.0.0.alpha: `omarchy plugin validate` on a clean export; install, bootstrap,
+daemon, simulated devices, studio and the MCP journey (docs/qa/REPORT.md). A fresh install from this GitHub repository
+and its published release is verified after publishing. Ready-made runtime for x86_64 only; aarch64 builds from source.
+Real hardware so far: an ESP32-C6 flashed over USB and read in the serial monitor; ESP32, ESP8266 and AVR templates are
+compile-checked in CI. Removal: `omarchy plugin remove` stops the daemon; the README lists the three folders and the
+launcher to delete.
 
 ### Submission checklist
 

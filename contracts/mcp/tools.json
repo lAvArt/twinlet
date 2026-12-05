@@ -2925,7 +2925,7 @@
               "udev",
               "group"
             ],
-            "description": "udev (default): installs one rule file, works immediately. group: adds the user to `uucp`, needs log out and back in."
+            "description": "udev (default): installs one rule file, works immediately. group: tells the user how to join the group that owns the port (e.g. `uucp` or `dialout`), needs log out and back in."
           }
         },
         "additionalProperties": false

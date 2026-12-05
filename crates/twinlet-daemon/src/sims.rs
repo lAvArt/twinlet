@@ -346,15 +346,18 @@ fn spawn_child(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    // A pairing key is only needed when loopback connections must authenticate.
-    if !core.cfg().allow_loopback_unauthenticated() {
-        let key = core
-            .secrets
-            .lock()
-            .unwrap()
-            .key_b64(id)
-            .ok_or_else(|| ApiError::internal("simulator has no pairing key"))?;
-        cmd.env("TWINLET_SIM_KEY", key);
+    // A simulator with a pairing key always proves it (the listener asks for the proof from any
+    // device that has a key, loopback included); without one it can only connect where loopback
+    // connections are trusted.
+    let key = core.secrets.lock().unwrap().key_b64(id);
+    match key {
+        Some(key) => {
+            cmd.env("TWINLET_SIM_KEY", key);
+        }
+        None if !core.cfg().allow_loopback_unauthenticated() => {
+            return Err(ApiError::internal("simulator has no pairing key"));
+        }
+        None => {}
     }
     let mut child = cmd
         .spawn()

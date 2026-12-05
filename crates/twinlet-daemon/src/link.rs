@@ -741,7 +741,11 @@ fn authorize(core: &Arc<Core>, meta: &TransportMeta, hello: &Hello, nonce: &str)
                 (Some(k), Some(cn)) if mac_ok => Some(tlp::auth::host_mac(k, cn, nonce)),
                 _ => None,
             };
-            if meta.trusted || mac_ok {
+            // A device that holds a pairing key proves it on every network link, loopback included:
+            // any local process can reach the loopback listener, so "trusted" there only adopts or
+            // admits devices that have no key yet.
+            let needs_mac = key.is_some() && matches!(meta.kind, TransportKind::Tcp);
+            if (meta.trusted && !needs_mac) || mac_ok {
                 update_record_from_hello(core, &rec.id, hello, meta);
                 return Decision::Approved {
                     device_id: rec.id,

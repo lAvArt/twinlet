@@ -1942,7 +1942,7 @@ pub struct ConfigLink {
     /// Default when absent: `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mdns: Option<bool>,
-    /// Connections from 127.0.0.1 need no pairing key (simulators, `nc`).
+    /// Connections from 127.0.0.1 need no pairing key (simulators, `nc`), unless the device already has one: a device with a pairing key always proves it.
     /// Default when absent: `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_loopback_unauthenticated: Option<bool>,

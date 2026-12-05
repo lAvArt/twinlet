@@ -964,6 +964,11 @@ async fn denied_access_gives_port_permission_and_request_access_runs_exactly_the
         .unwrap();
     assert_eq!(r["method"], "group");
     assert_eq!(runner.calls.lock().unwrap().len(), 2);
+    // It names the group that owns this port's node, not a hard-coded one.
+    let group = twinlet_serial::port_group([board.slave_path.to_str().unwrap()]);
+    let note = r["note"].as_str().unwrap();
+    assert!(note.contains(&format!("usermod -aG {group} $USER")), "{note}");
+    assert!(!note.contains("<group>"), "{note}");
     std::fs::set_permissions(&board.slave_path, std::fs::Permissions::from_mode(0o620)).unwrap();
 }
 

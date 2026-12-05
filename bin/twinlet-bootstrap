@@ -25,8 +25,11 @@
 #   {"step":"start",...} {"step":"download","percent":42,...} {"step":"verify"} {"step":"unpack"}
 #   {"step":"install"} {"step":"launcher",...} {"step":"done","ok":true,...}
 #   {"step":"error","ok":false,"error":"CHECKSUM_MISMATCH","message":"..."}
+#
+# Needs bash, jq, curl, tar and GNU coreutils (sha256sum, stat -c, mv -T, od, mktemp); --from-source
+# needs cargo and a C compiler (cc) instead of curl.
 
-set -u -o pipefail
+set -Eeu -o pipefail
 umask 022
 
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -46,26 +49,63 @@ placeholder_sha="000000000000000000000000000000000000000000000000000000000000000
 work=""
 staging=""
 cleanup() {
-  [[ -n $work && -d $work ]] && rm -rf -- "$work"
-  [[ -n $staging && -d $staging ]] && rm -rf -- "$staging"
+  if [[ -n $work && -d $work ]]; then rm -rf -- "$work" || true; fi
+  if [[ -n $staging && -d $staging ]]; then rm -rf -- "$staging" || true; fi
 }
 trap cleanup EXIT
+
+# set -e safety net: a command that fails outside the checks below still ends with one error line
+# (built with printf, so it works even when jq is the thing that failed) instead of a silent exit.
+unexpected() {
+  local rc=$? line="$1"
+  trap - ERR
+  printf '{"step":"error","ok":false,"error":"INSTALL_FAILED","message":"Unexpected failure at line %s of twinlet-bootstrap (exit %s)."}\n' "$line" "$rc"
+  echo "twinlet-bootstrap: unexpected failure at line $line (exit $rc)" >&2
+  exit 1
+}
+trap 'unexpected $LINENO' ERR
 
 # One JSON object per line. jq builds it, so no value is ever spliced into JSON by hand.
 emit() { jq -cn "$@"; }
 
+json_str() {
+  # Minimal JSON string escaping for the jq-less fallback in fail().
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/ }"
+  s="${s//$'\t'/ }"
+  printf '"%s"' "$s"
+}
+
 fail() {
   # fail CODE MESSAGE
-  emit --arg e "$1" --arg m "$2" '{step:"error",ok:false,error:$e,message:$m}'
+  trap - ERR
+  if command -v jq >/dev/null 2>&1; then
+    emit --arg e "$1" --arg m "$2" '{step:"error",ok:false,error:$e,message:$m}' || true
+  else
+    printf '{"step":"error","ok":false,"error":%s,"message":%s}\n' "$(json_str "$1")" "$(json_str "$2")"
+  fi
   echo "twinlet-bootstrap: $2" >&2
   exit 1
 }
 
 need() {
-  local t
+  # need TOOL... -> one TOOL_MISSING error that names every missing command.
+  local t missing=()
   for t in "$@"; do
-    command -v "$t" >/dev/null 2>&1 || fail TOOL_MISSING "The command '$t' is needed and was not found."
+    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
   done
+  ((${#missing[@]} == 0)) && return 0
+  local hint=""
+  for t in "${missing[@]}"; do
+    case "$t" in
+      jq) hint+=" jq is a small JSON tool (package 'jq')." ;;
+      sha256sum | od | stat | mktemp) hint+=" $t comes from GNU coreutils." ;;
+      cc) hint+=" cc is a C compiler (for example gcc or clang)." ;;
+    esac
+  done
+  fail TOOL_MISSING "Twinlet's setup needs: $*. Not found: ${missing[*]}.$hint"
 }
 
 machine_arch() {
@@ -87,7 +127,7 @@ guard_paths() {
   done
 }
 
-lock_get() { jq -r "$1 // empty" "$lock_file" 2>/dev/null; }
+lock_get() { jq -r "$1 // empty" "$lock_file" 2>/dev/null || true; }
 
 lock_version=""
 art_url=""
@@ -121,14 +161,16 @@ artifact_usable() {
 
 installed_version() {
   local v=""
-  [[ -f $runtime_dir/current ]] && v="$(head -n1 "$runtime_dir/current" 2>/dev/null)"
+  if [[ -f $runtime_dir/current ]]; then v="$(head -n1 "$runtime_dir/current" 2>/dev/null || true)"; fi
   if [[ $v =~ $version_re && $v != .* && -x $runtime_dir/$v/twinlet && ! -L $runtime_dir/$v/twinlet ]]; then
     echo "$v"
   fi
 }
 
 source_build_possible() {
-  command -v cargo >/dev/null 2>&1 && [[ -f $plugin_root/Cargo.toml && -f $plugin_root/Cargo.lock ]]
+  # cargo alone is not enough: the bundled SQLite and the TLS library are C, so a C compiler is needed too.
+  command -v cargo >/dev/null 2>&1 && command -v cc >/dev/null 2>&1 &&
+    [[ -f $plugin_root/Cargo.toml && -f $plugin_root/Cargo.lock ]]
 }
 
 do_status() {
@@ -182,8 +224,8 @@ download() {
     fi
     sleep 0.25
   done
-  wait "$pid"
-  rc=$?
+  rc=0
+  wait "$pid" || rc=$?
   if ((rc != 0)); then
     rm -f -- "$dest"
     fail DOWNLOAD_FAILED "The download did not complete (curl exit $rc: $(head -c 200 "$work/curl.err" | tr -d '\n'))."
@@ -234,7 +276,7 @@ unpack() {
       ;;
   esac
   rm -rf -- "$staging/x"
-  chmod 0755 "$staging/twinlet"
+  chmod 0755 "$staging/twinlet" || fail UNPACK_FAILED "Could not make the binary executable."
   is_elf "$staging/twinlet" || fail UNPACK_FAILED "The unpacked file is not a Linux executable."
 }
 
@@ -242,12 +284,16 @@ install_binary() {
   # install_binary VERSION — moves $staging/twinlet to runtime/VERSION and points current at it.
   local version="$1" target="$runtime_dir/$1" previous="" d name
   emit '{step:"install"}'
-  [[ -f $runtime_dir/current ]] && previous="$(head -n1 "$runtime_dir/current" 2>/dev/null)"
+  if [[ -f $runtime_dir/current ]]; then previous="$(head -n1 "$runtime_dir/current" 2>/dev/null || true)"; fi
   rm -rf -- "$target.new"
   mkdir -p -- "$target.new" && mv -- "$staging/twinlet" "$target.new/twinlet" || fail INSTALL_FAILED "Could not install the binary."
   rm -rf -- "$target.old"
-  [[ -d $target ]] && mv -- "$target" "$target.old"
-  mv -- "$target.new" "$target" || fail INSTALL_FAILED "Could not install the binary."
+  # If the old folder cannot be moved aside, stop here: otherwise the next mv would put the new
+  # folder INSIDE the old one and "current" would point at the old binary. -T never moves into a folder.
+  if [[ -e $target ]]; then
+    mv -T -- "$target" "$target.old" || fail INSTALL_FAILED "Could not move the previous $1 runtime aside."
+  fi
+  mv -T -- "$target.new" "$target" || fail INSTALL_FAILED "Could not install the binary."
   rm -rf -- "$target.old"
   printf '%s\n' "$version" >"$runtime_dir/.current.$$" && mv -f -- "$runtime_dir/.current.$$" "$runtime_dir/current" ||
     fail INSTALL_FAILED "Could not record the installed version."
@@ -283,7 +329,7 @@ write_launcher() {
 }
 
 do_install() {
-  need jq curl sha256sum tar od
+  need jq curl sha256sum tar od stat mktemp
   guard_paths
   local arch
   arch="$(machine_arch)"
@@ -306,7 +352,11 @@ do_install() {
 do_from_source() {
   need jq
   guard_paths
-  source_build_possible || fail TOOL_MISSING "Building Twinlet here needs Rust (cargo). Install it with 'mise use -g rust', then try again."
+  command -v cargo >/dev/null 2>&1 ||
+    fail TOOL_MISSING "Building Twinlet here needs Rust (cargo). Install it with 'mise use -g rust', then try again."
+  command -v cc >/dev/null 2>&1 ||
+    fail TOOL_MISSING "Building Twinlet here needs a C compiler (cc), such as gcc or clang. Install one, then try again."
+  source_build_possible || fail TOOL_MISSING "Building Twinlet here needs the plugin's Cargo.toml and Cargo.lock."
   local arch version target_dir rc
   arch="$(machine_arch)"
   read_lock "$arch" || true
@@ -317,10 +367,14 @@ do_from_source() {
   mkdir -p -- "$target_dir" || fail BUILD_FAILED "Could not create $target_dir."
   # The checkout is only read: --locked never rewrites Cargo.lock, and all
   # build output goes to the cache folder.
+  set +e
+  trap - ERR
   CARGO_TARGET_DIR="$target_dir" cargo build --release --locked -p twinlet \
     --manifest-path "$plugin_root/Cargo.toml" 2>&1 |
     while IFS= read -r line; do emit --arg l "${line:0:300}" '{step:"build",line:$l}'; done
   rc=${PIPESTATUS[0]}
+  set -e
+  trap 'unexpected $LINENO' ERR
   ((rc == 0)) || fail BUILD_FAILED "cargo build failed (exit $rc). The last lines above say why."
   [[ -x $target_dir/release/twinlet ]] || fail BUILD_FAILED "cargo finished but no twinlet binary was found."
   staging="$runtime_dir/.staging.$$"

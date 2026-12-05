@@ -1409,7 +1409,7 @@ pub type BoardIdentifyResult = Approvable<BoardIdentifyDone>;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoardCatalogUpdateParams {
-    /// A mirror or test server; default urls.boards_catalog. The checksum is read from <url>.sha256 unless sha256 is given.
+    /// A mirror or test server; default urls.boards_catalog. The checksum is read from <url>.sha256 unless sha256 is given. url and sha256 are accepted only from a person (studio, panel or the command line); an agent gets NOT_ALLOWED.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1819,7 +1819,7 @@ pub struct SerialSetBoardResult {
     pub port: SerialPort,
 }
 
-/// udev (default): installs one rule file, works immediately. group: adds the user to `uucp`, needs log out and back in.
+/// udev (default): installs one rule file, works immediately. group: tells the user how to join the group that owns the port (e.g. `uucp` or `dialout`), needs log out and back in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SerialRequestAccessParamsMethod {
     #[serde(rename = "udev")]
@@ -1853,7 +1853,7 @@ impl std::fmt::Display for SerialRequestAccessParamsMethod {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SerialRequestAccessParams {
-    /// udev (default): installs one rule file, works immediately. group: adds the user to `uucp`, needs log out and back in.
+    /// udev (default): installs one rule file, works immediately. group: tells the user how to join the group that owns the port (e.g. `uucp` or `dialout`), needs log out and back in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<SerialRequestAccessParamsMethod>,
 }

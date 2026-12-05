@@ -59,7 +59,7 @@
     "udev_rule": "# Twinlet: let the person sitting at this computer use USB serial adapters and dev boards.\nACTION!=\"remove\", SUBSYSTEM==\"tty\", ENV{ID_BUS}==\"usb\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n",
     "grant_command": "pkexec sh -c 'install -m 0644 <rule-file-from-data-dir> /etc/udev/rules.d/70-twinlet-serial.rules && udevadm control --reload && udevadm trigger --subsystem-match=tty'",
     "revoke_command": "pkexec sh -c 'rm -f /etc/udev/rules.d/70-twinlet-serial.rules && udevadm control --reload && udevadm trigger --subsystem-match=tty'",
-    "alternative": "sudo usermod -aG uucp $USER  (needs log out and back in)",
+    "alternative": "sudo usermod -aG <group> $USER  (needs log out and back in; <group> is the group that owns the port node, read from the port: uucp on Arch, dialout on Debian and Ubuntu; uucp when it cannot be read)",
     "chips": [
       {
         "driver": "ch341",

@@ -3,7 +3,7 @@
 
 //! Approvals (`03-mcp.md` § Safety classes and approval): a guarded or hardware call without
 //! `approval` answers `approval_required`; the same call with the id runs once a person approved it
-//! (desktop mode), or at once (agent mode). Bound to a hash of the method and its arguments, single
+//! (desktop mode, also when no panel or studio is open yet: it then waits for one), or at once (agent mode). Bound to a hash of the method and its arguments, single
 //! use, with a lifetime.
 
 use std::collections::HashMap;
@@ -157,12 +157,11 @@ impl Approvals {
 
     fn create(&self, core: &Arc<Core>, method: &str, params: &Json, hash: String, ask: Ask) -> ApprovalRequired {
         let setting = core.cfg().approval_mode();
-        // Desktop mode needs something that can show the request; otherwise it falls back to agent
-        // mode for this request and says so in `approval.mode`.
-        let can_show = core.presence.plugins.load(std::sync::atomic::Ordering::SeqCst) > 0
-            || core.presence.studios.load(std::sync::atomic::Ordering::SeqCst) > 0
-            || core.notifier.has_actions();
-        let mode = if setting == ApprovalModeSetting::Desktop && can_show {
+        // Desktop mode stays desktop mode even when nothing can show the request right now: it waits for a
+        // person to open the panel or the studio (fail closed). Only `safety.approval = "agent"` lets the
+        // caller's second call be the confirmation.
+        let can_show = can_show(core);
+        let mode = if setting == ApprovalModeSetting::Desktop {
             ApprovalMode::Desktop
         } else {
             ApprovalMode::Agent
@@ -180,6 +179,11 @@ impl Approvals {
             .and_then(|m| m.mcp_tool)
             .unwrap_or(method);
         let next = match mode {
+            ApprovalMode::Desktop if !can_show => format!(
+                "Nobody can see this request yet: no Twinlet panel or studio is open and desktop notifications cannot ask. \
+                 Tell the user what you are about to do and ask them to open the Twinlet studio (`twinlet studio`) or panel \
+                 and approve it there. Then call {tool} again with the same arguments plus approval: \"{id}\"."
+            ),
             ApprovalMode::Desktop => format!(
                 "Tell the user what you are about to do and ask them to approve it on the desktop. Then call {tool} again with the same arguments plus approval: \"{id}\"."
             ),
@@ -264,6 +268,14 @@ impl Approvals {
             }
         }
     }
+}
+
+/// Whether a person can see a desktop approval now: a panel or studio is connected, or desktop
+/// notifications can carry Approve/Deny buttons.
+pub fn can_show(core: &Core) -> bool {
+    core.presence.plugins.load(std::sync::atomic::Ordering::SeqCst) > 0
+        || core.presence.studios.load(std::sync::atomic::Ordering::SeqCst) > 0
+        || core.notifier.has_actions()
 }
 
 fn announce(core: &Core, e: &Entry) {

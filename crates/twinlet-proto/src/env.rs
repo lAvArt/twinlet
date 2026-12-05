@@ -81,14 +81,17 @@ impl Paths {
         }
     }
 
-    /// Create the five base directories (runtime directory with mode 0700).
+    /// Create the five base directories (data and runtime directories with mode 0700, also when they
+    /// existed already with a wider mode).
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         for d in [&self.config_dir, &self.data_dir, &self.cache_dir, &self.state_dir] {
             std::fs::create_dir_all(d)?;
         }
         std::fs::create_dir_all(&self.runtime_dir)?;
-        std::fs::set_permissions(&self.runtime_dir, std::fs::Permissions::from_mode(0o700))?;
+        for d in [&self.data_dir, &self.runtime_dir] {
+            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+        }
         Ok(())
     }
 
@@ -275,6 +278,19 @@ mod tests {
         assert_eq!(p.db(), PathBuf::from("/tmp/th/data/twinlet.db"));
         assert_eq!(p.control_socket(), PathBuf::from("/tmp/th/run/control.sock"));
         assert_eq!(p.config_file(), PathBuf::from("/tmp/th/config/config.toml"));
+    }
+
+    #[test]
+    fn ensure_dirs_makes_the_data_folder_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let p = Paths::under(t.path());
+        std::fs::create_dir_all(&p.data_dir).unwrap();
+        std::fs::set_permissions(&p.data_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.ensure_dirs().unwrap();
+        let mode = |d: &Path| std::fs::metadata(d).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&p.data_dir), 0o700);
+        assert_eq!(mode(&p.runtime_dir), 0o700);
     }
 
     #[test]

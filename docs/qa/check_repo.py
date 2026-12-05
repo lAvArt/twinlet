@@ -93,6 +93,7 @@ URL_EXEMPT = (
     "site/fonts/",                           # OFL licence texts travel unchanged
     "studio/map/fixtures/",
     "studio/test/", "docs/qa/",             # tests and these checks quote URLs on purpose
+    "crates/twinlet-serial/src/catalog.rs",  # the index-URL allow-list and its tests (good and hostile hosts)
 )
 URL_EXEMPT_EXACT = {"crates/twinlet-serial/data/boards.json"}  # checked below: only allow-listed index URLs
 url_re = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+")

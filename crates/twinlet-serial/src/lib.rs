@@ -1466,17 +1466,20 @@ impl SerialService {
                 note: Some("USB ports are already usable; nothing was changed.".into()),
             });
         }
+        let group = port_group(raws.iter().map(|r| r.path.as_str()));
         if p.method == Some(SerialRequestAccessParamsMethod::Group) {
             let alt = twinlet_proto::contracts::project()["serial"]["alternative"]
                 .as_str()
-                .unwrap_or("sudo usermod -aG uucp $USER")
-                .to_string();
+                .unwrap_or("sudo usermod -aG <group> $USER")
+                .replace("<group>", &group);
+            let alt = alt.split("  (").next().unwrap_or(&alt).trim();
             return Ok(SerialRequestAccessDone {
                 access: SerialRequestAccessDoneAccess::Denied,
                 method: Some("group".into()),
                 note: Some(format!(
-                    "Run this in a terminal yourself, then log out and back in: {alt}. Twinlet only runs the udev \
-                     rule command through the system's password prompt."
+                    "Run this in a terminal yourself, then log out and back in: {alt} ({group} is the group that \
+                     owns the USB port on this computer). Twinlet only runs the udev rule command through the \
+                     system's password prompt."
                 )),
             });
         }
@@ -1524,9 +1527,11 @@ impl SerialService {
             note: Some(if ok {
                 "USB access allowed. It works from now on, no log-out needed.".into()
             } else {
-                "The rule is installed but the port is still refused. Unplug the board and plug it in again; if that \
-                 does not help, use the uucp group method and log out and back in."
-                    .into()
+                format!(
+                    "The rule is installed but the port is still refused. Unplug the board and plug it in again; if \
+                     that does not help, use the group method (it adds you to the {group} group that owns the port) \
+                     and log out and back in."
+                )
             }),
         })
     }
@@ -1966,4 +1971,23 @@ pub async fn main(args: Vec<String>) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// The group that owns the USB serial nodes (`uucp` on Arch, `dialout` on Debian and Ubuntu), read from the first
+/// port that can be inspected; `uucp` when none can, or when the node belongs to root's group.
+pub fn port_group<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
+    use std::os::unix::fs::MetadataExt;
+    paths
+        .into_iter()
+        .find_map(|p| std::fs::metadata(p).ok())
+        .map(|m| m.gid())
+        .filter(|gid| *gid != 0)
+        .and_then(|gid| {
+            nix::unistd::Group::from_gid(nix::unistd::Gid::from_raw(gid))
+                .ok()
+                .flatten()
+        })
+        .map(|g| g.name)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+        .unwrap_or_else(|| "uucp".to_string())
 }

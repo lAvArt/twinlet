@@ -105,7 +105,9 @@ PLAN = [
     ("map_snapshot", {"width": 640, "height": 400}, set()),
     ("map_remove_area", {"area_id": "does-not-exist"}, {"NOT_FOUND"}),
     ("link_set_lan", {"enabled": False}, set()),
-    ("workspace_export", {"path": os.path.join(os.environ.get("SANDBOX", "/tmp"), "export")}, set()),
+    # An agent may only export inside the home folder (the sandbox's) or the data folder; elsewhere is refused.
+    ("workspace_export", {"path": os.path.join(os.environ.get("HOME", "/tmp"), "export")}, set()),
+    ("workspace_export", {"path": os.path.join(os.environ.get("SANDBOX", "/tmp"), "outside-home")}, {"INVALID_PARAMS"}),
     ("device_remove", {"device_id": "conf-board"}, set()),
     ("sim_remove", {"sim_id": "conf-sim"}, set()),
     # The sandbox PATH has a guard in front of every browser (tests/e2e/lib.sh): a window launch is only recorded.

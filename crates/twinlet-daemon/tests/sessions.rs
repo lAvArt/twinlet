@@ -346,6 +346,46 @@ async fn loopback_trusted_by_default_and_hello_timeout() {
 }
 
 #[tokio::test]
+async fn loopback_still_needs_the_mac_for_a_device_with_a_key() {
+    // Loopback is trusted by default, but only for devices without a pairing key: any local process
+    // can reach the listener, so a keyed device must still prove itself there.
+    let t = start("[safety]\napproval = \"off\"\n", |o| {
+        o.entropy = Arc::new(FixedEntropy::new(vec![], vec![key(VECTOR_KEY)]));
+    })
+    .await;
+    let cli = t.cli().await;
+    cli.call("device.add", json!({"id": "keyed", "name": "Keyed", "kind": "arduino"}))
+        .await
+        .unwrap();
+    let k = key(VECTOR_KEY);
+    // No mac from 127.0.0.1 -> bye auth.
+    let mut d = Dev::connect(t.port()).await;
+    let _ = d.json().await;
+    let mut h = hello("keyed-uid", None);
+    h["id"] = json!("keyed");
+    d.send(&h).await;
+    assert_eq!(d.json().await, json!({"t":"bye","reason":"auth"}));
+    drop(d);
+    // With the mac -> approved (from another loopback address: the first one is penalised now).
+    let mut d = Dev::connect_from([127, 0, 0, 9], t.port()).await;
+    let c = d.json().await;
+    let nonce = c["nonce"].as_str().unwrap().to_string();
+    let mut h = hello(
+        "keyed-uid",
+        Some(twinlet_proto::tlp::auth::hello_mac(&k, &nonce, "keyed-uid")),
+    );
+    h["id"] = json!("keyed");
+    d.send(&h).await;
+    let w = d.json().await;
+    assert_eq!(
+        (w["t"].as_str(), w["state"].as_str()),
+        (Some("welcome"), Some("approved")),
+        "{w}"
+    );
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
 async fn three_bad_lines_close_with_bye_protocol() {
     let t = start("", |_| {}).await;
     let mut d = online_device(t.port(), "noisy", json!([])).await;

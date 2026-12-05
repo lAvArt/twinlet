@@ -1,0 +1,14 @@
+Twinlet
+Copyright (c) 2026 Twinise and LAS Leicester Ltd
+
+The code and documentation in this repository are under the MIT License (see LICENSE).
+
+Not covered by that licence:
+
+- The Twinise name and logo (assets/brand/): trademarks of their owner, included
+  for attribution only. See assets/brand/README.md.
+- OpenStreetMap data, including the bundled demo area: (c) OpenStreetMap
+  contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
+
+Third-party components and data, with their licences: THIRD_PARTY_NOTICES.md.
+Bundled demo data notices: demo/NOTICE.

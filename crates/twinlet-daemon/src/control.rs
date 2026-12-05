@@ -232,7 +232,14 @@ async fn forward_notifications(core: Arc<Core>, state: Arc<Mutex<ConnState>>, ou
                     batch.extend(t.samples.into_iter().filter(|s| subs.device_ids.as_ref().is_none_or(|d| d.contains(&s.device_id))));
                     continue;
                 }
-                if out.send(notification_line(&n)).await.is_err() { break; }
+                let person = state.lock().unwrap().caller.as_ref().is_some_and(|c| c.person);
+                let line = if !person && matches!(n, Notification::LogEntry(_) | Notification::EventNew(_)
+                    | Notification::SerialLine(_) | Notification::JobProgress(_)) {
+                    scrubbed_line(&n, &crate::methods::wifi_scrub(&core))
+                } else {
+                    notification_line(&n)
+                };
+                if out.send(line).await.is_err() { break; }
             }
             _ = flush.tick() => {
                 if !batch.is_empty() {
@@ -242,6 +249,19 @@ async fn forward_notifications(core: Arc<Core>, state: Arc<Mutex<ConnState>>, ou
             }
         }
     }
+}
+
+/// A notification for a non-person client, with the Wi-Fi passwords hidden in its text.
+fn scrubbed_line(n: &Notification, scrub: &twinlet_forge::Scrub) -> String {
+    if scrub.is_empty() {
+        return notification_line(n);
+    }
+    let v = serde_json::to_value(n).expect("notifications serialise");
+    let mut params = v["params"].clone();
+    scrub.apply_json(&mut params);
+    let mut s = rpc::notification_line(n.method(), params);
+    s.pop();
+    s
 }
 
 fn notification_line(n: &Notification) -> String {

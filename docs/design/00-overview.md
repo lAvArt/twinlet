@@ -97,7 +97,7 @@ marketplace's expectations (a root licence file), every runtime dependency is co
 BSD-3-Clause, three.js MIT, Rust crates MIT/Apache-2.0; their notices ship in `THIRD_PARTY_NOTICES.md` and in the
 studio's About), and a permissive licence removes any hesitation about reuse, which is the point of a marketing project.
 
-Outside the MIT grant, stated in `LICENSE` and `assets/brand/README.md`:
+Outside the MIT grant, stated in `NOTICE` (kept out of `LICENSE` so GitHub detects plain MIT) and `assets/brand/README.md`:
 
 - the Twinise name and logo (trademarks of their owner, used with permission for attribution only);
 - OpenStreetMap data, © OpenStreetMap contributors, ODbL 1.0, including the bundled demo area.

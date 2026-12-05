@@ -1,29 +1,35 @@
 # Copyright (c) 2026 Twinise and LAS Leicester Ltd
 # SPDX-License-Identifier: MIT
 #
-# Release from a version tag (vX.Y.Z). Not run before publication.
+# Release from a version tag (vX.Y.Z).
 #
 # How the hashes get into runtime.lock.json: the lock is committed BEFORE the tag. On the release commit the maintainer
-# runs `dev/release --arch x86_64 --write-lock` (and the same for aarch64 on an aarch64 machine or with a cross toolchain), which
-# writes artifacts.<arch>.url = https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>,
-# sha256 and bytes. The build is reproducible (paths remapped, fixed archive time stamp, pinned toolchain
-# and Zig, checksum-verified web libraries), so this job rebuilds on the tag with `dev/release --verify-lock` and
-# refuses to upload anything whose SHA-256 differs from the committed lock. The plugin at that tag therefore pins
-# exactly the bytes on the release page, and bin/twinlet-bootstrap verifies them again on every install.
+# pins artifacts.x86_64 (url = https://github.com/lAvArt/twinlet/releases/download/v<version>/<asset>, sha256, bytes)
+# to the asset THIS workflow builds. Only x86_64 is built; aarch64 keeps the 64-zero placeholder and its users build
+# from source (bin/twinlet-bootstrap --from-source). The build is reproducible on the CI runner (paths remapped, fixed
+# archive time stamp, pinned toolchain and Zig, checksum-verified web libraries): two CI runs gave the same hash. A
+# local build of the same source differs, so installs use the CI-built asset and the lock pins the CI hash. This job
+# rebuilds on the tag with `dev/release --verify-lock` and refuses to upload anything whose SHA-256 differs from the
+# committed lock. The plugin at that tag therefore pins exactly the bytes on the release page, and
+# bin/twinlet-bootstrap verifies them again on every install.
+#
+# Third-party actions are pinned by commit SHA (the tag is in the comment).
 name: release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       matrix:
         arch: [x86_64]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
         with:
           fetch-depth: 1
       - name: Toolchain (the version the lock was made with) and Zig for the musl C parts
@@ -37,15 +43,17 @@ jobs:
           echo /opt/zig >> "$GITHUB_PATH"
       - name: Build and verify against runtime.lock.json
         run: dev/release --arch ${{ matrix.arch }} --verify-lock --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (v4.6.2)
         with:
           name: dist-${{ matrix.arch }}
           path: dist/*.tar.gz
   publish:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # gh release create; only this job can write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (v4.3.0)
         with:
           path: dist
           merge-multiple: true

@@ -34,6 +34,11 @@ pub(crate) fn ok<T: Serialize>(t: T) -> Result<Json, ApiError> {
     serde_json::to_value(t).map_err(|e| ApiError::internal(e.to_string()))
 }
 
+/// Hides every saved Wi-Fi password (and its escaped forms) in text shown to a non-person caller.
+pub(crate) fn wifi_scrub(core: &Core) -> twinlet_forge::Scrub {
+    twinlet_forge::Scrub::new(core.secrets.lock().unwrap().wifi().iter().map(|w| w.password.clone()))
+}
+
 fn required(r: ApprovalRequired) -> Result<Json, ApiError> {
     ok(r)
 }
@@ -57,7 +62,25 @@ pub async fn handle(core: &Arc<Core>, caller: &Caller, method: &str, params: Jso
             return Err(Reply::Api(ApiError::new(ErrorCode::NotAllowed).with("method", method)));
         }
     }
-    let r = dispatch(core, caller, method, params).await?;
+    // A catalogue mirror and a pinned digest decide what board knowledge (and which board-index hosts)
+    // Twinlet trusts, so only a person (or the command line they type) may choose them; an agent gets the
+    // project's own catalogue with its published checksum.
+    if method == "board.catalog_update"
+        && (params.get("url").is_some() || params.get("sha256").is_some())
+        && !(caller.person || caller.client == ClientKind::Cli)
+    {
+        return Err(Reply::Api(
+            ApiError::new(ErrorCode::NotAllowed)
+                .with("method", method)
+                .with("detail", "url and sha256 are chosen by a person: call it without them"),
+        ));
+    }
+    let mut r = dispatch(core, caller, method, params).await?;
+    // Text a device or the serial port printed can echo the Wi-Fi password (firmware logging its
+    // configuration, a build's header quoted back): only a person sees it as it is.
+    if !caller.person && matches!(method, "serial.read" | "device.logs" | "event.list") {
+        wifi_scrub(core).apply_json(&mut r);
+    }
     if cfg!(debug_assertions)
         && let Err(e) = twinlet_proto::schema::validate_result(method, &r)
     {
@@ -368,6 +391,13 @@ async fn system_status(core: &Arc<Core>) -> Result<Json, ApiError> {
     }
     if mode == ApprovalModeSetting::Off {
         attention.push("Approvals are switched off: real hardware changes happen without asking anyone.".into());
+    }
+    if mode == ApprovalModeSetting::Desktop && !crate::approval::can_show(core) {
+        attention.push(
+            "No Twinlet panel or studio is open, so requests that need a person's approval wait until one is \
+             opened (`twinlet studio`)."
+                .into(),
+        );
     }
     let serial = match call_quick(core, "serial.ports", json!({})).await {
         Some(v) => {

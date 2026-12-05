@@ -4,7 +4,7 @@
 //! The SQLite store (`04-data-model.md` § Database schema). Only the daemon opens the file. Calls are
 //! short and synchronous behind one mutex; the database is small (tens of devices, one user).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -172,6 +172,24 @@ impl Store {
     pub fn open(path: &Path) -> DbResult<Store> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+        }
+        // Readings, logs and events are the user's alone: the file (and SQLite's journal files, which
+        // copy its mode) is 0600, also when an older version created it more open.
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(path)
+                .map_err(|err| format!("{}: {err}", path.display()))?;
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                let p = PathBuf::from(format!("{}{suffix}", path.display()));
+                if p.exists() {
+                    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600))
+                        .map_err(|err| format!("{}: {err}", p.display()))?;
+                }
+            }
         }
         let conn = Connection::open(path).map_err(e)?;
         Store::init(conn)
@@ -1001,6 +1019,22 @@ pub fn bbox_of(p: &Polygon) -> (f64, f64, f64, f64) {
 mod tests {
     use super::*;
     use twinlet_proto::model::TransportTcp;
+
+    #[test]
+    fn database_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let fresh = t.path().join("fresh.db");
+        drop(Store::open(&fresh).unwrap());
+        assert_eq!(mode(&fresh), 0o600);
+        // A file an older version left readable by others is tightened on open.
+        let old = t.path().join("old.db");
+        std::fs::write(&old, b"").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(Store::open(&old).unwrap());
+        assert_eq!(mode(&old), 0o600);
+    }
 
     fn dev(id: &str) -> DeviceRec {
         DeviceRec {

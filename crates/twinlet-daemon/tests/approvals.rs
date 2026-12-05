@@ -111,16 +111,29 @@ async fn desktop_mode_only_a_person_decides() {
 }
 
 #[tokio::test]
-async fn desktop_mode_falls_back_to_agent_when_nobody_can_see_it() {
+async fn desktop_mode_fails_closed_when_nobody_can_see_it() {
+    // No panel, no studio, no notifier: the request must not turn into agent self-confirmation.
     let t = start("", |_| {}).await;
     let _d = real_device(&t).await;
-    let r = t
-        .cli()
-        .await
-        .call("command.send", json!({"device_id": "desk", "name": "led"}))
-        .await
-        .unwrap();
-    assert_eq!(r["approval"]["mode"], "agent");
+    let cli = t.cli().await;
+    let args = json!({"device_id": "desk", "name": "led"});
+    let r = cli.call("command.send", args.clone()).await.unwrap();
+    valid("command.send", &r);
+    assert_eq!(r["status"], "approval_required");
+    assert_eq!(r["approval"]["mode"], "desktop");
+    assert!(
+        r["next"].as_str().unwrap().contains("Nobody can see this request"),
+        "{r}"
+    );
+    // The confirming call does not approve it: it waits for a person, then says pending.
+    let mut with_id = args.clone();
+    with_id["approval"] = r["approval"]["id"].clone();
+    let e = cli.call("command.send", with_id).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::ApprovalPending);
+    // And system.status says why.
+    let s = cli.call("system.status", json!({})).await.unwrap();
+    let attention = s["attention"].to_string();
+    assert!(attention.contains("No Twinlet panel or studio is open"), "{attention}");
     t.daemon.shutdown().await;
 }
 
@@ -266,5 +279,75 @@ async fn serial_write_grant_lasts_until_the_port_closes() {
     // request_access: the system prompt is the approval; the daemon asks for none.
     let r = cli.call("serial.request_access", json!({})).await.unwrap();
     assert_ne!(r.get("status").and_then(Value::as_str), Some("approval_required"));
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn wifi_password_is_hidden_from_agents_in_device_text() {
+    let t = start("[safety]\napproval = \"agent\"\n", |_| {}).await;
+    let mut d = real_device(&t).await;
+    let mut studio = Studio::connect(&t).await;
+    let pass = r#"hunter"2\pw"#;
+    let r = studio.call("wifi.set", json!({"ssid": "home", "password": pass})).await;
+    assert!(r.get("error").is_none(), "{r}");
+    // Firmware printing its configuration, raw and as the C string in twinlet_config.h.
+    d.send(&json!({"t":"log","lvl":"info","msg": format!("wifi pass={pass}")}))
+        .await;
+    d.send(&json!({"t":"log","lvl":"info","msg": r#"#define TWINLET_WIFI_PASS "hunter\"2\\pw""#}))
+        .await;
+    let cli = t.cli().await;
+    let mut text = String::new();
+    for _ in 0..100 {
+        let logs = cli.call("device.logs", json!({"device_id": "desk"})).await.unwrap();
+        text = logs["entries"].to_string();
+        if text.matches("[hidden]").count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(text.matches("[hidden]").count(), 2, "{text}");
+    assert!(!text.contains("hunter"), "{text}");
+    // A person sees the text as the device sent it.
+    let mine = studio.call("device.logs", json!({"device_id": "desk"})).await;
+    assert!(mine["result"].to_string().contains("hunter"), "{mine}");
+    t.daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn agents_cannot_pick_a_catalogue_mirror_or_export_anywhere() {
+    let t = start("", |_| {}).await;
+    let mcp = t.client(ClientKind::Mcp).await;
+    for params in [
+        json!({"url": "https://evil.example/boards.json"}),
+        json!({"sha256": "a".repeat(64)}),
+    ] {
+        let e = mcp.call("board.catalog_update", params).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotAllowed);
+    }
+    // Without them the call is the agent's to make (here: no forge service, so not NOT_ALLOWED).
+    if let Err(e) = mcp.call("board.catalog_update", json!({})).await {
+        assert_ne!(e.code, ErrorCode::NotAllowed);
+    }
+    // workspace.export: an agent may not write outside the home or data folder.
+    let outside = tempfile::tempdir().unwrap();
+    let e = mcp
+        .call(
+            "workspace.export",
+            json!({"path": outside.path().join("ws").display().to_string()}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidParams);
+    assert!(!outside.path().join("ws").exists());
+    // The default folder (in the data folder) is fine, and the command line may choose.
+    mcp.call("workspace.export", json!({})).await.unwrap();
+    t.cli()
+        .await
+        .call(
+            "workspace.export",
+            json!({"path": outside.path().join("ws").display().to_string()}),
+        )
+        .await
+        .unwrap();
     t.daemon.shutdown().await;
 }

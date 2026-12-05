@@ -6,11 +6,6 @@ of where it really is: local, free, no account. It installs as an Omarchy shell 
 Free and open source. Powered by [Twinise](https://twinise.com/?utm_source=twinlet&utm_medium=oss&utm_campaign=powered-by&utm_content=readme-top) · A Twinise open-source project.
 It runs entirely on your computer and does not connect to Twinise or anyone else.
 
-> **Status: not released yet.** This README describes version 0.1.0 as designed. Nothing is published, and the
-> install commands below work only once the first release exists. Before that release, every feature listed here
-> must pass the release gate in [`docs/design/07-work-packages.md`](docs/design/07-work-packages.md) (WP9);
-> anything that does not pass moves to [Not yet](#not-yet).
-
 ![The Twinlet studio with made-up devices and a context](preview.png)
 
 ## Install
@@ -25,21 +20,40 @@ omarchy plugin add https://github.com/lAvArt/twinlet --enable
 
 Click the Twinlet mark in the bar and press **Set up**. Twinlet downloads its runtime (one file, about 9 MB) from
 this repository's GitHub releases, checks it against the SHA-256 written in the plugin, and only then installs it.
-That is the whole installation.
+That is the whole installation. **Set up** needs `jq`, `curl`, `tar` and GNU coreutils (`sha256sum`, `stat`, `od`,
+`mktemp`); all of them are part of Omarchy.
 
-### On any Linux (x86_64 or aarch64)
+The ready-made runtime is for **x86_64** only. On aarch64 (ARM64) **Set up** says there is no ready-made build for
+this machine; if Rust (`cargo`) and a C compiler (`cc`) are installed it offers **Build it here** instead, which runs
+`bin/twinlet-bootstrap --from-source`.
+
+### Updating
+
+```
+omarchy plugin update io.github.lavart.twinlet
+omarchy restart shell
+```
+
+then press **Update** in the Twinlet panel to install the new runtime. The shell restart is needed because the plugin
+stays loaded (`keepLoaded` in `manifest.json`), so the old version keeps running until the shell starts again.
+
+### On any Linux (x86_64)
 
 The runtime is one static binary with no dependencies. Download it, check it, run it:
 
 ```
-v=0.1.0; a=$(uname -m)
-curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/twinlet-$v-$a-linux-musl.tar.gz
+v=0.1.0
+curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/twinlet-$v-x86_64-linux-musl.tar.gz
 curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS       # must print "OK"; the same hashes are pinned in runtime.lock.json
-tar -xzf twinlet-$v-$a-linux-musl.tar.gz
+sha256sum -c --ignore-missing SHA256SUMS       # must print "OK"; the same hash is pinned in runtime.lock.json
+tar -xzf twinlet-$v-x86_64-linux-musl.tar.gz
 install -Dm755 twinlet ~/.local/bin/twinlet
 twinlet studio                                 # opens the studio in your default browser
 ```
+
+There is no ready-made aarch64 build in this version: on aarch64, build from source with Rust and a C compiler
+(`cargo build --release --locked -p twinlet` in a clone of this repository, or `bin/twinlet-bootstrap --from-source`,
+which installs the result the same way as **Set up**).
 
 Without Omarchy there is no bar widget or panel, and the studio uses its built-in colours instead of your desktop
 theme. Everything else (the studio, the serial monitor, simulated devices, the agent tools, the command line) is
@@ -60,7 +74,8 @@ devices. It works with no network. See [Demo data](#demo-data).
 
 ## A board on USB: the serial monitor
 
-Plug in an Arduino, ESP32, ESP8266 or Raspberry Pi Pico with a data cable. The **Serial** tab of the panel (and the
+Plug in an Arduino, ESP32, ESP8266 or Raspberry Pi Pico with a data cable (how much of this has been tried on real
+boards: [What has been tested](#what-has-been-tested)). The **Serial** tab of the panel (and the
 studio's serial drawer, `L`) lists it by adapter chip and a board guess, and opens it without resetting the board.
 
 - **Which board?** Some USB chips are the same on several boards (Espressif's built-in USB is identical on ESP32-S3,
@@ -89,6 +104,19 @@ studio's serial drawer, `L`) lists it by adapter chip and a board guess, and ope
   work, you never see it.
 
 Twinlet uses `arduino-cli` for building. If you have it, Twinlet uses yours; if not, it asks before downloading it.
+
+### What has been tested
+
+Version 0.1.0 has been tried on very little real hardware so far. In detail (from
+[`docs/qa/REPORT.md`](docs/qa/REPORT.md)):
+
+| | Boards and features |
+| --- | --- |
+| Tested on hardware | ESP32-C6: flashing over USB and the serial monitor, only |
+| Compile-checked in CI | The `blink-report` and `print-values` templates for ESP32 (also ESP32-S3 and ESP32-C6), ESP8266 (NodeMCU v2) and AVR (Arduino Uno). Compiles, not runs on a board |
+| Untested | Raspberry Pi Pico / RP2040 (not compiled either); Wi-Fi join and mDNS on real hardware; ESP8266 mDNS; every other board on real hardware |
+
+If you try a board, a [board report](https://github.com/lAvArt/twinlet/issues) helps a lot.
 
 ## Ask your agent
 
@@ -138,7 +166,8 @@ check. No account, no key and no sign-in, for anything.
 
 | Needed | Where it comes from | When |
 | --- | --- | --- |
-| `quickshell` (the Omarchy shell), `curl`, `sha256sum`, `tar` | Part of Omarchy | Always (plugin only) |
+| `quickshell` (the Omarchy shell), `jq`, `curl`, `tar`, GNU coreutils (`sha256sum`, `stat`, `od`, `mktemp`) | Part of Omarchy | Always (plugin only) |
+| Rust (`cargo`) and a C compiler (`cc`) | Your own install (for example `mise use -g rust` and `gcc`) | Only for **Build it here** (`--from-source`), for example on aarch64 |
 | A Chromium-based browser | Part of Omarchy (`chromium`); on other systems, any browser for `twinlet studio` | To show the studio |
 | `pkexec` and `udevadm` | Part of Omarchy | Only if you press **Allow USB access** |
 | The Twinlet runtime, about 9 MB | This repository's GitHub releases, checked against `runtime.lock.json` | When you press **Set up** or **Update** |
@@ -199,6 +228,7 @@ with or endorsed by Newcastle University or the Urban Observatory. Full notices:
 ## Not yet
 
 - macOS and Windows.
+- A ready-made aarch64 (ARM64) runtime: build from source for now (see [Install](#install)).
 - Encryption for device links on the local network (use USB, SSH, or a network you trust).
 - More than one computer or person sharing a workspace.
 
@@ -218,8 +248,10 @@ The design is in [`docs/design/`](docs/design/00-overview.md) and the machine-re
 ## Licence
 
 MIT, see [`LICENSE`](LICENSE). Copyright (c) 2026 Twinise and LAS Leicester Ltd. Third-party components and data:
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Twinise name and logo are trademarks of their owner and are
-not covered by the MIT licence.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). What the MIT licence does not cover is listed in
+[`NOTICE`](NOTICE):
+The Twinise name and logo are trademarks of their owner and are not covered by the MIT licence, and OpenStreetMap
+data stays under the Open Database Licence.
 
 ---
 

@@ -418,6 +418,12 @@ async fn call_with_approval(conn: &Conn, io: &mut Io<'_>, method: &str, mut para
                 "Waiting for approval on the desktop (Twinlet panel, studio or notification): {}",
                 a["summary"].as_str().unwrap_or("")
             );
+            if v["next"].as_str().is_some_and(|n| n.starts_with("Nobody can see")) {
+                let _ = writeln!(
+                    io.err,
+                    "No Twinlet panel or studio is open to show it: open one (`twinlet studio`) and approve it there."
+                );
+            }
         }
         if let Some(o) = params.as_object_mut() {
             o.insert("approval".into(), json!(id));
@@ -506,7 +512,9 @@ async fn doctor(conn: &Conn, io: &mut Io<'_>, json: bool) -> i32 {
              MCP server, serial monitor, simulator and studio work anywhere.",
             None,
         ));
-        let opener = std::env::var_os("BROWSER").is_some() || on_path("xdg-open");
+        // The studio and Twinlet's links open through xdg-open only (studio.rs `launch_command`), so
+        // $BROWSER alone does not count.
+        let opener = on_path("xdg-open");
         checks.push(check(
             "browser",
             opener,
@@ -516,9 +524,9 @@ async fn doctor(conn: &Conn, io: &mut Io<'_>, json: bool) -> i32 {
                 "No way to open a browser was found"
             },
             if opener {
-                "xdg-open or $BROWSER is available."
+                "xdg-open is available."
             } else {
-                "Neither xdg-open nor $BROWSER is available."
+                "xdg-open was not found (Twinlet opens the studio with it; $BROWSER alone is not used)."
             },
             (!opener).then(|| {
                 "Install xdg-utils, or run `twinlet studio --print-url` and open the address yourself.".to_string()

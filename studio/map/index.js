@@ -639,6 +639,34 @@ export async function createMapView(element, { dataBase = '/data' } = {}) {
     stats.last = tally(result);
   }
 
+  // ---- adaptive render resolution ---------------------------------------------------------------------------
+  // On a big, high-density canvas (e.g. 1080p at 2x = 8 MP) an integrated GPU is fill-rate bound: measured 57 fps at
+  // 2x, 88 at 1.5x, 111 at 1x with identical main-thread cost. So while the camera moves the canvas renders at a
+  // lower pixel ratio, and returns to full sharpness once it has been still for a moment. Small canvases (under
+  // ~3.5 MP) are left alone. Label layout is in CSS pixels, so it is unaffected.
+  const FULL_DPR = () => window.devicePixelRatio || 1;
+  const MOVE_DPR = 1.15;
+  const BIG_CANVAS_PX = 3.5e6;
+  let dprLow = false;
+  let dprTimer = 0;
+  function setDpr(low) {
+    if (low === dprLow) return;
+    dprLow = low;
+    map.setPixelRatio(low ? MOVE_DPR : FULL_DPR());
+  }
+  function bigCanvas() {
+    const dpr = FULL_DPR();
+    return dpr > MOVE_DPR && element.clientWidth * element.clientHeight * dpr * dpr > BIG_CANVAS_PX;
+  }
+  map.on('movestart', () => {
+    clearTimeout(dprTimer);
+    if (bigCanvas()) setDpr(true);
+  });
+  map.on('moveend', () => {
+    clearTimeout(dprTimer);
+    if (dprLow) dprTimer = setTimeout(() => setDpr(false), 180);
+  });
+
   map.on('move', scheduleLayout);
   map.on('moveend', () => { if (devices.length > DENSE_MIN && !navBusy) scheduleLod(); });
   map.on('resize', () => { obstacleCache = null; scheduleLayout(); if (devices.length > DENSE_MIN) scheduleLod(); });

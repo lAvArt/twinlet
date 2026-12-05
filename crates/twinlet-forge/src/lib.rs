@@ -58,11 +58,53 @@ pub struct Scrub {
 }
 
 impl Scrub {
-    /// Hide these values (empty and very short ones are ignored: they would blank ordinary text).
+    /// Hide these values (empty and very short ones are ignored: they would blank ordinary text), also in the
+    /// escaped forms they take on the way into a build or a log: as a C string literal (`twinlet_config.h`, so
+    /// compiler messages quote it that way), JSON-escaped, and with only quotes or only backslashes escaped.
     pub fn new(secrets: impl IntoIterator<Item = String>) -> Scrub {
-        let mut secrets: Vec<String> = secrets.into_iter().filter(|s| s.len() >= 4).collect();
-        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        Scrub { secrets }
+        let mut all: Vec<String> = Vec::new();
+        for s in secrets.into_iter().filter(|s| s.len() >= 4) {
+            let c = sketch::c_string(&s);
+            let json = serde_json::to_string(&s).unwrap_or_default();
+            for v in [
+                c[1..c.len() - 1].to_string(),
+                json.get(1..json.len().saturating_sub(1))
+                    .unwrap_or_default()
+                    .to_string(),
+                s.replace('"', "\\\""),
+                s.replace('\\', "\\\\"),
+                s,
+            ] {
+                if !all.contains(&v) {
+                    all.push(v);
+                }
+            }
+        }
+        // Longest first, so an escaped form is replaced whole before a shorter raw form could split it.
+        all.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        Scrub { secrets: all }
+    }
+
+    /// Whether there is nothing to hide.
+    pub fn is_empty(&self) -> bool {
+        self.secrets.is_empty()
+    }
+
+    /// Every string inside a JSON value with every secret replaced.
+    pub fn apply_json(&self, v: &mut serde_json::Value) {
+        if self.secrets.is_empty() {
+            return;
+        }
+        match v {
+            serde_json::Value::String(s) => {
+                if self.secrets.iter().any(|x| s.contains(x.as_str())) {
+                    *s = self.apply(s);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|x| self.apply_json(x)),
+            serde_json::Value::Object(o) => o.values_mut().for_each(|x| self.apply_json(x)),
+            _ => {}
+        }
     }
 
     /// The pairing key, the OTA password derived from it, and the Wi-Fi password of a provision.
@@ -901,5 +943,35 @@ pub async fn main(args: Vec<String>) -> ExitCode {
             );
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Scrub;
+
+    #[test]
+    fn scrub_hides_raw_and_escaped_forms() {
+        let pass = r#"pa"ss\wörd1"#;
+        let s = Scrub::new([pass.to_string(), "abc".to_string()]);
+        let c = crate::sketch::c_string(pass);
+        let json = serde_json::to_string(pass).unwrap();
+        for text in [
+            format!("connecting with {pass} now"),
+            format!("#define TWINLET_WIFI_PASS {c}"),
+            format!("{{\"password\":{json}}}"),
+            format!("x {} y", pass.replace('"', "\\\"")),
+            format!("x {} y", pass.replace('\\', "\\\\")),
+        ] {
+            let out = s.apply(&text);
+            assert!(out.contains("[hidden]"), "{text} -> {out}");
+            assert!(!out.contains("ss\\"), "{text} -> {out}");
+            assert!(!out.contains("rd1"), "{text} -> {out}");
+        }
+        // Very short values are not secrets worth blanking ordinary text for.
+        assert_eq!(s.apply("abc"), "abc");
+        let mut v = serde_json::json!({"lines": [{"text": format!("pw={pass}")}], "n": 1});
+        s.apply_json(&mut v);
+        assert_eq!(v["lines"][0]["text"], "pw=[hidden]");
     }
 }

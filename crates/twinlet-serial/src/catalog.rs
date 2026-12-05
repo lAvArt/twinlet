@@ -27,6 +27,44 @@ pub const FORMAT: i64 = 1;
 /// File name of the user's additions in the config directory.
 pub const LOCAL_FILE: &str = "boards.local.json";
 
+/// Hosts a catalogue's board index (`Platform::index_url`, passed to `arduino-cli --additional-urls`) may
+/// name, each with the path it must start with. A catalogue is data that can be downloaded, so it may only
+/// point arduino-cli at the board-package publishers the project already uses; anything else goes in the
+/// person's own `toolchain.additional_urls`.
+pub const INDEX_HOSTS: &[(&str, &str)] = &[
+    ("downloads.arduino.cc", "/"),
+    ("espressif.github.io", "/"),
+    ("arduino.esp8266.com", "/"),
+    ("github.com", "/earlephilhower/"),
+    ("raw.githubusercontent.com", "/earlephilhower/"),
+    ("earlephilhower.github.io", "/"),
+];
+
+/// Whether a catalogue may name this board index: `https://`, a host from [`INDEX_HOSTS`] (no user, no port)
+/// and its path prefix, and no characters a command line or URL parser could read differently.
+pub fn allowed_index_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    if url.len() > 512
+        || !url
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'\\' | b'"' | b'\'' | b'<' | b'>' | b'`'))
+    {
+        return false;
+    }
+    let (host, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => return false,
+    };
+    if host.contains(['@', ':']) || path.contains("..") || path.contains(['%', '@', '#']) {
+        return false;
+    }
+    INDEX_HOSTS
+        .iter()
+        .any(|(h, prefix)| host == *h && path.starts_with(prefix))
+}
+
 /// Where a downloaded catalogue is kept.
 pub fn downloaded_path(paths: &Paths) -> PathBuf {
     paths.data_dir.join("catalog").join("boards.json")
@@ -255,6 +293,18 @@ impl Catalog {
     }
 
     fn check(&self) -> Result<(), String> {
+        for p in &self.platforms {
+            if let Some(u) = &p.index_url
+                && !allowed_index_url(u)
+            {
+                return Err(format!(
+                    "platform {}: board index {u:?} is not on a known host (https on {}); \
+                     add other indexes to toolchain.additional_urls in config.toml instead",
+                    p.id,
+                    INDEX_HOSTS.iter().map(|(h, _)| *h).collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
         for a in &self.adapters {
             if a.ids.is_empty() {
                 return Err(format!("adapter {} has no USB ids", a.id));
@@ -544,6 +594,38 @@ mod tests {
             sha256_hex(&long),
             "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
         );
+    }
+
+    #[test]
+    fn board_index_urls_must_be_on_a_known_host() {
+        for ok in [
+            "https://downloads.arduino.cc/packages/package_index.json",
+            "https://espressif.github.io/arduino-esp32/package_esp32_index.json",
+            "https://arduino.esp8266.com/stable/package_esp8266com_index.json",
+            "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json",
+        ] {
+            assert!(allowed_index_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://arduino.esp8266.com/stable/package_esp8266com_index.json",
+            "https://evil.example/package_index.json",
+            "https://arduino.esp8266.com.evil.example/x.json",
+            "https://user@arduino.esp8266.com/x.json",
+            "https://arduino.esp8266.com:8443/x.json",
+            "https://github.com/attacker/arduino-pico/package_index.json",
+            "https://github.com/earlephilhower/../attacker/x.json",
+            "https://github.com/earlephilhower/%2e%2e/attacker/x.json",
+            "https://arduino.esp8266.com/x.json --config-file /tmp/x",
+            "https://arduino.esp8266.com",
+            "file:///etc/passwd",
+        ] {
+            assert!(!allowed_index_url(bad), "{bad}");
+        }
+        // A downloaded or local catalogue that names another host is refused as a whole.
+        let mut v: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+        v["platforms"][0]["index_url"] = "https://evil.example/package_index.json".into();
+        let e = Catalog::parse(&v.to_string()).unwrap_err();
+        assert!(e.contains("not on a known host"), "{e}");
     }
 
     #[test]

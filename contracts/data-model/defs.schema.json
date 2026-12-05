@@ -2265,7 +2265,7 @@
             "allow_loopback_unauthenticated": {
               "type": "boolean",
               "default": true,
-              "description": "Connections from 127.0.0.1 need no pairing key (simulators, `nc`)."
+              "description": "Connections from 127.0.0.1 need no pairing key (simulators, `nc`), unless the device already has one: a device with a pairing key always proves it."
             },
             "heartbeat_s": {
               "type": "integer",

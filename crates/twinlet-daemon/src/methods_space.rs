@@ -14,6 +14,7 @@ use twinlet_proto::model::{
     Area, Context, ContextMember, MapHome, ModelAsset, ModelInstance, ModelInstanceStyle, Rule, RuleAction, RuleKind,
     RuleScope, RuleState, SimSpec, Value, Workspace,
 };
+use twinlet_proto::rpc::ClientKind;
 use twinlet_proto::{ApiError, ErrorCode};
 
 use crate::approval::{Ask, Gate};
@@ -269,7 +270,7 @@ pub async fn dispatch(core: &Arc<Core>, caller: &Caller, method: &str, params: J
             events.truncate(limit as usize);
             ok(EventListResult { events, truncated })
         }
-        "workspace.export" => workspace_export(core, p(params)?),
+        "workspace.export" => workspace_export(core, p(params)?, person || caller.client == ClientKind::Cli),
         "workspace.import" => workspace_import(core, params, person).await,
         // Geo-owned methods when no geo service is installed.
         _ => core.call_service(method, params).await,
@@ -810,13 +811,67 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams) -> Result<Json, ApiError> {
+/// Where an agent may export to: inside the user's home folder (not a hidden folder there, where programs keep
+/// their settings) or Twinlet's data folder. A person (or the command line they type) may pick any folder.
+fn agent_may_write(core: &Core, dir: &Path) -> bool {
+    use std::path::Component;
+    if dir
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return false;
+    }
+    // Resolve symbolic links in the part that exists already.
+    let mut existing = dir.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            _ => return false,
+        }
+    }
+    let Ok(mut real) = existing.canonicalize() else {
+        return false;
+    };
+    for n in rest.into_iter().rev() {
+        real.push(n);
+    }
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let data = canon(&core.env.paths.data_dir);
+    if real.starts_with(&data) {
+        return true;
+    }
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) {
+        Some(home) => {
+            let home = canon(&home);
+            real.strip_prefix(&home).is_ok_and(|below| {
+                below.components().next().is_some()
+                    && !below
+                        .components()
+                        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+            })
+        }
+        None => false,
+    }
+}
+
+fn workspace_export(core: &Arc<Core>, q: WorkspaceExportParams, any_path: bool) -> Result<Json, ApiError> {
     let now = core.now();
     let dir = match &q.path {
         Some(p) => {
             let p = PathBuf::from(p);
             if !p.is_absolute() {
                 return Err(ApiError::invalid_params("The export path must be absolute."));
+            }
+            if !any_path && !agent_may_write(core, &p) {
+                return Err(ApiError::invalid_params(format!(
+                    "An agent may only export inside the home folder (not a hidden folder) or Twinlet's data folder; \
+                     leave path out to use {}, or ask the user to export it with `twinlet workspace export`.",
+                    core.env.paths.exports_dir().display()
+                )));
             }
             p
         }
@@ -889,6 +944,12 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
             .with("detail", d)
     };
     let meta = std::fs::metadata(&path).map_err(|e| unreadable(e.to_string()))?;
+    // Sketch folders are written by agents (sketch.write): they are never a workspace.
+    let sketches = core.env.paths.sketches_dir();
+    let sketches = sketches.canonicalize().unwrap_or(sketches);
+    if path.canonicalize().is_ok_and(|p| p.starts_with(&sketches)) {
+        return Err(unreadable("a sketch folder is not a workspace".into()));
+    }
     let (file, base) = if meta.is_dir() {
         (path.join("workspace.json"), path.clone())
     } else {
@@ -897,6 +958,49 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
     let bytes = std::fs::read(&file).map_err(|e| unreadable(e.to_string()))?;
     let ws: Workspace =
         serde_json::from_slice(&bytes).map_err(|e| unreadable(format!("not a Twinlet workspace: {e}")))?;
+    if mode == WorkspaceImportParamsMode::Merge {
+        // The same gate as rule.create: a rule that commands a real (non-simulated) device acts on the
+        // world by itself, so importing one needs a person's approval too. Real means real here or in the
+        // workspace (a device it declares that is not one of its simulators).
+        let sim_ids: HashSet<&str> = ws.sims.iter().flatten().map(|s| s.id.as_str()).collect();
+        let real_device = |id: &str| -> Option<String> {
+            if let Some(d) = core.store.device_get(id).ok().flatten() {
+                return (!d.simulated).then_some(d.name);
+            }
+            ws.devices
+                .iter()
+                .find(|d| d.id == id && !sim_ids.contains(id))
+                .map(|d| d.name.clone())
+        };
+        let real: Vec<String> = ws
+            .rules
+            .iter()
+            .filter(|r| core.store.rule_get(&r.id).ok().flatten().is_none())
+            .flat_map(|r| r.actions.iter().flatten())
+            .filter_map(|a| match a {
+                RuleAction::Command(c) => real_device(&c.device_id).map(|n| format!("\"{}\" to {n}", c.name)),
+                _ => None,
+            })
+            .collect();
+        if !real.is_empty() {
+            let ask = Ask {
+                summary: format!(
+                    "Import the workspace in {}, whose rules send command {} by themselves when they fire",
+                    q.path,
+                    real.join(" and ")
+                ),
+                effects: vec!["A real device will act automatically, without asking again".into()],
+                always: None,
+            };
+            if let Gate::Required(r) = core
+                .approvals
+                .gate(core, "workspace.import", &params, ask, person)
+                .await?
+            {
+                return ok(r);
+            }
+        }
+    }
     if mode == WorkspaceImportParamsMode::Replace {
         let ask = Ask {
             summary: format!("Replace everything in Twinlet with the workspace in {}", q.path),
@@ -975,7 +1079,10 @@ async fn workspace_import(core: &Arc<Core>, params: Json, person: bool) -> Resul
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or("other".into()),
-            simulated: d.simulated,
+            // Only a device the workspace's own simulators define is simulated: a "simulated" flag
+            // without a simulator would let a real board that later connects with this uid skip the
+            // approvals real devices need.
+            simulated: false,
             uid: d.uid.clone(),
             board: d.board.clone(),
             transport: d.transport.clone(),
