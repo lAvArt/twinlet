@@ -20,7 +20,7 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup component add rustfmt clippy
       - name: Python packages for the contract checks
-        run: python3 -m pip install --break-system-packages jsonschema referencing
+        run: python3 -m pip install --break-system-packages --upgrade "jsonschema>=4.18" referencing
       - name: Contracts
         run: dev/check-contracts
       - name: Build and test
