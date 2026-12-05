@@ -1,4 +1,4 @@
-# Arduino Library Manager submission: Twinlet library (prepared, NOT submitted)
+# Arduino Library Manager submission: Twinlet library (SUBMITTED 2026-12-06, accepted: arduino/library-registry#9820)
 
 The library is `firmware/arduino/Twinlet` (also embedded in the `twinlet` binary). The Library Manager needs it at the
 **root of its own repository**, so it gets a second repository, generated from this one with
