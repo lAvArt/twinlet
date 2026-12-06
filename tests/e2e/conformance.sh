@@ -50,7 +50,10 @@ else
   echo "FAIL  studio_open launched nothing recognisable: $(cat "$SANDBOX/opened-windows.log" 2>/dev/null)"; status=1
 fi
 # serial_request_access with no USB port goes on to the password prompt: the guard's pkexec answered instead.
-if grep -q "^pkexec sh -c install" "$SANDBOX/privileged.log" 2>/dev/null; then
+# The command is a fixed string (rule text and destination inside it); it must name no path of the user's.
+if grep -q "^pkexec sh -c umask 022 && printf" "$SANDBOX/privileged.log" 2>/dev/null \
+   && grep -q "/etc/udev/rules.d/70-twinlet-serial.rules" "$SANDBOX/privileged.log" \
+   && ! grep -q "$HOME\|\.local/share\|/tmp/" "$SANDBOX/privileged.log"; then
   echo "PASS  serial_request_access reached the guard's pkexec (recorded, no prompt on the desktop)"
 else
   echo "FAIL  serial_request_access: the guard's pkexec was not used: $(cat "$SANDBOX/privileged.log" 2>/dev/null)"; status=1
