@@ -90,34 +90,22 @@ pub fn udev_rule() -> String {
         .to_string()
 }
 
-/// Exactly `serial.grant_command` from `project.json`, split into argv, with the rule file path filled in.
-/// The path is placed inside the contract's single quotes, so one containing a quote is refused rather than
-/// escaped.
-pub fn grant_argv(rule_file: &Path) -> Result<Vec<String>, String> {
-    contract_argv("grant_command", Some(rule_file))
+/// Exactly `serial.grant_command` from `project.json`, split into argv. It is a fixed string: the rule text and the
+/// destination are written into the command itself, so nothing the user (or anything running as the user) controls
+/// reaches the privileged shell: no path, no file read from user-writable storage, no argument.
+pub fn grant_argv() -> Result<Vec<String>, String> {
+    contract_argv("grant_command")
 }
 
 /// Exactly `serial.revoke_command`, split into argv (shown to the user; Twinlet never runs it itself).
 pub fn revoke_argv() -> Result<Vec<String>, String> {
-    contract_argv("revoke_command", None)
+    contract_argv("revoke_command")
 }
 
-fn contract_argv(key: &str, rule_file: Option<&Path>) -> Result<Vec<String>, String> {
+fn contract_argv(key: &str) -> Result<Vec<String>, String> {
     let cmd = contracts::project()["serial"][key]
         .as_str()
         .ok_or_else(|| format!("project.json has no serial.{key}"))?;
-    let cmd = match rule_file {
-        Some(p) => {
-            let p = p.display().to_string();
-            if p.contains('\'') || p.contains('\n') {
-                return Err(format!(
-                    "the data folder path {p:?} contains a quote; cannot build the command safely"
-                ));
-            }
-            cmd.replace("<rule-file-from-data-dir>", &p)
-        }
-        None => cmd.to_string(),
-    };
     // The contract's form is `pkexec sh -c '<script>'`.
     let rest = cmd
         .strip_prefix("pkexec sh -c '")
@@ -135,16 +123,31 @@ mod tests {
 
     #[test]
     fn grant_command_is_the_contract_text() {
-        let argv = grant_argv(Path::new("/home/u/.local/share/twinlet/udev/70-twinlet-serial.rules")).unwrap();
+        let argv = grant_argv().unwrap();
         let joined = format!("{} {} {} '{}'", argv[0], argv[1], argv[2], argv[3]);
-        let want = contracts::project()["serial"]["grant_command"]
-            .as_str()
-            .unwrap()
-            .replace(
-                "<rule-file-from-data-dir>",
-                "/home/u/.local/share/twinlet/udev/70-twinlet-serial.rules",
-            );
-        assert_eq!(joined, want);
-        assert!(grant_argv(Path::new("/tmp/it's")).is_err());
+        assert_eq!(joined, contracts::project()["serial"]["grant_command"].as_str().unwrap());
+        // Fixed text: no placeholder is left for anything to fill in.
+        assert!(!joined.contains('<') && !joined.contains('$') && !joined.contains('`'));
+    }
+
+    /// The command writes exactly the contract's rule, and nothing else is in the part that runs before the
+    /// reload (checked by running that part with the destination pointed at a temporary file).
+    #[test]
+    fn grant_command_writes_exactly_the_rule() {
+        let argv = grant_argv().unwrap();
+        let dest = "/etc/udev/rules.d/70-twinlet-serial.rules";
+        let script = &argv[3];
+        assert_eq!(script.matches(dest).count(), 1);
+        let write_part = script.split(" && udevadm").next().unwrap();
+        let tmp = std::env::temp_dir().join(format!("twinlet-rule-test-{}", std::process::id()));
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(write_part.replace(dest, &tmp.display().to_string()))
+            .status()
+            .unwrap();
+        assert!(out.success());
+        let got = std::fs::read_to_string(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(got, udev_rule());
     }
 }

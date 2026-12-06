@@ -10,7 +10,7 @@ Covers both WP3 crates: `crates/twinlet-serial` and `crates/twinlet-forge`.
   cdc_acm and usb-serial). **Never opens a port to list it.** Identity = vid + USB serial (or vid/pid + USB
   position when there is no serial).
 - `access.rs`: `access(2)` read+write test, `/proc/*/fd` holder scan (`PORT_BUSY` names the program), the
-  contracted `pkexec sh -c '…'` built from `project.json` `serial.grant_command` and run only through an injected
+  contracted `pkexec sh -c '…'` taken verbatim from `project.json` `serial.grant_command` (a fixed string with the rule text inside it: no path, no file from the data folder) and run only through an injected
   `CommandRunner` (`SystemRunner` in production, a recorder in tests).
 - `tty.rs`: open `O_NOCTTY|O_NONBLOCK`, `TIOCEXCL`, raw 8N1 at any baud (`termios2`/`BOTHER`), `HUPCL` off, DTR/RTS
   untouched unless a reset is asked (RTS pulse with DTR released, then a DTR pulse; both end released).

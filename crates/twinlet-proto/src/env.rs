@@ -170,11 +170,6 @@ impl Paths {
     pub fn browser_profile(&self) -> PathBuf {
         self.data_dir.join("browser")
     }
-    /// The udev rule text the privileged step copies.
-    pub fn udev_rule_file(&self) -> PathBuf {
-        self.data_dir.join("udev").join("70-twinlet-serial.rules")
-    }
-
     // ---- cache -------------------------------------------------------------------------------------------
     /// Build directory for one sketch (copied sketch + generated `twinlet_config.h`).
     pub fn build_dir(&self, sketch_id: &str) -> PathBuf {

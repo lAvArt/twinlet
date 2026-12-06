@@ -1483,9 +1483,7 @@ impl SerialService {
                 )),
             });
         }
-        let rule_file = self.env.paths.udev_rule_file();
-        write_rule_file(&rule_file).map_err(|e| ApiError::internal(format!("cannot write the rule file: {e}")))?;
-        let argv = access::grant_argv(&rule_file).map_err(ApiError::internal)?;
+        let argv = access::grant_argv().map_err(ApiError::internal)?;
         let runner = self.opts.runner.clone();
         let code = tokio::task::spawn_blocking(move || runner.run(&argv))
             .await
@@ -1732,17 +1730,6 @@ fn process_running(proc_root: &Path, name: &str) -> bool {
                 .any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == name))
         })
         .unwrap_or(false)
-}
-
-fn write_rule_file(path: &PathBuf) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("rules.tmp");
-    std::fs::write(&tmp, access::udev_rule())?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
-    std::fs::rename(&tmp, path)
 }
 
 #[async_trait]

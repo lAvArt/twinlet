@@ -939,19 +939,15 @@ async fn denied_access_gives_port_permission_and_request_access_runs_exactly_the
     );
     let calls = runner.calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1);
-    let rule_file = Env::for_test(home.path()).paths.udev_rule_file();
     let want = twinlet_proto::contracts::project()["serial"]["grant_command"]
         .as_str()
-        .unwrap()
-        .replace("<rule-file-from-data-dir>", &rule_file.display().to_string());
+        .unwrap();
     let c = &calls[0];
     assert_eq!(format!("{} {} {} '{}'", c[0], c[1], c[2], c[3]), want);
     assert_eq!(c.len(), 4);
-    assert_eq!(
-        std::fs::read_to_string(&rule_file).unwrap(),
-        twinlet_proto::contracts::project()["serial"]["udev_rule"]
-            .as_str()
-            .unwrap()
+    assert!(
+        !Env::for_test(home.path()).paths.data_dir.join("udev").exists(),
+        "no rule file is written to the data folder any more"
     );
     // A dismissed password prompt changes nothing and says so.
     *runner.exit.lock().unwrap() = Some(126);
