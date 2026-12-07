@@ -1,7 +1,7 @@
 {
   "name": "twinlet",
   "display_name": "Twinlet",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "contracts_version": 1,
   "license": "MIT",
   "form_factor": "One omarchy-shell plugin (repo root = plugin folder) plus one self-contained runtime binary fetched on first run. No Arch package, no separately installed app.",

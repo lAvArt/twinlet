@@ -44,7 +44,7 @@ fn replays_examples_and_enforces_the_handshake() {
         &line(2, "hello", json!({"client":"test","version":"0","contracts_version":1})),
     );
     let hello: Value = serde_json::from_str(&hello[0]).unwrap();
-    assert_eq!(hello["result"], json!({"daemon_version":"0.1.0","contracts_version":1}));
+    assert_eq!(hello["result"], json!({"daemon_version":"0.1.1","contracts_version":1}));
     for c in contracts::control_calls()["calls"].as_array().unwrap() {
         let Some(req) = c.get("request") else { continue };
         if req["method"] == "hello" {
@@ -101,7 +101,7 @@ async fn control_client_against_mock_socket() {
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
     let server = tokio::spawn(mock::serve_unix(listener, Arc::new(Mock::new())));
     let client = ControlClient::connect_socket(&sock, ClientKind::Test).await.unwrap();
-    assert_eq!(client.hello().daemon_version, "0.1.0");
+    assert_eq!(client.hello().daemon_version, "0.1.1");
     let shown = client
         .call_typed::<method::DeviceShow>(twinlet_proto::api::DeviceShowParams {
             device_id: "desk-sensor".into(),

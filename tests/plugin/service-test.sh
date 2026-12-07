@@ -62,10 +62,10 @@ sandbox() {
 }
 
 install_runtime() {
-  # A runtime as bin/twinlet-bootstrap leaves it, version 0.1.0 (the lock's version).
-  mkdir -p "$TWINLET_HOME/data/runtime/0.1.0"
-  cp "$runtime_bin" "$TWINLET_HOME/data/runtime/0.1.0/twinlet"
-  echo 0.1.0 >"$TWINLET_HOME/data/runtime/current"
+  # A runtime as bin/twinlet-bootstrap leaves it, version 0.1.1 (the lock's version).
+  mkdir -p "$TWINLET_HOME/data/runtime/0.1.1"
+  cp "$runtime_bin" "$TWINLET_HOME/data/runtime/0.1.1/twinlet"
+  echo 0.1.1 >"$TWINLET_HOME/data/runtime/current"
 }
 
 run_harness() {
@@ -90,8 +90,8 @@ if ! grep -q "TWINLET-TEST connected" "$S/qs.out"; then
   echo "---- harness output ----"; grep -v '^\s*$' "$S/qs.out" | tail -40
 fi
 check "setup phase is ready (installed runtime matches the lock)" test "$(field "$S/qs.out" connected .phase)" = ready
-check "hello accepted: daemon connected, daemon_version 0.1.0" \
-  test "$(field "$S/qs.out" connected '.daemon + " " + .daemonVersion')" = "connected 0.1.0"
+check "hello accepted: daemon connected, daemon_version 0.1.1" \
+  test "$(field "$S/qs.out" connected '.daemon + " " + .daemonVersion')" = "connected 0.1.1"
 check "system.status loaded" test "$(field "$S/qs.out" connected .statusLoaded)" = true
 check "serial ports loaded (serial.ports example: 2 ports)" test "$(field "$S/qs.out" connected .ports)" = 2
 check "serial access summary read (example: denied)" test "$(field "$S/qs.out" connected .serialAccess)" = denied

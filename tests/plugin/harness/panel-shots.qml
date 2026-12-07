@@ -71,7 +71,7 @@ ShellRoot {
     var sc = Qt.createComponent("file://" + root.pluginDir + "/Service.qml", Component.PreferSynchronous)
     if (sc.status !== Component.Ready) { out("load-error", { what: "Service", error: sc.errorString() }); Qt.quit(); return }
     root.service = sc.createObject(null)
-    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.0" }
+    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.1" }
     var host = hostComponent.createObject(root, { service: root.service })
     var pc = Qt.createComponent("file://" + root.pluginDir + "/Panel.qml", Component.PreferSynchronous)
     if (pc.status !== Component.Ready) { out("load-error", { what: "Panel", error: pc.errorString() }); Qt.quit(); return }

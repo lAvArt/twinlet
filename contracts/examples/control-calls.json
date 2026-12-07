@@ -8,7 +8,7 @@
         "method": "hello",
         "params": {
           "client": "mcp",
-          "version": "0.1.0",
+          "version": "0.1.1",
           "contracts_version": 1
         }
       },
@@ -16,7 +16,7 @@
         "jsonrpc": "2.0",
         "id": 1,
         "result": {
-          "daemon_version": "0.1.0",
+          "daemon_version": "0.1.1",
           "contracts_version": 1
         }
       }

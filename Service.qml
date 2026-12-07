@@ -32,7 +32,7 @@ Item {
   // The version of this QML. `omarchy plugin update` hands a running shell the
   // new manifest but keeps this code, so a mismatch means "restart the shell".
   // tests/plugin/model-test.js checks it equals manifest.json's version.
-  readonly property string codeVersion: "0.1.0"
+  readonly property string codeVersion: "0.1.1"
   readonly property bool restartNeeded: !!manifest && typeof manifest.version === "string" && manifest.version !== codeVersion
 
   readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/?$/, "/")

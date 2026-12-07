@@ -4,7 +4,7 @@
 // Fixed facts the studio needs before it has talked to the daemon. Values mirror contracts/project.json; the
 // studio is a static page and cannot read that file at run time, so a unit test keeps them in step.
 
-export const STUDIO_VERSION = '0.1.0';
+export const STUDIO_VERSION = '0.1.1';
 export const CONTRACTS_VERSION = 1;
 
 // The one Twinise link in the studio, opened only by a click. `utm_content` names this surface and nothing else

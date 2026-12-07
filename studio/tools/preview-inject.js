@@ -20,7 +20,7 @@
   }
   document.getElementById('approval-sheet').close();
   tw.store.update(['status', 'devices', 'telemetry', 'contexts', 'rules', 'map:areas', 'models', 'approvals', 'jobs'], (s) => {
-    s.status = { ...(s.status || {}), first_run: false, version: '0.1.0' };
+    s.status = { ...(s.status || {}), first_run: false, version: '0.1.1' };
     s.devices = new Map(ws.devices.map((d) => [d.id, { ...d, status: 'online', simulated: true, last_seen: now - 4000 }]));
     s.latest = latest;
     s.contexts = new Map(ws.contexts.map((c) => [c.id, c]));

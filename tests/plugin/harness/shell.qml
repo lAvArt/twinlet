@@ -63,7 +63,7 @@ ShellRoot {
     root.service = comp.createObject(null)
     if (!root.service) { out("load-error", { error: "createObject returned null" }); Qt.quit(); return }
     // As omarchy-shell's service loader does: the public manifest.
-    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.0" }
+    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.1" }
     out("loaded", { pluginDir: root.service.pluginDir, socket: root.service.paths.socket })
   }
 

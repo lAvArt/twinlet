@@ -91,7 +91,7 @@ cp "$repo/runtime.lock.json" "$plugin/runtime.lock.json"
 "$plugin/bin/twinlet-bootstrap" --status >"$T/s0" 2>/dev/null
 check "committed lock parses and pins a ready-made x86_64 build (not unsupported)" \
   test "$(jq -r .state "$T/s0")" != unsupported
-check "committed lock names version 0.1.0" test "$(jq -r .locked "$T/s0")" = 0.1.0
+check "committed lock names version 0.1.1" test "$(jq -r .locked "$T/s0")" = 0.1.1
 # The same lock with a placeholder hash for this machine: nothing to download.
 jq '.artifacts |= with_entries(.value.sha256 = ("0" * 64))' "$repo/runtime.lock.json" >"$plugin/runtime.lock.json"
 "$plugin/bin/twinlet-bootstrap" --status >"$T/s1" 2>/dev/null

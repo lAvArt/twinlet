@@ -9,7 +9,7 @@
   <a href="https://github.com/lAvArt/twinlet/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/lAvArt/twinlet/actions/workflows/ci.yml/badge.svg"></a>
   <br>
   <a href="LICENSE">MIT licence</a> ·
-  <a href="https://github.com/lAvArt/twinlet/releases/latest">Latest release (v0.1.0)</a> ·
+  <a href="https://github.com/lAvArt/twinlet/releases/latest">Latest release (v0.1.1)</a> ·
   Omarchy plugin <code>io.github.lavart.twinlet</code>
 </p>
 
@@ -66,7 +66,7 @@ That is the whole installation. **Set up** uses `jq`, `curl`, `tar` and GNU core
 The runtime is one static binary with no dependencies. Download it, check it, run it:
 
 ```
-v=0.1.0
+v=0.1.1
 curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/twinlet-$v-x86_64-linux-musl.tar.gz
 curl -LO https://github.com/lAvArt/twinlet/releases/download/v$v/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS       # must print "OK"; the same hash is pinned in runtime.lock.json

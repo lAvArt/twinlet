@@ -47,7 +47,7 @@ ShellRoot {
     var sc = Qt.createComponent("file://" + root.pluginDir + "/Service.qml", Component.PreferSynchronous)
     if (sc.status !== Component.Ready) { out("load-error", { what: "Service", error: sc.errorString() }); Qt.quit(); return }
     root.service = sc.createObject(null)
-    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.0" }
+    root.service.manifest = { id: "io.github.lavart.twinlet", version: "0.1.1" }
     root.host = hostComponent.createObject(root, { service: root.service })
 
     var pc = Qt.createComponent("file://" + root.pluginDir + "/Panel.qml", Component.PreferSynchronous)
@@ -106,15 +106,15 @@ ShellRoot {
       } else if (root.step === 4 && root.ticks > 26) {
         root.out("activity", { tab: p.tab, texts: root.texts(p) })
         // The setup screens, by feeding the service the states the bootstrap reports.
-        s.setup = { phase: "absent", mode: "", arch: "x86_64", installed: null, locked: "0.1.0", bytes: 9437184, sourceBuild: false, percent: null, step: "", failure: "", error: "", message: "", lastLine: "" }
+        s.setup = { phase: "absent", mode: "", arch: "x86_64", installed: null, locked: "0.1.1", bytes: 9437184, sourceBuild: false, percent: null, step: "", failure: "", error: "", message: "", lastLine: "" }
         root.step = 5
       } else if (root.step === 5 && root.ticks > 29) {
         root.out("setup-fresh", { showTabs: p.showTabs, texts: root.texts(p) })
-        s.setup = { phase: "fetching", mode: "install", arch: "x86_64", installed: null, locked: "0.1.0", bytes: 9437184, sourceBuild: false, percent: 47, step: "download", failure: "", error: "", message: "", lastLine: "" }
+        s.setup = { phase: "fetching", mode: "install", arch: "x86_64", installed: null, locked: "0.1.1", bytes: 9437184, sourceBuild: false, percent: 47, step: "download", failure: "", error: "", message: "", lastLine: "" }
         root.step = 6
       } else if (root.step === 6 && root.ticks > 32) {
         root.out("setup-progress", { texts: root.texts(p) })
-        s.setup = { phase: "failed", mode: "install", arch: "x86_64", installed: null, locked: "0.1.0", bytes: 9437184, sourceBuild: false, percent: null, step: "verify", failure: "checksum", error: "CHECKSUM_MISMATCH", message: "", lastLine: "" }
+        s.setup = { phase: "failed", mode: "install", arch: "x86_64", installed: null, locked: "0.1.1", bytes: 9437184, sourceBuild: false, percent: null, step: "verify", failure: "checksum", error: "CHECKSUM_MISMATCH", message: "", lastLine: "" }
         root.step = 7
       } else if (root.step === 7 && root.ticks > 35) {
         root.out("setup-checksum", { texts: root.texts(p) })
