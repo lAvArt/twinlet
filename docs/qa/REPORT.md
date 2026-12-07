@@ -23,8 +23,8 @@ opened, nothing was pushed or published.
 | | |
 | --- | --- |
 | Asset | `twinlet-0.1.0-x86_64-linux-musl.tar.gz` (one file, `twinlet`) |
-| SHA-256 | `350cb24c11e1e8a7f9f3c8de5294196be2da0f35faa5be3e9a2e90184e5321b4` (built by the `release` workflow on the `v0.1.0` tag; the draft release's asset digest is the same) |
-| Bytes | 9 508 284 |
+| SHA-256 | `3cf390a37d248c9c4e5d6a89170c7c22ca1ff4dd8d9139d59af7a46a25efa9b9` (built by the `release` workflow on the `v0.1.0` tag; the draft release's asset digest is the same) |
+| Bytes | 9 496 719 |
 | Static | `ldd`: "not a dynamic executable" |
 | Pinned in | `runtime.lock.json` → `artifacts.x86_64` (GitHub release URL for v0.1.0) |
 | Reproducible | On the CI runner: two CI runs gave the same hash. A local build of the same source differs, so installs use the CI-built asset and the lock pins the CI hash |
